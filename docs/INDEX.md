@@ -29,7 +29,7 @@
 90-105 · 0.9k · 5. Объём
 106-114 · 0.6k · 6. Глоссарий
 
-### qt-rewrite/01-architecture.md · 283 lines · 18.1k chars · ≈6.5k tok
+### qt-rewrite/01-architecture.md · 285 lines · 18.4k chars · ≈6.6k tok
 Модули, потоки, зависимости, Qt и лицензии, сборка, стиль, CI, нефункциональные требования
 6-17 · 0.8k · 1. Принципы (наследуются без изменений)
 18-95 · 4.6k · 2. Процессы и потоки
@@ -40,8 +40,8 @@
 201-227 · 1.8k · 6. Владение, ошибки, память
 228-244 · 0.9k · 7. Сборка
 245-256 · 0.9k · 8. Стиль кода
-257-269 · 0.7k · 9. CI
-270-283 · 0.8k · 10. Нефункциональные требования
+257-271 · 0.9k · 9. CI
+272-285 · 0.8k · 10. Нефункциональные требования
 
 ### qt-rewrite/02-core.md · 335 lines · 22.1k chars · ≈7.9k tok
 Value, Symbol, граф, формат патча .hyp (побайтно), текст бокса, подпатчи
@@ -283,4 +283,4 @@ OWON OW18B (BLE мультиметр)
 2124-2167 · time: delay@2128 metro@2149
 2168-2471 · ui: bar@2172 button@2184 chart@2202 display@2214 gauge@2226 histogram@2238 knob@2250 led@2269 logic@2281 menu@2293 number@2312 plot@2331 radio@2343 slider@2362 table@2381 textedit@2393 textlog@2411 toggle@2423 video@2443 xy@2461
 
-total: 25 files · 335.8k chars · ≈120k tok
+total: 25 files · 336.1k chars · ≈120k tok

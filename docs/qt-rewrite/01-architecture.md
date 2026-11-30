@@ -267,6 +267,8 @@ cmake --preset dev && cmake --build --preset dev && ctest --preset dev    # make
 7. `aarch64`: нативная сборка и `ctest` на Raspberry Pi (ночная; для PR — кросс-сборка без запуска).
 8. `qt-modules`: проверка белого списка модулей Qt.
 
+Реализация: `bitbucket-pipelines.yml` (Bitbucket Pipelines) и `scripts/ci/`. Ночное задание 7 — `custom`-конвейер `aarch64-nightly` на самохостном раннере `linux.arm64`; расписание и раннер настраиваются в Bitbucket, не в файле.
+
 ## 10. Нефункциональные требования
 
 Целевые значения; baseline снимается на M0 бенчмарками на Rust-оракуле, затем «не хуже оракула»:
