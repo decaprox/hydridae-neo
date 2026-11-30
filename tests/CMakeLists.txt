@@ -25,3 +25,10 @@ add_test(NAME tools.module_rules.selftest
   COMMAND ${_hy_python} "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_module_rules.py")
 set_tests_properties(tools.module_rules.selftest PROPERTIES
   ENVIRONMENT "HY_CMAKE_COMMAND=${CMAKE_COMMAND}")
+
+# The performance baseline of the Rust oracle (tests/perf/baseline.json, card M0-04) names its
+# commit and machine and has an entry for every benchmark of 08 §7; the check fails on a broken file.
+add_test(NAME tools.perf_baseline
+  COMMAND ${_hy_python} "${PROJECT_SOURCE_DIR}/tests/perf/check_baseline.py")
+add_test(NAME tools.perf_baseline.selftest
+  COMMAND ${_hy_python} "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_check_baseline.py")

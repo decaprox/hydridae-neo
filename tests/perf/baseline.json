@@ -1,0 +1,742 @@
+{
+  "schema": 1,
+  "purpose": "Performance of the Rust oracle; the C++ port must not be worse (08 §7).",
+  "date": "2026-11-30",
+  "oracle": {
+    "commit": "485399ea401fcf3b9fb0d9b7698605488c173c94",
+    "subject": "Phase 8: subpatches, abstractions, buses, loops, libraries, plugins",
+    "tree": "git archive of the commit: no local changes",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+    "profile": "release (cargo defaults: opt-level 3, no LTO, 16 codegen units)",
+    "hyd_features": "default (python, plugins, ble, sigrok, midi, osc, serial, mqtt, net, scpi, modbus, gpio, cv)"
+  },
+  "machine": {
+    "hostname": "laccaria",
+    "cpu": "AMD Ryzen 5 5625U with Radeon Graphics",
+    "logical_cpus": 12,
+    "threads_per_core": 2,
+    "cores_per_socket": 6,
+    "cpu_max_mhz": 4390,
+    "ram_gib": 11.5,
+    "os": "Debian GNU/Linux forky/sid",
+    "kernel": "7.3.4+deb14-amd64",
+    "arch": "x86_64",
+    "cpu_governor": "powersave",
+    "cpu_boost": "1",
+    "cpu_sets": {
+      "single": "10",
+      "quad": "2,4,6,8"
+    },
+    "loadavg_at_start": [
+      0.85,
+      3.22,
+      2.84
+    ],
+    "idle_wait": "waited 260 s for the load average to drop below 1.0"
+  },
+  "regression_threshold_pct": 20,
+  "comparison": "A candidate fails when a metric with better=higher falls below value*(1-20/100), or a metric with better=lower rises above value*(1+20/100). Metrics with a `target` are also held to it unless the oracle itself misses it (meets_target=false): then the oracle value is the bound, except metrics marked bound=target (the owner decided the target binds). Entries with status target-only have no oracle value; the target is the bound.",
+  "benchmarks": {
+    "bench_cascade_chain": {
+      "status": "measured",
+      "spec": "08 §7",
+      "metrics": {
+        "deliveries_per_s": {
+          "better": "higher",
+          "max": 7055000.0,
+          "min": 7018000.0,
+          "samples": [
+            7055000.0,
+            7040000.0,
+            7051000.0,
+            7050000.0,
+            7036000.0,
+            7018000.0,
+            7047000.0
+          ],
+          "unit": "1/s",
+          "value": 7047000.0,
+          "target": {
+            "op": ">=",
+            "value": 5000000.0,
+            "source": "01 §10: throughput of a cascade, one core"
+          },
+          "meets_target": true
+        },
+        "ns_per_delivery": {
+          "better": "lower",
+          "max": 142.5,
+          "min": 141.7,
+          "samples": [
+            141.7,
+            142.1,
+            141.8,
+            141.8,
+            142.1,
+            142.5,
+            141.9
+          ],
+          "unit": "ns",
+          "value": 141.9
+        }
+      },
+      "what": "chain of 1000 `+ 1`, virtual clock, one thread",
+      "command": "hy-bench cascade-chain"
+    },
+    "bench_fanout": {
+      "status": "measured",
+      "spec": "08 §7",
+      "metrics": {
+        "array_copies": {
+          "better": "lower",
+          "unit": "count",
+          "value": 0.0
+        },
+        "heavy_deliveries_per_s": {
+          "better": "higher",
+          "max": 10450000.0,
+          "min": 10360000.0,
+          "samples": [
+            10450000.0,
+            10400000.0,
+            10390000.0,
+            10380000.0,
+            10390000.0,
+            10360000.0,
+            10410000.0
+          ],
+          "unit": "1/s",
+          "value": 10390000.0
+        },
+        "heavy_over_light": {
+          "better": "lower",
+          "unit": "ratio",
+          "value": 0.9767
+        },
+        "heavy_us_per_cascade": {
+          "better": "lower",
+          "max": 96.66,
+          "min": 95.83,
+          "samples": [
+            95.83,
+            96.24,
+            96.33,
+            96.47,
+            96.32,
+            96.66,
+            96.12
+          ],
+          "unit": "us",
+          "value": 96.32
+        },
+        "light_us_per_cascade": {
+          "better": "lower",
+          "max": 99.03,
+          "min": 98.37,
+          "samples": [
+            98.37,
+            98.78,
+            98.61,
+            98.49,
+            98.48,
+            99.03,
+            98.84
+          ],
+          "unit": "us",
+          "value": 98.61
+        }
+      },
+      "what": "one outlet to 1000 inlets; light value = Float, heavy value = Array of 131072 f64 (1 MiB)",
+      "command": "hy-bench fanout"
+    },
+    "bench_deep_graph": {
+      "status": "measured",
+      "spec": "08 §7",
+      "metrics": {
+        "cascade_ms_max": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 2.403
+        },
+        "cascade_ms_median": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 1.502,
+          "target": {
+            "op": "<=",
+            "value": 10,
+            "source": "01 §10: cascade of 10 000 nodes"
+          },
+          "meets_target": true
+        },
+        "cascade_ms_p95": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 1.609
+        },
+        "first_cascade_ms": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 1.854
+        }
+      },
+      "what": "10000 `+ 1` in a chain; time of one cascade, 400 cascades after 30 warm-up",
+      "command": "hy-bench deep-graph"
+    },
+    "bench_metro_jitter": {
+      "status": "measured",
+      "spec": "08 §7",
+      "bucket_labels": [
+        "<= 50 us",
+        "<= 100 us",
+        "<= 500 us",
+        "<= 1000 us",
+        "<= 5000 us",
+        "<= 10000 us",
+        "> 10000 us"
+      ],
+      "metrics": {
+        "idle_max_us": {
+          "better": "lower",
+          "max": 2235.0,
+          "min": 213.6,
+          "samples": [
+            2235.0,
+            269.1,
+            213.6
+          ],
+          "unit": "us",
+          "value": 269.1,
+          "target": {
+            "op": "<=",
+            "value": 5000,
+            "source": "01 §10: `metro 1` jitter max, no load"
+          },
+          "meets_target": true
+        },
+        "idle_mean_us": {
+          "better": "lower",
+          "max": 0.752,
+          "min": 0.585,
+          "samples": [
+            0.752,
+            0.585,
+            0.613
+          ],
+          "unit": "us",
+          "value": 0.613
+        },
+        "idle_p99_upper_us": {
+          "better": "lower",
+          "max": 50.0,
+          "min": 50.0,
+          "samples": [
+            50.0,
+            50.0,
+            50.0
+          ],
+          "unit": "us",
+          "value": 50.0,
+          "target": {
+            "op": "<=",
+            "value": 1000,
+            "source": "01 §10: `metro 1` jitter p99, no load"
+          },
+          "meets_target": true
+        },
+        "idle_share_over_1ms_pct": {
+          "better": "lower",
+          "max": 0.006667,
+          "min": 0.0,
+          "samples": [
+            0.006667,
+            0.0,
+            0.0
+          ],
+          "unit": "%",
+          "value": 0.0
+        },
+        "load4_max_us": {
+          "better": "lower",
+          "max": 12090.0,
+          "min": 7430.0,
+          "samples": [
+            7430.0,
+            12090.0,
+            8753.0
+          ],
+          "unit": "us",
+          "value": 8753.0
+        },
+        "load4_mean_us": {
+          "better": "lower",
+          "max": 2600.0,
+          "min": 2307.0,
+          "samples": [
+            2600.0,
+            2473.0,
+            2307.0
+          ],
+          "unit": "us",
+          "value": 2473.0
+        },
+        "load4_p99_upper_us": {
+          "better": "lower",
+          "max": 10000.0,
+          "min": 10000.0,
+          "samples": [
+            10000.0,
+            10000.0,
+            10000.0
+          ],
+          "unit": "us",
+          "value": 10000.0
+        },
+        "load4_share_over_1ms_pct": {
+          "better": "lower",
+          "max": 78.97,
+          "min": 74.79,
+          "samples": [
+            78.97,
+            77.54,
+            74.79
+          ],
+          "unit": "%",
+          "value": 77.54
+        },
+        "rt_prio_p99_upper_us": {
+          "unit": "us",
+          "better": "lower",
+          "target": {
+            "op": "<=",
+            "value": 200,
+            "source": "01 §10: with --rt-prio"
+          },
+          "note": "the Rust engine has no --rt-prio: target only"
+        }
+      },
+      "runs": {
+        "idle": [
+          {
+            "buckets": [
+              29975,
+              12,
+              11,
+              0,
+              2,
+              0,
+              0
+            ],
+            "events": 30000,
+            "max_us": 2234.695,
+            "mean_us": 0.752,
+            "p50_upper_us": 50.0,
+            "p99_upper_us": 50.0,
+            "share_over_1ms_pct": 0.006666666666666667
+          },
+          {
+            "buckets": [
+              29987,
+              7,
+              6,
+              0,
+              0,
+              0,
+              0
+            ],
+            "events": 30000,
+            "max_us": 269.104,
+            "mean_us": 0.585,
+            "p50_upper_us": 50.0,
+            "p99_upper_us": 50.0,
+            "share_over_1ms_pct": 0.0
+          },
+          {
+            "buckets": [
+              29986,
+              5,
+              9,
+              0,
+              0,
+              0,
+              0
+            ],
+            "events": 30000,
+            "max_us": 213.626,
+            "mean_us": 0.613,
+            "p50_upper_us": 50.0,
+            "p99_upper_us": 50.0,
+            "share_over_1ms_pct": 0.0
+          }
+        ],
+        "load4": [
+          {
+            "buckets": [
+              59,
+              0,
+              4574,
+              1676,
+              18292,
+              5400,
+              0
+            ],
+            "events": 30001,
+            "max_us": 7429.558,
+            "mean_us": 2600.158,
+            "p50_upper_us": 5000.0,
+            "p99_upper_us": 10000.0,
+            "share_over_1ms_pct": 78.9707009766341
+          },
+          {
+            "buckets": [
+              0,
+              3708,
+              654,
+              2375,
+              18417,
+              4840,
+              3
+            ],
+            "events": 29997,
+            "max_us": 12087.562,
+            "mean_us": 2472.7490000000003,
+            "p50_upper_us": 5000.0,
+            "p99_upper_us": 10000.0,
+            "share_over_1ms_pct": 77.54108744207754
+          },
+          {
+            "buckets": [
+              19,
+              0,
+              1183,
+              6360,
+              21298,
+              1139,
+              0
+            ],
+            "events": 29999,
+            "max_us": 8752.762,
+            "mean_us": 2307.107,
+            "p50_upper_us": 5000.0,
+            "p99_upper_us": 10000.0,
+            "share_over_1ms_pct": 74.79249308310277
+          }
+        ]
+      },
+      "what": "`metro 1`, real clock, 30 s per run, 3 runs; idle and with 4 busy threads",
+      "command": "hy-bench metro-jitter --secs 30 --runs 3"
+    },
+    "bench_hub_diff": {
+      "status": "measured",
+      "spec": "08 §7",
+      "metrics": {
+        "diff_us": {
+          "better": "lower",
+          "max": 560.0,
+          "min": 530.2,
+          "samples": [
+            536.1,
+            534.2,
+            531.8,
+            530.2,
+            531.6,
+            531.5,
+            530.4,
+            560.0,
+            531.9
+          ],
+          "unit": "us",
+          "value": 531.8
+        }
+      },
+      "what": "Snapshot::diff, 5000 nodes (4999 connections), one node moved",
+      "command": "hy-bench hub-diff"
+    },
+    "bench_postcard": {
+      "status": "measured",
+      "spec": "08 §7",
+      "metrics": {
+        "snapshot_bytes": {
+          "better": "lower",
+          "unit": "B",
+          "value": 564600.0
+        },
+        "snapshot_decode_us": {
+          "better": "lower",
+          "max": 2504.0,
+          "min": 2463.0,
+          "samples": [
+            2479.0,
+            2490.0,
+            2504.0,
+            2466.0,
+            2483.0,
+            2479.0,
+            2477.0,
+            2474.0,
+            2463.0
+          ],
+          "unit": "us",
+          "value": 2479.0
+        },
+        "snapshot_encode_us": {
+          "better": "lower",
+          "max": 574.2,
+          "min": 565.6,
+          "samples": [
+            570.8,
+            570.3,
+            570.2,
+            571.2,
+            572.0,
+            572.3,
+            565.6,
+            574.2,
+            571.1
+          ],
+          "unit": "us",
+          "value": 571.1
+        },
+        "waveform_bytes": {
+          "better": "lower",
+          "unit": "B",
+          "value": 800000.0
+        },
+        "waveform_decode_us": {
+          "better": "lower",
+          "max": 157.2,
+          "min": 123.3,
+          "samples": [
+            128.3,
+            141.7,
+            125.5,
+            132.8,
+            157.2,
+            155.0,
+            123.3,
+            149.7,
+            138.3
+          ],
+          "unit": "us",
+          "value": 138.3
+        },
+        "waveform_encode_us": {
+          "better": "lower",
+          "max": 86.96,
+          "min": 82.55,
+          "samples": [
+            86.72,
+            82.86,
+            83.21,
+            82.84,
+            83.17,
+            86.96,
+            82.56,
+            82.82,
+            82.55
+          ],
+          "unit": "us",
+          "value": 82.86
+        }
+      },
+      "what": "postcard: Snapshot of 5000 nodes; UiStates with a Waveform of 100000 f64",
+      "command": "hy-bench postcard"
+    },
+    "bench_ui_pipeline": {
+      "status": "measured",
+      "spec": "08 §7",
+      "metrics": {
+        "latency_ms_max": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 47.06
+        },
+        "latency_ms_p50": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 27.73
+        },
+        "latency_ms_p95": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 44.42,
+          "target": {
+            "op": "<=",
+            "value": 50,
+            "source": "01 §10: slider to indicator, p95"
+          },
+          "meets_target": true
+        },
+        "latency_ms_p95_blocks": {
+          "better": "lower",
+          "max": 45.43,
+          "min": 43.24,
+          "samples": [
+            43.28,
+            45.43,
+            43.24,
+            44.33,
+            45.03
+          ],
+          "unit": "ms",
+          "value": 44.33
+        },
+        "latency_ms_p99": {
+          "better": "lower",
+          "unit": "ms",
+          "value": 46.36
+        }
+      },
+      "what": "slider → `+ 1` → display through `hyd serve` on 127.0.0.1 (release build), 800 samples with random 0..40 ms pauses; latency = WidgetInput sent → UiStates with the new display value received",
+      "command": "hy-bench ui-pipeline --hyd <hyd> --dir <dir> --samples 800"
+    },
+    "extra_memory_per_node": {
+      "metrics": {
+        "bytes_per_node": {
+          "better": "lower",
+          "unit": "B",
+          "value": 1536.0,
+          "target": {
+            "op": "<=",
+            "value": 512,
+            "source": "01 §10: memory per node"
+          },
+          "meets_target": false,
+          "bound": "target"
+        },
+        "bytes_per_node_graph_only": {
+          "better": "lower",
+          "unit": "B",
+          "value": 371.0
+        }
+      },
+      "what": "heap bytes per node of a loaded engine: slope between 10000 and 20000 chained `+ 1` nodes",
+      "command": "hy-bench-mem",
+      "status": "measured",
+      "spec": "01 §10 (not in 08 §7)"
+    },
+    "extra_startup_hello": {
+      "status": "measured",
+      "spec": "01 §10 (not in 08 §7)",
+      "what": "time from the start of `hyd run hello.hyp` to its first line of output, 40 runs after 5 warm-up, working directory without libs/ (no Python library is loaded)",
+      "command": "hyd run hello.hyp",
+      "metrics": {
+        "startup_ms": {
+          "value": 2.984,
+          "unit": "ms",
+          "better": "lower",
+          "min": 2.78,
+          "max": 3.957,
+          "samples": [
+            2.943,
+            2.908,
+            3.194,
+            3.299,
+            3.222,
+            2.86,
+            3.013,
+            3.013,
+            3.105,
+            3.132,
+            2.799,
+            3.113,
+            2.873,
+            2.924,
+            2.997,
+            2.902,
+            2.949,
+            2.79,
+            3.107,
+            3.171,
+            2.78,
+            2.938,
+            2.863,
+            2.933,
+            2.953,
+            2.866,
+            3.115,
+            3.098,
+            3.253,
+            2.972,
+            2.799,
+            3.072,
+            2.838,
+            3.138,
+            3.957,
+            3.294,
+            3.137,
+            3.251,
+            2.852,
+            2.805
+          ],
+          "target": {
+            "op": "<=",
+            "value": 100,
+            "source": "01 §10: start of `hyd run examples/hello.hyp` (first output line)"
+          },
+          "meets_target": true
+        }
+      }
+    },
+    "bench_editor_paint": {
+      "status": "target-only",
+      "spec": "08 §7",
+      "what": "PatchView::paintEvent on 500 nodes / 800 connections, ms per frame",
+      "reason": "The Rust editor is iced (ADR-0008): there is no PatchView and no paintEvent, its canvas needs a window and a GPU or the software renderer, and a number taken there would not be comparable with a Qt paint. The target comes from 01 §10.",
+      "metrics": {
+        "fps_laptop": {
+          "unit": "1/s",
+          "better": "higher",
+          "target": {
+            "op": ">=",
+            "value": 60,
+            "source": "01 §10: pan and zoom, 500 nodes, laptop"
+          }
+        },
+        "fps_raspberry_pi_5": {
+          "unit": "1/s",
+          "better": "higher",
+          "target": {
+            "op": ">=",
+            "value": 20,
+            "source": "01 §10: pan and zoom, 500 nodes, Raspberry Pi 5"
+          }
+        }
+      }
+    },
+    "bench_video": {
+      "status": "target-only",
+      "spec": "08 §7",
+      "what": "`video`: frames per second and CPU at 640x480@15",
+      "reason": "The `video` widget is drawn by the client; the Rust client is iced and cannot be measured without a display. The engine side (camera -> video node) would measure only half of what the C++ benchmark measures. The specification gives no number for it (not in 01 §10, not in 07 §6.3): fix one in M10-03 when the widget exists.",
+      "metrics": {}
+    },
+    "extra_hyd_serve_pi4": {
+      "status": "target-only",
+      "spec": "01 §10",
+      "what": "`hyd serve` on a Raspberry Pi 4, a simple patch, one client: CPU and RSS",
+      "reason": "Needs a Raspberry Pi 4; the machine of the baseline is a laptop.",
+      "metrics": {
+        "cpu_pct_of_one_core": {
+          "unit": "%",
+          "better": "lower",
+          "target": {
+            "op": "<=",
+            "value": 15,
+            "source": "01 §10"
+          }
+        },
+        "rss_mb": {
+          "unit": "MB",
+          "better": "lower",
+          "target": {
+            "op": "<=",
+            "value": 80,
+            "source": "01 §10"
+          }
+        }
+      }
+    }
+  }
+}
