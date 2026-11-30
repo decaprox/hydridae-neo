@@ -258,6 +258,16 @@ ADR-0010: Плагины: общие библиотеки со стабильн�
 ### adr/0011-wasm-plugins.md · 101 lines · 5.8k chars · ≈2.1k tok
 ADR-0011: WASM-плагины (исследование)
 
+### adr/0012-cpp-qt-rewrite.md · 95 lines · 7.5k chars · ≈2.7k tok
+ADR-0012: Переход на C++/Qt
+9-16 · 0.6k · Контекст
+17-81 · 5.4k · Решение
+  19-40 · 2.6k · D1–D14 (`qt-rewrite/README §3`)
+  41-58 · 1.5k · Ответы на Q-A…Q-K (`09-roadmap §5`)
+  59-75 · 0.9k · Неизменные контракты (`README §4`)
+  76-81 · 0.3k · Источник истины
+82-95 · 1.1k · Последствия
+
 ### devices/dslogic.md · 23 lines · 1.2k chars · ≈0.4k tok
 DreamSourceLab DSLogic Plus (логический анализатор)
 
@@ -283,4 +293,4 @@ OWON OW18B (BLE мультиметр)
 2124-2167 · time: delay@2128 metro@2149
 2168-2471 · ui: bar@2172 button@2184 chart@2202 display@2214 gauge@2226 histogram@2238 knob@2250 led@2269 logic@2281 menu@2293 number@2312 plot@2331 radio@2343 slider@2362 table@2381 textedit@2393 textlog@2411 toggle@2423 video@2443 xy@2461
 
-total: 25 files · 336.1k chars · ≈120k tok
+total: 26 files · 343.5k chars · ≈123k tok
