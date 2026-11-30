@@ -1,6 +1,7 @@
 # Bitbucket Pipelines: the merge jobs of 01-architecture §9 (M0-03).
 #
-# Every job is a step of one parallel group; all of them must be green to merge (set that in the
+# The jobs form one parallel group. It runs on every push (`default`, `main`), on pull requests
+# and, by hand, as `custom: all-jobs`. All of the jobs must be green to merge (set that in the
 # repository's branch restrictions: "Check for at least N successful builds" or merge checks).
 # The commands live in scripts/ci/ and the Makefile, so each job can be run on a workstation:
 #   1 build-dev      make test            (ASan+UBSan, ctest)
@@ -117,6 +118,10 @@ pipelines:
           - step: *qt-modules
   branches:
     main: *merge-jobs
+  # Every push to any other branch, so a branch is built before a pull request exists. A branch
+  # that has one is then built twice (this and `pull-requests`); drop this line to run pull
+  # requests only.
+  default: *merge-jobs
   custom:
     # Every job on any branch, started by hand.
     all-jobs: *merge-jobs
