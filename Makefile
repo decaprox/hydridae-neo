@@ -1,4 +1,4 @@
-.PHONY: check fmt fmt-check third-party-check build test core-only docs docs-index docs-index-check firmware-test clean
+.PHONY: check fmt fmt-check third-party-check qt-modules-check build test core-only docs docs-index docs-index-check firmware-test clean
 
 CLANG_FORMAT ?= clang-format
 # Our own C++ only: third_party/ and firmware/ keep their upstream style.
@@ -6,11 +6,15 @@ FORMAT_DIRS := $(wildcard src tests)
 FORMAT_FIND := find $(FORMAT_DIRS) -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' \) -print0
 
 # Everything that must pass before showing a diff for review (01-architecture §7).
-check: fmt-check third-party-check build test core-only
+check: fmt-check third-party-check qt-modules-check build test core-only
 
 # Vendored files must match the hashes pinned in third_party/SHA256SUMS.
 third-party-check:
 	cd third_party && sha256sum --check --strict --quiet SHA256SUMS
+
+# Only whitelisted Qt modules (01-architecture §4); the CI job `qt-modules` runs the same script.
+qt-modules-check:
+	python3 -I scripts/check_qt_modules.py
 
 fmt:
 	@[ -z "$(FORMAT_DIRS)" ] || $(FORMAT_FIND) | xargs -0 -r $(CLANG_FORMAT) -i

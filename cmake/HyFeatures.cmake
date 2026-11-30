@@ -25,6 +25,17 @@ endif()
 
 set_property(GLOBAL PROPERTY HY_FEATURE_SUMMARY "")
 
+# hy_require_qt(<component>...): makes Qt6::<component> visible to the whole tree. Only for
+# modules that exist when HY_QT_ACTIVE. GLOBAL, because targets found inside src/<module>/ would
+# otherwise be invisible to sibling directories (tests, executables).
+function(hy_require_qt)
+  if(NOT HY_QT_ACTIVE)
+    message(FATAL_ERROR "hy_require_qt(${ARGN}): Qt is off or not found; guard the module with "
+                        "`if(NOT HY_QT_ACTIVE) return() endif()`.")
+  endif()
+  find_package(Qt6 ${HY_QT_MIN_VERSION} REQUIRED COMPONENTS ${ARGN} GLOBAL)
+endfunction()
+
 # hy_feature(<NAME> [QT <component>...] [PKGCONFIG <module-spec>...] [PACKAGE <find_package args>])
 function(hy_feature name)
   cmake_parse_arguments(PARSE_ARGV 1 F "" "PACKAGE" "QT;PKGCONFIG")

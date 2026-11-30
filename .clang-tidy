@@ -17,7 +17,9 @@ Checks: >
   -cppcoreguidelines-non-private-member-variables-in-classes,
   readability-identifier-naming
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/src/.*'
+# Our headers only: src/<module>/include/, src/<module>/tests/ and headers next to the .cpp.
+# Not the build tree, which has the same src/<module>/ layout and holds generated moc code.
+HeaderFilterRegex: '.*/src/[A-Za-z0-9_]+/(include/|tests/|[^/]+\.(hpp|h)$)'
 FormatStyle: file
 CheckOptions:
   # Types PascalCase, functions and variables snake_case, private fields end with `_`,

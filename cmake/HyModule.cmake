@@ -7,6 +7,8 @@
 # Layout (01-architecture §3): src/<name>/include/hy/<name>/*.hpp, src/<name>/*.cpp.
 # Creates target hy_<name> with the alias hy::<name>. Our own sources get hy_warnings; a module
 # without sources becomes an INTERFACE target, so a green build on empty modules is possible.
+# Every module is recorded in the global property HY_MODULES_DEFINED: hy_check_module_rules()
+# (HyRules.cmake) checks the dependency rules of 01 §3 against it.
 include_guard(GLOBAL)
 
 function(hy_add_module name)
@@ -20,6 +22,9 @@ function(hy_add_module name)
     list(APPEND deps "hy::${d}")
   endforeach()
   foreach(c IN LISTS M_QT)
+    if(NOT TARGET Qt6::${c})
+      hy_require_qt(${c})
+    endif()
     list(APPEND deps "Qt6::${c}")
   endforeach()
   list(APPEND deps ${M_EXTERNAL})
@@ -34,4 +39,5 @@ function(hy_add_module name)
     target_link_libraries(${target} INTERFACE ${deps})
   endif()
   add_library(hy::${name} ALIAS ${target})
+  set_property(GLOBAL APPEND PROPERTY HY_MODULES_DEFINED "${name}")
 endfunction()

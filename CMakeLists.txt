@@ -24,8 +24,13 @@ include(HyFeatures)     # HY_QT, HY_WITH_*, hy_feature()
 include(HyModule)       # hy_add_module()
 
 include(CTest)          # BUILD_TESTING, enable_testing()
+include(HyTest)         # hy_add_test(), hy_add_qt_test(), CTest labels
+include(HyRules)        # hy_check_module_rules()
 
 add_subdirectory(third_party)
 add_subdirectory(src)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
 
 hy_print_feature_summary()
