@@ -1,0 +1,4 @@
+100.000	log	#3	select.1: bang
+200.000	log	#3	select.1: bang
+300.000	log	#3	select.1: bang
+# metrics cascades=7 deliveries=9 aborted=0 max_stack=1

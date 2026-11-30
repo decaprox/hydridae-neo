@@ -1,0 +1,2 @@
+100.000	error	#1	expected bang or reset, got `1.0`
+# metrics cascades=7 deliveries=6 aborted=0 max_stack=1

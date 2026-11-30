@@ -1,0 +1,5 @@
+# drives the node under test (#1) through its source (#2); see golden/README.md
+50 send 1 0 seed 42
+100 send 2 0 bang
+200 send 2 0 bang
+300 send 2 0 bang

@@ -1,0 +1,14 @@
+0.000	log	#6	small: 1
+0.000	log	#11	x10: 10.0
+0.000	log	#6	small: 2
+0.000	log	#11	x10: 20.0
+0.000	log	#7	middle: 3
+0.000	log	#11	x10: 30.0
+0.000	log	#7	middle: 4
+0.000	log	#11	x10: 40.0
+0.000	log	#8	large: 5
+0.000	log	#11	x10: 50.0
+0.000	log	#8	large: 6
+0.000	log	#11	x10: 60.0
+0.000	log	#9	done: bang
+# metrics cascades=14 deliveries=56 aborted=0 max_stack=8

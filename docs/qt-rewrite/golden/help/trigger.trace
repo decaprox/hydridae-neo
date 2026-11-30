@@ -1,0 +1,7 @@
+100.000	log	#4	trigger.1: bang
+100.000	log	#3	trigger.0: bang
+200.000	log	#4	trigger.1: bang
+200.000	log	#3	trigger.0: bang
+300.000	log	#4	trigger.1: bang
+300.000	log	#3	trigger.0: bang
+# metrics cascades=7 deliveries=12 aborted=0 max_stack=2

@@ -1,0 +1,16 @@
+# build trees and tool caches
+/build/
+/build-*/
+.cache/
+compile_commands.json
+CMakeUserPresets.json
+
+# Python
+__pycache__/
+*.pyc
+
+# editors and local tool settings
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json

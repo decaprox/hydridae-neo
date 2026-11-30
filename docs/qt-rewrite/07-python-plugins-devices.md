@@ -1,0 +1,222 @@
+# 07. Python, плагины, устройства, камеры
+
+Эталон: `rust:crates/hy-python`, `rust:crates/hy-plugin-api`, `rust:crates/hy-io-*`, `rust:crates/hy-cv`, ADR-0005, 0006, 0007, 0010, 0011, `docs/devices/*.md`.
+
+Разделы: 1 Python · 2 плагины (C ABI) · 3 общие правила узлов устройств · 4 устройства по одному · 5 sigrok · 6 камеры, `video`, CV · 7 тестирование без железа.
+
+## 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
+
+### 1.1. Встраивание
+
+- CPython 3.14 (минимальная и целевая, в том числе free-threaded; Q-H); обёртка — **pybind11 ≥ 3.0** (`pybind11/embed.h`). Интерпретатор создаётся лениво при первом обращении (`hy::python::init()`, идемпотентно, потокобезопасно) и **не финализируется** при выходе,
+  пока живы Python-потоки (воркер останавливается заранее, T6).
+- **SDK** — файл `python/hydridae/__init__.py` без изменений. CMake встраивает его в бинарник как строку (`file(READ)` → генерируемый `.cpp`); при старте SDK выполняется как модуль `hydridae` (`exec(compile(src, "hydridae/__init__.py", "exec"))` в новом
+  `types.ModuleType`, затем `sys.modules["hydridae"] = module`), вызывается `module._install_stdout()` (печать внутри вызова узла уходит в консоль движка). `numpy` импортируется, если есть; иначе массивы приходят списками.
+  Пересборка `hy::python` обязательна после правки SDK.
+- Работа с интерпретатором — только под `py::gil_scoped_acquire`. На сборках с GIL синхронный вызов Python делит время с планировщиком (джиттер); на free-threaded CPython воркеры идут параллельно без изменения модели.
+
+### 1.2. Контракт «движок ⇄ SDK» (функции модуля `hydridae`, которые вызывает C++)
+
+| Функция SDK | Вызов из C++ | Результат |
+|---|---|---|
+| `_create_inline(code, args, attrs)` | создание узла `py` | `(obj, [(имя, hot)…], required)` — объект и входы из сигнатуры `fire`; первый горячий, остальные холодные; `required` — число параметров без значений по умолчанию |
+| `_create_class(cls, args, attrs)` | создание узла из библиотеки | `(obj, inlets, outlets_names, required)` |
+| `_invoke(obj, method, args_tuple, inlet, time_s)` | каждый вызов | `(result, actions)`; `actions` — список кортежей `("emit", outlet, value)`, `("post", text)`, `("error", text)`, `("schedule", ms, token)`; исключения выходят наружу |
+| `_load_library(path, module_name)` | загрузка `.py` | список классов с `_hy_meta` |
+| `_format_exception(exc)` | ошибки | полный traceback строкой |
+| `_install_stdout()` | старт | перехват `print` |
+| `bang`, `Quantity`, `Waveform` | конвертеры | объекты-синглтоны/классы |
+
+### 1.3. Узел `py` и библиотеки
+
+- **`py [@out N] [@async]`**: код — атрибут `code` (список строк в патче или строка; по умолчанию `def fire(x):\n    return x\n`; **не** отображается в боксе и не подставляется `#N`); `@out` — число выходов `clamp(0, 32)`, по умолчанию 1; выходы названы `0…n−1`, тип `Any`;
+  входы — по `fire`: порты `Any`; `@async` — вызовы в воркере. Атрибуты узла (кроме `code`) передаются в Python как словарь `attrs`, аргументы — как список `args`.
+- **Вызовы**: `setup()` в `on_start` (без аргументов); `fire(*inputs)` при срабатывании (аргументы — слоты входов, незаданные — `None`; **хвостовые** незаданные сверх `required` отбрасываются); `on_timer(token)` (токен — `Int`); результат `fire` ≠ `None` и `n_out > 0` → `emit(0)`.
+  Применение действий по порядку: `emit(o, v)` при `o < n_out` (иначе ошибка ``emit to outlet {o}, but the node has {n} (set @out)``), `post`, `error`, `schedule(ms, token)` → `schedule_in(millis(ms), token)`; затем возвращённое значение; если ошибок не было — `clear_error`.
+  Исключение: `ctx.error(последняя строка traceback)` + `ctx.post(полный traceback)`.
+- **`@async`**: вызов уходит в единственный поток `hy-python` (очередь заданий); ответ возвращается `NodeSender`'ом и обрабатывается в `on_async` как новый каскад. Результат синхронного режима — в том же каскаде и логическом времени.
+- **Библиотеки узлов** (`.py` в путях `--lib`, на уровне каталога и **одного** уровня подкаталогов; файлы на `_` пропускаются): модуль `hylib_<stem>`, тип узла `<stem>.<name>` (`name` из `@hydridae.node`), категория — из `_hy_meta` (по умолчанию `python`), политика из мета.
+  **Hot reload**: опрос mtime раз в секунду; изменённый файл перечитывается, типы перерегистрируются, узлы этих типов пересоздаются (`recreate_nodes`); ошибка загрузки — строка в журнал, прежние типы остаются.
+
+### 1.4. Преобразование значений
+
+| `Value` → Python | Python → `Value` |
+|---|---|
+| `Bang` → `hydridae.bang`; `Bool`; `Int`; `Float` | `None` → «ничего»; `bang` → `Bang`; **`bool` проверяется раньше `int`**; `int` в `int64`, иначе `float`; `float` |
+| `Symbol`, `String` → `str` | `str` → **`Symbol`** (никогда `String`) |
+| `List` → `list`; `Dict` → `dict[str, …]` | `list`/`tuple` → `List`; `dict` → `Dict` |
+| `Quantity`/`Waveform` → `hydridae.Quantity(value, unit)` / `hydridae.Waveform(samples, dt, t0_ns, unit)` | обратно (samples — массив или список чисел, иначе ошибка) |
+| `Array` → `numpy.ndarray` (`<f8 <f4 <i8 u1 ?`) или `list` | `ndarray`: 1-D → `Array` (kind `f`: 8 байт → F64, 4 → F32; `i`/`u` → I64; `b` → Bool; `u1` → U8; прочее приводится к F64); 2-D/3-D `uint8` → `Image` (Gray8 / Bgr8) |
+| `Image` → `ndarray` `H×W` или `H×W×C` (`uint8`/`<u2`/`<f4`), BGR как в OpenCV | `ndarray uint8` H×W(×3) → `Image` |
+| `Bytes` → `bytes`; `Digital` → `bytes` (сырые сэмплы); `Timestamp` → `int` нс; `Error` → `str` | `bytes` → `Bytes` |
+
+Точный набор ветвей `ndarray_to_value` — `rust:crates/hy-python/src/conv.rs`. **Отличие от Rust:** буферы `Array`/`Image` отдаются в NumPy **без копирования**: `py::array(dtype, shape, strides, ptr, base)`, где `base` — `py::capsule`, держащая копию `shared_ptr` (буфер живёт, пока жив массив),
+флаг `writeable = False`; `ndarray → Value` копирует один раз (если массив C-непрерывный и владеет данными — допустимо «украсть»). Это закрывает H-705 и делает `cv2` по-настоящему zero-copy в сторону Python.
+
+### 1.5. Сторожевой таймер (улучшение, закрывает H-406)
+
+`--python-timeout MS` (по умолчанию 0 — выключен; рекомендуется 2000 для `serve`). Поток-сторож следит за синхронным вызовом на потоке планировщика; по истечении ставит `PyThreadState_SetAsyncExc(thread_id, hydridae.Timeout)` (исключение
+`Timeout` — подкласс `BaseException`, определяется в SDK-обёртке C++ при старте). Узел получает ошибку ``python call exceeded N ms`` и **остаётся жить**. Предел: код, застрявший в C-расширении без возврата в интерпретатор, прервать нельзя — это документируется.
+
+### 1.6. Тесты
+
+Порт `rust:crates/hy-python/tests/python.rs`: инлайн-узел, `@out`, `emit/schedule/post`, `state`, `@async`, библиотека `libs/lab.py` (`lab.ema`, `lab.sine`, `lab.stats`), hot reload, исключения, конверсии (Quantity/Waveform/NumPy/Image), `numpy` недоступен. Без Python (`HY_WITH_PYTHON=OFF`) сборка проходит, узла `py` нет.
+
+## 2. Плагины (`hy::plugin_api`, цель `HY_WITH_PLUGINS`)
+
+**ABI v2 — новый контракт, v1 отброшен** (владелец, 2026-11-30; D7, X-17): Rust-плагины C++-движком не загружаются, Rust-движок не грузит v2, перекрёстных тестов нет. Состав v2 определяет ADR-0014 (карточка M8-01, начало M8); **отправная точка — раскладка v1 ниже** (источник — `rust:crates/hy-plugin-api/src/abi.rs`, ADR-0010), она меняется только решениями ADR-0014. Заголовок `include/hy/plugin/hy_plugin.h` — чистый C, `extern "C"`, `#pragma pack` не используется (раскладка `#[repr(C)]`).
+
+```c
+#define HY_ABI_VERSION 1u   // v1 layout, the starting point of ADR-0014; v2 sets this to 2u
+typedef struct { const uint8_t* ptr; size_t len; } HyStr;                  // заимствованный UTF-8, без NUL
+typedef struct { uint8_t* ptr; size_t len; size_t cap; } HyOwned;          // принадлежит плагину; хост отдаёт обратно в free_str
+typedef struct HyHost {
+  uint32_t abi_version;
+  void* ctx;                                                              // первый аргумент emit/post/error/set_status
+  void (*emit)(void* ctx, uint32_t outlet, HyStr value_json);             // значение (JSON) на выход, доставка после возврата вызова
+  void (*post)(void* ctx, HyStr text);
+  void (*error)(void* ctx, HyStr text);
+  void (*set_status)(void* ctx, HyStr text);
+  void* async_ctx;                                                        // NULL до on_start
+  bool (*emit_async)(void* ctx, uint32_t outlet, HyStr value_json);       // из любого потока; false — движка нет
+} HyHost;
+typedef struct { void* instance; HyOwned ports_json; HyOwned error; } HyCreated;    // ports_json: {"inlets":[PortSpec…],"outlets":[…]}
+typedef struct {
+  HyStr name, category, description, args;
+  void (*create)(const HyHost*, HyStr args_json, HyStr attrs_json, HyCreated* out);
+  void (*on_start)(void* instance);
+  void (*on_input)(void* instance, uint32_t inlet, HyStr value_json);
+  void (*destroy)(void* instance);
+} HyNodeType;
+typedef struct { uint32_t abi_version; HyStr name, version; size_t node_count; const HyNodeType* nodes; void (*free_str)(HyOwned); } HyPluginInfo;
+// экспорт: uint32_t hy_plugin_abi_version(void);   const HyPluginInfo* hy_plugin_describe(void);
+```
+
+Правила (ДОЛЖНЫ): версия проверяется **до** остального (`hy_plugin_abi_version`, затем поле `abi_version` описания); чужая версия — отказ с сообщением ``the plugin uses plugin ABI version N, this engine uses 2: rebuild it against the same hy-plugin-api``.
+Память освобождает тот, кто выделил: `ports_json` и `error` хост возвращает в `free_str` плагина; строки хоста плагин только читает на время вызова. Все вызовы в плагин идут с потока планировщика, по одному на узел; `emit/post/error/set_status` — только внутри `create/on_start/on_input`
+на вызывающем потоке; `emit_async` — из любого потока между `on_start` и концом `destroy`. Паника/исключение не пересекает границу: C++-SDK ловит `catch (...)` в каждой экспортируемой функции и превращает в ошибку узла.
+
+**Значения — JSON-текст** (раздел 02 §4): хост пишет `to_json` (`Bang` → `null`; строки → строки; только «плоские» данные; массив/waveform/кадр — ошибка «cannot be stored», узлу ошибка), читает `from_json` (строки приходят **символами**, число без точки — `Int`).
+
+**Загрузчик** (`host::load(registry, path)`): `dlopen(RTLD_NOW | RTLD_LOCAL)` через `hy::sys::DynLib`, проверка версии, регистрация фабрик (политика `Any`: каждый вход доходит до плагина; горячий/холодный — его дело); имя, занятое другим типом, пропускается с сообщением;
+библиотека **никогда не выгружается** (`dlclose` не вызывается). CLI: `--plugin FILE` (повторяемо), `HYDRIDAE_PLUGINS=a.so:b.so`; `hyd libs` перечисляет загруженное; без `HY_WITH_PLUGINS` флаг игнорируется с предупреждением. Ограничения — как в ADR-0010 (плоские данные, нет горячей перезагрузки, нет таймеров, артефакт не переносим между архитектурами).
+
+**C++ SDK** (`hy/plugin_sdk.hpp`, заголовочная библиотека, зависит только от `hy_plugin.h` и `hy::core` для `Value`/`Ports`/JSON):
+
+```cpp
+struct Double {
+  static std::expected<std::pair<Double, hy::Ports>, std::string> create(std::span<const hy::Value>, const hy::Attrs&) {
+    return {{Double{}, hy::Ports{}.hot("in", hy::PortType::Number, "").outlet("out", hy::PortType::Float, "")}};
+  }
+  void on_start(const hy::plugin::Host&) {}
+  void on_input(const hy::plugin::Host& host, std::size_t inlet, hy::Value v) { if (auto x = v.as_f64()) host.emit(0, *x * 2.0); }
+};
+HY_EXPORT_PLUGIN("mine", "0.1.0", (Double, "mine.double", "mine", "Doubles a number", ""))
+```
+
+`Host::async_emitter()` возвращает копируемый объект для других потоков. Пример — цель `hy-plugin-example` (`example.scale`, `example.ticker` с потоком, `example.panics`). **Приёмка:** (1) C++-движок грузит `libhy_plugin_example.so`, собранный из C++-примера, и проходит порт `rust:crates/hy-plugin-api/tests/plugin.rs` (без перекрёстных проверок Rust ⇄ C++); (2) плагин, бросающий исключение, не роняет движок; (3) несовпадение версии (в том числе плагин на ABI v1) отказывается с сообщением.
+
+## 3. Общие правила узлов устройств (ADR-0006)
+
+1. Каждый вид — своя цель CMake и опция (`HY_WITH_*`); без зависимости узлов нет, остальное работает; в `hyd list-nodes`/справке такие узлы не появляются, а `hyd check` патча с ними сообщает ``unknown node type `ow18b` ``.
+2. Обработчик узла не блокирует: IO — в `IoTask` (Qt, IO-поток) или собственном `std::jthread`, данные — `NodeSender` → `on_async`; результат всегда возвращается событием.
+3. **Статус**: `ctx.set_status("connected")`, `listening on :9000`… (виден в редакторе и окне Devices) и/или отдельный выход (`connected`/`disconnected`/`error`); ошибки — `ctx.error`; переподключение — внутри узла (интервал по умолчанию 2 с).
+4. Операции на машине разработчика ничего не открывают сами: тесты не трогают реальные устройства и камеры (раздел 7).
+5. Пароли — только из окружения (`HYD_MQTT_PASSWORD`).
+6. Узлы устройств регистрируются в категориях: `device` (ble, gpio, modbus, ow18b, scpi, serial, sigrok), `midi`, `osc`, `net`, `cv` — именно эти категории читает окно Devices.
+
+## 4. Устройства
+
+Синтаксис, порты и описания — `docs/nodes.md` (нормативно). Ниже — реализация и то, чего в справке нет.
+
+| Узел | Реализация в C++ | Что важно |
+|---|---|---|
+| `serial <path> [baud=115200] [@framing line\|slip\|cobs\|raw] [@eol "\r\n"]`, `serial.ports` | `QSerialPort` в IO-потоке; `QSerialPortInfo::availablePorts()` | Фрейминг — чистая библиотека (`framing.hpp`), портируется 1:1 из `rust:crates/hy-io-serial/src/framing.rs` вместе с тестами: **SLIP** (RFC 1055: `END=0xC0`, `ESC=0xDB`, `ESC_END=0xDC`, `ESC_ESC=0xDD`), **COBS** (кадры разделены `0x00`, `cobs_encode/decode`), `line` (по `\n`, `\r` отбрасывается), `raw` (всё, что пришло). Вход: текст (+`@eol`), `Bytes`, список байтов. Выход: `String` (line) или `Bytes` (прочее), статус `open/closed/error`, повторное открытие через 2 с. Неизвестный framing — ошибка создания ``unknown framing `x` `` |
+| `osc.recv <port> [@bind 0.0.0.0]`, `osc.send <host> <port>` | `QUdpSocket`, собственный кодек OSC (`firmware/esp32/HydridaeLink/src/OscMessage.cpp` — готовая реализация на C++, можно переиспользовать) | Сообщение — `List` `[/адрес аргументы…]` (адрес — `Symbol`); бандлы раскрываются; тайм-теги будущего момента ставят доставку на логическое время (`schedule`); типы: `i`→`Int`, `h`→`Int`, `f/d`→`Float`, `s`→`Symbol`, `b`→`Bytes`, `T/F`→`Bool`, `c`→`Symbol`, `N`→`Bang`, `I`→`+inf`, `t`→`Int(sec<<32 \| frac)`, массивы `[ ]`→`List`; обратно: `Int` → `i` (или `h`, если не помещается в `int32`), `Float` → `f`, `Quantity` → `f`, `Bool` → `T/F`, `Symbol/String` → `s`, `Bytes` → `b`, `Bang` → `N`, `List` → массив. Имя хоста `osc.send` резолвится один раз; правый вход `host:port` меняет цель |
+| `midiin [port]`, `midiout [port]`, `midiparse`, `midi.ports` | **RtMidi** (колбэк во внешнем потоке → `NodeSender`) | Порт выбирается подстрокой имени (аргумент или `@port`; символ на входе переключает); `midiin` выдаёт сырые сообщения списком байтов; `midiout` принимает байты или `note p v [ch]`, `off p [v] [ch]`, `cc n v [ch]`, `pgm n [ch]`, `bend v [ch]` (кодировщик с проверкой диапазонов 0–127 / −8192..8191, ошибки как в тестах `encode_messages`); `midiparse` делит сообщения по видам, realtime-сообщения (clock/start/stop) — на правые выходы. Порядок и тексты — `rust:crates/hy-io-midi/src/lib.rs` |
+| `mqtt.sub <topic> [@broker host:port] [@qos] [@user]`, `mqtt.pub <topic> [@retain] [@qos] [@broker]` | libmosquitto (внутренний поток `mosquitto_loop_start`) → `NodeSender`; соединение на узел | Брокер по умолчанию `localhost:1883`; маски `+`/`#`; пароль — `HYD_MQTT_PASSWORD`. **Декодирование полезной нагрузки**: валидный JSON целиком → `from_json` (строки внутри → `Symbol`; число `5` → `Int`); иначе валидный UTF-8 → `String`; иначе `Bytes`. **Кодирование**: `Symbol/String` — текст как есть; `Bytes` — как есть; `Bang` — пусто; `Quantity` — `to_string` числа (`{}` Display); прочее — JSON (`to_json`, нелёгкие типы → ошибка). `mqtt.sub`: выдача — сначала топик (выход 1), затем значение (выход 0); статус — выход 2 и `set_status` (`connecting`, `connected`, `error: …`; ошибка статуса начинается с `error` → `ctx.error`) |
+| `http.request <url> [@method GET] [@timeout 10]` | `QNetworkAccessManager` (в IO-потоке) | `Bang` — запрос по текущему URL; символ — сменить URL и запросить; иное значение — тело (POST, если не задан `@method`); выход: тело (JSON → значения, иначе `String`) и код статуса (правый выход) |
+| `http.server <port> [@bind 0.0.0.0]` | собственный минимальный HTTP/1.1 на `QTcpServer` | POST/PUT: тело → выход (с путём и методом); GET: ответ — последнее значение, поданное на вход (JSON). Без `QtHttpServer` (лицензия) |
+| `ws.client <ws://…>` | `QWebSocket` | вход (текст, JSON, байты) уходит, принятое (JSON → значения) выдаётся; переподключение |
+| `mdns.browse <type>`, `mdns.advertise <type> <name> <port> [k=v…]` | **Avahi** (`avahi-client` + `AvahiThreadedPoll`) либо минимальный RFC 6762 на `QUdpSocket` (мультикаст `224.0.0.251:5353`) | `browse` выдаёт `{name, host, port, addresses, txt}` при появлении и имя при исчезновении; `advertise` — объявление службы (для ESP32: `_hydridae._udp`) |
+| `scpi <tcp:host[:5025] \| usbtmc:/dev/usbtmcN> [@timeout 2000]` | TCP — `QTcpSocket`; USBTMC — `open/read/write` на `/dev/usbtmcN` в потоке | Строгий порядок команд; команды — текст; запрос (оканчивается `?`) → ответ (число, список чисел или текст), сам запрос — на правый выход; `*IDN?` ответ — в статус. VXI-11 — нет |
+| `modbus <tcp:host[:port] \| rtu:/dev/ttyUSB0[:baud]> [unit=1] [@timeout 1000]` | **libmodbus** в потоке узла (запрос-ответ последовательно) | Запросы-значения: `read holding\|input <addr> [count] [u16\|i16\|u32\|i32\|f32]`, `read coils\|discrete <addr> [count]`, `write <addr> <value…>`, `coil <addr> <0\|1>`; слова u32/i32/f32 — старшее слово первым; выход — результат и метка запроса |
+| `gpio.in/out/lines` | **libgpiod ≥ 2.0** (потоки чтения событий) | `gpio.in <chip> <offset\|name> [@bias pull-up\|pull-down\|disabled] [@debounce ms]`: уровень при старте и по каждому фронту; `gpio.out <chip> <line> [initial]`; `gpio.lines` — список `{chip, offset, name, used, consumer}`. На ПК проверяется только перечисление линий |
+| `ble.scan [seconds=5]`, `ow18b [@address] [@name BDM] [@autoconnect 0]` | `QLowEnergyController`/`QBluetoothDeviceDiscoveryAgent` (BlueZ) | см. ниже |
+
+### 4.1. `ow18b` (OWON OW18B / OW18E / B35T+ / B41T+)
+
+Подключение: сканировать до 15 с, взять первое устройство с именем `BDM*` (или по `@address`/`@name`), подписаться на уведомления характеристики `0000fff4-0000-1000-8000-00805f9b34fb`; при обрыве — переподключение (если не `@autoconnect 0`).
+Пакет — 6 байт, три слова little-endian (`docs/devices/ow18b.md`):
+
+| Слово | Биты | Смысл |
+|---|---|---|
+| 0 | 0..2 | число знаков после запятой |
+| 0 | 3..5 | масштаб: 1 n, 2 µ, 3 m, 4 —, 5 k, 6 M |
+| 0 | 6..9 | функция: 0 V DC, 1 V AC, 2 A DC, 3 A AC, 4 Ω, 5 F, 6 Hz, 7 %, 8 °C, 9 °F, 10 диод, 11 прозвонка, 12 hFE, 13 NCV |
+| 1 | — | флаги HOLD/REL/AUTO (не расшифрованы: выдаются сырым числом `flags`) |
+| 2 | 15 / 0..14 | знак / значение; `0x7fff` — перегрузка (OL) |
+
+Контрольный пакет `22 f1 04 00 9f 11` = **45.11 Ω**. Выходы: `Quantity` в единицах СИ (значение, домноженное на масштаб, подпись — Ω/V/A/F/Hz/…), словарь деталей (режим, текст дисплея, перегрузка, `flags`) и статус соединения. Тесты — на известных пакетах; **на приборе не проверялось** (как в Rust-версии).
+
+## 5. sigrok / DSLogic (`hy::io_sigrok`)
+
+Остаётся **подпроцессом** `sigrok-cli` (`HY_SIGROK_CLI` переопределяет путь): libsigrok — GPL и привязала бы весь бинарник; нет FFI и заголовков. Через `hy::sys::Subprocess` в потоке узла (захват не блокирует планировщик), результат — `NodeSender`.
+
+`sigrok.capture [@driver demo] [@conn …] [@channels D0,D1] [@samplerate 1m] [@samples 10000] [@trigger D0=r] [@config k=v:k=v] [@decoder i2c:scl=D0:sda=D1] [@annotations …] [@timeout 30]` по `Bang`:
+1. `sigrok-cli -d <driver>[:conn=<conn>] [-C ch,ch] --config samplerate=<rate>[:cfg…] --samples N [-t trigger] -o <tmp>/hy-sigrok-<pid>-<n>.sr`.
+2. `sigrok-cli -i <file> --show` → разбор: `Samplerate:` (Гц), `Logic unitsize:` (байт на сэмпл), строки `- имя: logic` (каналы).
+3. `sigrok-cli -i <file> -O binary` → `data` (`Digital.data`, `unit_size` из шага 2; 2 байта для 16 каналов DSLogic Plus).
+4. С `@decoder`: `sigrok-cli -i <file> -P <decoder> --protocol-decoder-samplenum [-A <annotations>]`; строки `start-end decoder-N: text` → `Annotation{start, end, decoder, row=decoder, text}` (`decoder` — до последнего `-`).
+5. Временный файл удаляется; тайм-аут — ошибка ``capture timed out after … (trigger not met?)``. Ненулевой код выхода → `stderr`; код 0 с пустым stdout и stderr → тоже ошибка.
+Выходы: `Digital` (с аннотациями), строки декодера. `sigrok.scan` — `sigrok-cli --scan` → список устройств. Прошивки DSLogic — `docs/devices/dslogic.md`. **На приборе не проверялось.** Потоковый режим — вне объёма (ADR-0006).
+
+## 6. Камеры, `video`, обработка изображений (`hy::cv`)
+
+### 6.1. Источник кадров `FrameSource`
+
+Интерфейс `FrameSource { start(); stop(); latest() }`; реализация по умолчанию — **`gst-launch-1.0` подпроцессом** (ADR-0007; `HY_GST_LAUNCH` переопределяет путь), как в Rust-версии:
+`<источник> ! videorate drop-only=true ! videoconvert ! videoscale ! video/x-raw,format=BGR,width=W,height=H,framerate=F/1 ! fdsink fd=1 sync=false`; из stdout читается ровно `W·H·3` байт на кадр.
+Источник по `@source`: `test` (`videotestsrc`, `@pattern`), `/dev/videoN` (`v4l2src`), `rtsp://…` (`rtspsrc latency=0 ! decodebin`), `libcamera` (`libcamerasrc`, Pi Camera), либо свой `@pipeline`. `@width @height @fps` — по умолчанию 640×480@15.
+Читающий поток хранит **только последний кадр** и будит узел, если тот ещё не забрал предыдущий (медленная обработка = пропуск кадров, не растущая задержка). Процесс перезапускается через 2 с при выходе. Вход `camera`: `start`/`stop`.
+*Отличие от Rust (МОЖЕТ, позже):* реализация `FrameSource` на GStreamer API (`gst_parse_launch` + `appsink`) в процессе — меньше задержка и без форка; интерфейс не меняется.
+
+### 6.2. `Image` и обработка
+
+- `Image` (раздел 02 §2): `Bgr8` из `camera`; операции работают с «упакованным» кадром `Frame{w,h,ch,data}` — `Bgr8` (3 канала) или `Gray8` (1); входные `Rgb8/Rgba8/Gray16/F32` приводятся (`Rgb→Bgr` перестановкой, `Gray16` — старший байт, `F32` — масштабированием в 8 бит).
+- `cv.gray cv.resize <w> [h=0] cv.crop [x y w h] cv.threshold [level=128] [@invert] cv.blur [radius=2] cv.edges cv.diff cv.stats cv.draw [@color red] [@thickness 2]`, `image.save`, `image.record` — **поведение по `docs/nodes.md`**; числовые определения:
+  `gray`/`luma` — целочисленно `(299·R + 587·G + 114·B + 500) / 1000` (округление к ближайшему, `uint8`); `threshold` — на серой копии `255` где `luma ≥ level` (при `@invert` наоборот); `blur` — **разделяемый ящичный фильтр** радиуса `r` (окно `[i−r, i+r]`, усечённое у краёв, среднее с целочисленным делением, сначала по строкам, затем по столбцам; `r = 0` — копия);
+  `edges` — на серой копии модуль градиента Собеля `min(√(gx²+gy²), 255)` (усечение к `uint8`), внутренние пикселы `[1, w−2]×[1, h−2]`, края 0, кадр меньше 3×3 — нули; `diff` — на серых копиях `|a − b|` с **прошлым** кадром того же размера (первый кадр — нули),
+  `motion = Σ(diff)/(N·255)` (0..1); `to_rgb` для `video` — при ширине больше `@width` кадр сначала уменьшается до `(max_w, max(h·max_w/w, 1))`, серый кадр дублируется в три канала;
+  `stats` — яркость (средняя `luma` 0..255) и `{mean, min, max}` по каналам BGR в ROI (правый вход `x y w h`), `draw` — прямоугольники (список), цвета `red green blue yellow white`.
+  Каждый узел — своя рабочая нить; пока она занята, новые кадры заменяют ожидающий (побеждает новейший).
+- **Отличие от Rust:** операции реализуются через OpenCV (обязательная зависимость `hy::cv`, Q-E; `cv::Mat` поверх буфера `Image` без копирования), добавляются узлы морфологии/контуров/детекции (`cv.morph`, `cv.contours`, …).
+  **Набор `cv.*` (решение владельца, 2026-11-30):** типовые этапы конвейера — цвет и геометрия, фильтры, морфология, пороги и края, контуры и признаки, фон и движение, рисование и статистика; порядка 40–60 узлов (оценка), задаются таблицей операций, а не вручную; состав — ADR-0013 в начале M10. Всё, чего нет в наборе, делает узел `py` с `cv2`/numpy (ADR-0007): кадр приходит как `ndarray` BGR; `cv2` не зависимость сборки — пользователь ставит `pip install opencv-python-headless`. Отдельного редактора конвейеров нет. *МОЖЕТ, позже:* узел `cv.chain` — цепочка операций в одной нити без промежуточных сообщений (для высокой частоты кадров).
+  **Допуск:** результаты базовых операций отличаются от оракула (Rust) не более чем на 1 уровень яркости на пиксель (тест на эталонных изображениях).
+- `image.save <path> [@every s]`: JPEG/PNG по расширению (libjpeg-turbo/libpng); в пути `{n}` — счётчик, `{t}` — время в мс; выход — путь. `image.record <dir> [@every 10]` — кадр каждые `@every` секунд в `<dir>/frame-NNNNNN.jpg`. Запись в файл — в рабочей нити.
+
+### 6.3. Виджет `video`
+
+`video [@width 640] [@quality 70]` (`hy::cv`, регистрируется как виджет): вход `Image` (иначе ошибка ``expected an image, got T``); кодирует **последний** кадр в JPEG в своей нити (пока кодировщик занят — ожидающий кадр заменяется новым), уменьшая до `@width`.
+`ui_state` = `Dict{ "jpeg": Bytes, "w": Int (ширина исходного кадра), "h": Int }` (до первого кадра — нет состояния). `on_ui` принимает прямоугольник `[x y w h]` в пикселях исходного кадра (`Rect::from_value`: список из четырёх чисел), обрезает по кадру и выдаёт список из четырёх `Int` на выход 0.
+**Отличие от Rust (X-16):** `on_ui` принимает ещё `Dict{"view": [x y w h]}` — видимая область в пикселях исходного кадра (по умолчанию весь кадр): узел кодирует JPEG этой области, уменьшая до `@width`, и возвращает её в `ui_state["view"]`; и `Dict{"probe": [x y]}` — узел кладёт в `ui_state["probe"]` значение `Dict{"x", "y", "px": List}` с пикселем последнего кадра (`B G R` или `Y`; вне кадра ключа нет) и ничего не выдаёт на выход 0. Ключи `view` и `probe` в `ui_state` необязательны; клиент, который шлёт только `[x y w h]`, работает без изменений. Частоты обмена — в [06 §7](06-editor.md).
+Клиент декодирует JPEG и рисует с сохранением пропорций; обновление ≤ 30 Гц ([04 §7–8](04-protocol-server.md): класс `video` — низший приоритет).
+
+## 7. Тестирование без железа (обязательно)
+
+| Узлы | Приём |
+|---|---|
+| `serial` | пара PTY от `socat`; нет `socat` — тест пропускается (`SKIP`) |
+| `osc` | UDP на localhost |
+| `midi` | ALSA «Midi Through»; нет — пропуск; кодировщик/парсер — юнит-тесты |
+| `mqtt` | `mosquitto` из PATH на свободном порту либо встроенный минимальный брокер теста; нет — пропуск |
+| `http/ws/mdns` | локальные серверы теста; mDNS — на loopback, нет мультикаста — пропуск |
+| `scpi`, `modbus` | поддельный прибор на TCP в тесте (мини-сервер из `rust:crates/hy-io-{scpi,modbus}/tests/fake.rs`) |
+| `gpio` | только перечисление линий (если `/dev/gpiochip*` есть) |
+| `ow18b` | известные пакеты на декодер (без BLE) |
+| `sigrok` | драйвер `demo`; нет `sigrok-cli` — пропуск |
+| `camera` | **только** `videotestsrc`; **ни один тест не открывает реальные камеры машины разработчика**; нет `gst-launch-1.0` — пропуск |
+| `py` | интерпретатор из системы; нет NumPy — тесты без него |
+| плагины | C++-пример `libhy_plugin_example.so` (ABI v2) |
+
+Пропущенный тест должен писать в вывод причину (`SKIP: socat not found`), чтобы CI не «зеленел» молча; в CI-образе нужные программы установлены, и отдельное задание проверяет, что число пропусков равно нулю.

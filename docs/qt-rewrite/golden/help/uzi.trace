@@ -1,0 +1,10 @@
+100.000	log	#5	uzi.index: 1
+100.000	log	#3	uzi.bang: bang
+100.000	log	#4	uzi.done: bang
+200.000	log	#5	uzi.index: 1
+200.000	log	#3	uzi.bang: bang
+200.000	log	#4	uzi.done: bang
+300.000	log	#5	uzi.index: 1
+300.000	log	#3	uzi.bang: bang
+300.000	log	#4	uzi.done: bang
+# metrics cascades=8 deliveries=15 aborted=0 max_stack=3

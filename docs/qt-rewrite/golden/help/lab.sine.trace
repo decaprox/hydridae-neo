@@ -1,0 +1,4 @@
+100.000	log	#3	lab.sine.out: 0.5877852522924731
+200.000	log	#3	lab.sine.out: 0.9510565162951535
+300.000	log	#3	lab.sine.out: 0.9510565162951536
+# metrics cascades=6 deliveries=9 aborted=0 max_stack=1

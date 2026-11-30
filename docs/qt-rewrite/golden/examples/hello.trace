@@ -1,0 +1,22 @@
+0.000	log	#6	even: bang
+0.000	log	#7	tick: 0
+250.000	log	#7	tick: 1
+500.000	log	#6	even: bang
+500.000	log	#7	tick: 2
+750.000	log	#7	tick: 3
+1000.000	log	#6	even: bang
+1000.000	log	#7	tick: 4
+1250.000	log	#7	tick: 5
+1500.000	log	#6	even: bang
+1500.000	log	#7	tick: 6
+1750.000	log	#7	tick: 7
+2000.000	log	#6	even: bang
+2000.000	log	#7	tick: 8
+2250.000	log	#7	tick: 9
+2250.000	log	#8	wrap: bang
+2500.000	log	#6	even: bang
+2500.000	log	#7	tick: 0
+2750.000	log	#7	tick: 1
+3000.000	log	#6	even: bang
+3000.000	log	#7	tick: 2
+# metrics cascades=20 deliveries=73 aborted=0 max_stack=3

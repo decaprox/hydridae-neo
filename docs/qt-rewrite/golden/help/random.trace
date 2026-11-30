@@ -1,0 +1,4 @@
+100.000	log	#3	random.out: 0.33908526400192196
+200.000	log	#3	random.out: 0.7822558479199243
+300.000	log	#3	random.out: 0.7901370452687786
+# metrics cascades=7 deliveries=10 aborted=0 max_stack=1

@@ -1,0 +1,2 @@
+100.000	error	#1	expected an array, waveform or list of numbers, got float
+# metrics cascades=6 deliveries=6 aborted=0 max_stack=1

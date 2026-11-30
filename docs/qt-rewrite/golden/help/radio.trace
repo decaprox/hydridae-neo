@@ -1,0 +1,7 @@
+100.000	log	#4	radio.item: 1
+100.000	log	#3	radio.index: 0
+200.000	log	#4	radio.item: 1
+200.000	log	#3	radio.index: 0
+300.000	log	#4	radio.item: 1
+300.000	log	#3	radio.index: 0
+# metrics cascades=7 deliveries=12 aborted=0 max_stack=2
