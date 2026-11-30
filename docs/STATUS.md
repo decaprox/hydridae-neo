@@ -7,7 +7,7 @@
 - Проект: Hydridae — переписывание Rust → C++23 / Qt 6. Спецификация: `docs/qt-rewrite/` (статус в README: «проект спецификации, для утверждения», 2026-11-30).
 - Эталон поведения: Rust-реализация, коммит `485399e`.
 - Репозиторий (Bitbucket): `git@ssh.bitbucket.org:decaprox/hydridae-neo.git` — новый, только C++ (Q-F); Rust-дерево остаётся в прежнем репозитории.
-- Текущая карточка: `docs/work/M0-04-perf-baseline.md` (doing: `tests/perf/baseline.json` снят, ждёт ревью владельца). `M0-03-ci.md` — doing: ждёт ревью и первого прогона в Bitbucket. M0-02 выполнена.
+- Текущая карточка: нет. **Этап M0 принят (2026-11-30, M0-06)**; следующий — M1 (`docs/work/M1-01-value-and-numbers.md`).
 - Каркас: `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `Makefile`, `src/<модуль>/` (24 пустых модуля по 01 §3, у каждого смоук-тест), `bitbucket-pipelines.yml` и `scripts/ci/` (CI), `scripts/check_qt_modules.py`, `tests/tools/` (тесты скрипта и правил зависимостей), `tests/perf/` (baseline Rust-оракула), `third_party/` (версии — `third_party/VERSIONS.md`). Проверка: `make check` (30 тестов в `dev`, 8 в `core-only`, 5 в `tsan`); golden-проверка: `HYD=../hydridae/target/debug/hyd docs/qt-rewrite/golden/check.sh` (103 из 103).
 - Прогресс по карточкам: `grep -H '^Статус' docs/work/M*.md`.
 
@@ -19,8 +19,8 @@
 
 ## Осталось по M0
 
-- Ревью baseline (M0-04: файл снят). Первый зелёный прогон CI 1–8 в Bitbucket (M0-03: файл готов).
-- Приёмка M0 (M0-06). ADR-0012 «Переход на C++/Qt» принят (M0-05, `adr/0012-cpp-qt-rewrite.md`).
+- Ничего: M0-01 … M0-06 `done`. Приёмка: golden 103 passed (Rust-оракул `../hydridae`, `hyd trace`), `make check` зелёный (`dev`, `core-only`, `tsan`), `baseline.json` записан и проверяется CTest, ADR-0012 принят, `INDEX.md` актуален.
+- Не подтверждено приёмкой: первый зелёный прогон в самом Bitbucket (M0-03; команды заданий проверены локально и в контейнерах) — посмотреть вкладку Pipelines; при красном — чинить в M1, не откатывая приёмку.
 
 ## Решения
 
