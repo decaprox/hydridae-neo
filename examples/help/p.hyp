@@ -1,0 +1,20 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "p help",
+    "description": "A subpatch: a patch inside a node. Its inlets and outlets are the `inlet` and `outlet` nodes inside. Double-click to open it; select nodes and encapsulate to make one.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "p",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    }
+  ],
+  "connections": []
+}

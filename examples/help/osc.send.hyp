@@ -1,0 +1,47 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "osc.send help",
+    "description": "Sends `/address args…` as OSC over UDP. Right inlet: `host:port` to change the target.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "osc.send",
+      "args": [
+        1,
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

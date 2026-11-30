@@ -1,0 +1,109 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "sigrok.capture help",
+    "description": "Logic analyzer capture via sigrok-cli on bang. @driver (demo, dreamsourcelab-dslogic, fx2lafw…) @channels D0,D1 @samplerate 1m @samples N @trigger D0=r @config key=value:… @decoder i2c:scl=D0:sda=D1 @annotations … @timeout s. Outputs the capture, decoded annotations (text lines) and status.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "sigrok.capture",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "sigrok.capture.capture"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "sigrok.capture.annotations"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "sigrok.capture.status"
+      ],
+      "pos": [
+        320.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        2
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

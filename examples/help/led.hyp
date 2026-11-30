@@ -1,0 +1,43 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "led help",
+    "description": "Lamp: lit for non-zero / true input. @color",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "led",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

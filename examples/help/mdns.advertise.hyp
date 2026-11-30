@@ -1,0 +1,25 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "mdns.advertise help",
+    "description": "Announces a service via mDNS so devices (ESP32) can find this engine. Extra arguments key=value go into TXT.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "mdns.advertise",
+      "args": [
+        1,
+        1,
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    }
+  ],
+  "connections": []
+}

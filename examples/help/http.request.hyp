@@ -1,0 +1,90 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "http.request help",
+    "description": "HTTP request. Bang requests the URL; a URL symbol changes it and requests; any other value is sent as the body (POST unless @method). Outputs the body (JSON → values) and the status code.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "http.request",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "http.request.body"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "http.request.status"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,430 @@
+{
+  "format": "hydridae.patch",
+  "version": 1,
+  "meta": {
+    "name": "esp32",
+    "description": "HydridaeLink: OSC from/to an ESP32 found via mDNS",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "mdns.advertise",
+      "args": [
+        "_hydridae._udp",
+        "hydridae",
+        9000
+      ],
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "osc.recv",
+      "args": [
+        9000
+      ],
+      "pos": [
+        40.0,
+        70.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "route",
+      "args": [
+        "/sensor-1/adc",
+        "/sensor-1/volts"
+      ],
+      "pos": [
+        40.0,
+        120.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "chart",
+      "attrs": {
+        "label": "sensor-1 adc",
+        "max": 4095,
+        "min": 0,
+        "span": 10
+      },
+      "pos": [
+        40.0,
+        180.0
+      ],
+      "panel": {
+        "pos": [
+          0.0,
+          20.0
+        ],
+        "size": [
+          420.0,
+          180.0
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "type": "display",
+      "attrs": {
+        "decimals": 3,
+        "label": "sensor-1 volts",
+        "unit": "V"
+      },
+      "pos": [
+        300.0,
+        180.0
+      ],
+      "panel": {
+        "pos": [
+          440.0,
+          20.0
+        ],
+        "size": [
+          160.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "mdns.browse",
+      "args": [
+        "_osc._udp"
+      ],
+      "pos": [
+        500.0,
+        20.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "t",
+      "args": [
+        "a",
+        "a"
+      ],
+      "pos": [
+        500.0,
+        70.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "get",
+      "args": [
+        "port"
+      ],
+      "pos": [
+        600.0,
+        110.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "get",
+      "args": [
+        "addresses"
+      ],
+      "pos": [
+        500.0,
+        110.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "get",
+      "args": [
+        0
+      ],
+      "pos": [
+        500.0,
+        150.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "pack",
+      "args": [
+        0,
+        0
+      ],
+      "pos": [
+        500.0,
+        190.0
+      ]
+    },
+    {
+      "id": 12,
+      "type": "join",
+      "args": [
+        ":"
+      ],
+      "pos": [
+        500.0,
+        230.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "osc.send",
+      "args": [
+        "127.0.0.1",
+        9001
+      ],
+      "pos": [
+        500.0,
+        330.0
+      ]
+    },
+    {
+      "id": 14,
+      "type": "toggle",
+      "attrs": {
+        "label": "led"
+      },
+      "pos": [
+        700.0,
+        230.0
+      ],
+      "panel": {
+        "pos": [
+          440.0,
+          80.0
+        ],
+        "size": [
+          30.0,
+          30.0
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "type": "t",
+      "args": [
+        "b",
+        "i"
+      ],
+      "pos": [
+        700.0,
+        270.0
+      ]
+    },
+    {
+      "id": 16,
+      "type": "pack",
+      "args": [
+        "/led",
+        0
+      ],
+      "pos": [
+        700.0,
+        300.0
+      ]
+    },
+    {
+      "id": 17,
+      "type": "textlog",
+      "attrs": {
+        "label": "devices found",
+        "lines": 5
+      },
+      "pos": [
+        760.0,
+        20.0
+      ],
+      "panel": {
+        "pos": [
+          0.0,
+          220.0
+        ],
+        "size": [
+          600.0,
+          90.0
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        17,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        1
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        0
+      ],
+      "to": [
+        11,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        0
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        11,
+        0
+      ],
+      "to": [
+        12,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        13,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        14,
+        0
+      ],
+      "to": [
+        15,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        15,
+        0
+      ],
+      "to": [
+        16,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        15,
+        1
+      ],
+      "to": [
+        16,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        16,
+        0
+      ],
+      "to": [
+        13,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

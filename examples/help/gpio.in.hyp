@@ -1,0 +1,47 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "gpio.in help",
+    "description": "GPIO input: outputs the level (true/false) at start and on every edge. @bias pull-up|pull-down|disabled @debounce ms.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "gpio.in",
+      "args": [
+        1,
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "gpio.in.level"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

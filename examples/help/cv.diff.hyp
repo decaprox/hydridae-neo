@@ -1,0 +1,65 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.diff help",
+    "description": "Difference to the previous frame: outputs the difference image and the motion level 0..1 (mean change).",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "cv.diff",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "cv.diff.diff"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "cv.diff.motion"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

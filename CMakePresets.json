@@ -1,0 +1,109 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Debug + ASan/UBSan",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "HY_SANITIZE": "address;undefined"
+      }
+    },
+    {
+      "name": "tsan",
+      "displayName": "Debug + ThreadSanitizer",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "HY_SANITIZE": "thread"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "-O2 -g",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "rpi",
+      "displayName": "Raspberry Pi (aarch64): native on the Pi, cross elsewhere",
+      "inherits": "release",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux-gnu.cmake"
+    },
+    {
+      "name": "core-only",
+      "displayName": "No Qt, no devices",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "HY_QT": "OFF",
+        "HY_WITH_BLE": "OFF",
+        "HY_WITH_MIDI": "OFF",
+        "HY_WITH_SIGROK": "OFF",
+        "HY_WITH_OSC": "OFF",
+        "HY_WITH_SERIAL": "OFF",
+        "HY_WITH_MQTT": "OFF",
+        "HY_WITH_NET": "OFF",
+        "HY_WITH_SCPI": "OFF",
+        "HY_WITH_MODBUS": "OFF",
+        "HY_WITH_GPIO": "OFF",
+        "HY_WITH_CV": "OFF",
+        "HY_WITH_PYTHON": "OFF",
+        "HY_WITH_PLUGINS": "OFF"
+      }
+    },
+    {
+      "name": "coverage",
+      "displayName": "Debug + coverage instrumentation",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "HY_COVERAGE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "rpi", "configurePreset": "rpi" },
+    { "name": "core-only", "configurePreset": "core-only" },
+    { "name": "coverage", "configurePreset": "coverage" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "ignore" }
+    },
+    { "name": "dev", "inherits": "base", "configurePreset": "dev" },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "configurePreset": "tsan",
+      "filter": { "include": { "label": "concurrency" } }
+    },
+    { "name": "release", "inherits": "base", "configurePreset": "release" },
+    {
+      "name": "core-only",
+      "inherits": "base",
+      "configurePreset": "core-only",
+      "filter": { "include": { "label": "core" } }
+    },
+    { "name": "coverage", "inherits": "base", "configurePreset": "coverage" }
+  ]
+}

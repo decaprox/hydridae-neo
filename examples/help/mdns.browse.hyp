@@ -1,0 +1,68 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "mdns.browse help",
+    "description": "Finds services on the LAN via mDNS (e.g. _osc._udp, _hydridae._udp): outputs {name, host, port, addresses, txt} when found, the name when gone.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "mdns.browse",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "mdns.browse.found"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "mdns.browse.removed"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "tally",
+    "description": "counts bangs; #0 keeps the name private to each copy",
+    "saved_with": "0.1.0"
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "inlet",
+      "args": [
+        "bang"
+      ],
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "counter",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "send",
+      "args": [
+        "#0-n"
+      ],
+      "pos": [
+        200.0,
+        150.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "receive",
+      "args": [
+        "#0-n"
+      ],
+      "pos": [
+        200.0,
+        200.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "outlet",
+      "args": [
+        "n"
+      ],
+      "pos": [
+        200.0,
+        260.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

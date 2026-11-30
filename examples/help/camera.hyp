@@ -1,0 +1,65 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "camera help",
+    "description": "Camera frames via GStreamer. @source test | /dev/videoN | rtsp://… | libcamera (or @pipeline …), @width @height @fps (640×480@15), @pattern for test. Inlet: start, stop (0). Only the newest frame is delivered: a slow patch skips frames instead of lagging.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "camera",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "camera.frame"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "mqtt.sub help",
+    "description": "Subscribes to an MQTT topic (wildcards + and # allowed). Outputs the payload (JSON → values), the topic and the connection status. @broker host:port @qos @user (password: HYD_MQTT_PASSWORD).",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "mqtt.sub",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "mqtt.sub.payload"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "mqtt.sub.topic"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "mqtt.sub.status"
+      ],
+      "pos": [
+        320.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        2
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

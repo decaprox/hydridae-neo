@@ -1,0 +1,153 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "array.stats help",
+    "description": "Mean, RMS, min, max and standard deviation of all samples (right to left).",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "array.stats",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "array.stats.mean"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "array.stats.rms"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "array.stats.min"
+      ],
+      "pos": [
+        320.0,
+        190.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "array.stats.max"
+      ],
+      "pos": [
+        460.0,
+        190.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "array.stats.std"
+      ],
+      "pos": [
+        600.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        2
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        3
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        4
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

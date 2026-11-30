@@ -1,0 +1,3 @@
+name = "mathx"
+version = "0.2.0"
+description = "Small math helpers written in the language itself"

@@ -1,0 +1,294 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "language",
+    "description": "a loop sends 1..6 over a bus; case sorts them",
+    "saved_with": "0.1.0"
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "for",
+      "args": [
+        1,
+        6
+      ],
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "send",
+      "args": [
+        "level"
+      ],
+      "pos": [
+        40.0,
+        150.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "receive",
+      "args": [
+        "level"
+      ],
+      "pos": [
+        200.0,
+        30.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "case",
+      "args": [
+        "<=2",
+        "3..4",
+        "*"
+      ],
+      "pos": [
+        200.0,
+        90.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "small"
+      ],
+      "pos": [
+        200.0,
+        150.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "middle"
+      ],
+      "pos": [
+        330.0,
+        150.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "large"
+      ],
+      "pos": [
+        460.0,
+        150.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "print",
+      "args": [
+        "done"
+      ],
+      "pos": [
+        120.0,
+        150.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "p",
+      "args": [
+        "times-ten"
+      ],
+      "pos": [
+        200.0,
+        230.0
+      ],
+      "patch": {
+        "nodes": [
+          {
+            "id": 1,
+            "type": "inlet",
+            "args": [
+              "x"
+            ],
+            "pos": [
+              40.0,
+              30.0
+            ]
+          },
+          {
+            "id": 2,
+            "type": "*",
+            "args": [
+              10
+            ],
+            "pos": [
+              40.0,
+              90.0
+            ]
+          },
+          {
+            "id": 3,
+            "type": "outlet",
+            "args": [
+              "x10"
+            ],
+            "pos": [
+              40.0,
+              150.0
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              0
+            ],
+            "to": [
+              2,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              2,
+              0
+            ],
+            "to": [
+              3,
+              0
+            ],
+            "order": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "type": "print",
+      "args": [
+        "x10"
+      ],
+      "pos": [
+        200.0,
+        330.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        1
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        1
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        2
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

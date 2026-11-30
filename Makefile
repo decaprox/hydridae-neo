@@ -1,0 +1,58 @@
+.PHONY: check fmt fmt-check third-party-check build test core-only docs docs-index docs-index-check firmware-test clean
+
+CLANG_FORMAT ?= clang-format
+# Our own C++ only: third_party/ and firmware/ keep their upstream style.
+FORMAT_DIRS := $(wildcard src tests)
+FORMAT_FIND := find $(FORMAT_DIRS) -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' \) -print0
+
+# Everything that must pass before showing a diff for review (01-architecture §7).
+check: fmt-check third-party-check build test core-only
+
+# Vendored files must match the hashes pinned in third_party/SHA256SUMS.
+third-party-check:
+	cd third_party && sha256sum --check --strict --quiet SHA256SUMS
+
+fmt:
+	@[ -z "$(FORMAT_DIRS)" ] || $(FORMAT_FIND) | xargs -0 -r $(CLANG_FORMAT) -i
+
+fmt-check:
+	@[ -z "$(FORMAT_DIRS)" ] || $(FORMAT_FIND) | xargs -0 -r $(CLANG_FORMAT) --dry-run -Werror
+
+build:
+	cmake --preset dev
+	cmake --build --preset dev
+
+test: build
+	ctest --preset dev
+
+# No Qt, no devices: the CI `core-only` job.
+core-only:
+	cmake --preset core-only
+	cmake --build --preset core-only
+	ctest --preset core-only
+
+# Node reference generated from the registry (docs/nodes.md) and the help patches (examples/help/).
+# `hyd` is built from M3 on; until then this target stops with a message.
+HYD ?= build/dev/bin/hyd
+docs:
+	@[ -x "$(HYD)" ] || { echo "$(HYD) not found: build it first (hyd appears in M3)"; exit 1; }
+	$(HYD) docs --out docs/nodes.md --patches examples/help
+
+# Documentation index (docs/INDEX.md); the CI job runs the --check form.
+docs-index:
+	python3 -I docs/tools/gen_index.py
+
+docs-index-check:
+	python3 -I docs/tools/gen_index.py --check
+
+# Host checks of the ESP32 library (OSC codec test + type check against ESP32 API stand-ins).
+firmware-test:
+	mkdir -p build/firmware
+	g++ -std=c++17 -Wall -Wextra -Werror -I firmware/esp32/test -I firmware/esp32/HydridaeLink/src \
+		firmware/esp32/test/osc_test.cpp firmware/esp32/HydridaeLink/src/OscMessage.cpp -o build/firmware/osc_test
+	./build/firmware/osc_test
+	g++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only -I firmware/esp32/test -I firmware/esp32/HydridaeLink/src \
+		firmware/esp32/HydridaeLink/src/HydridaeLink.cpp
+
+clean:
+	rm -rf build

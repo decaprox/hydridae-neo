@@ -1,0 +1,276 @@
+{
+  "format": "hydridae.patch",
+  "version": 1,
+  "meta": {
+    "name": "python",
+    "description": "py node + lab.py library",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "metro",
+      "args": [
+        20
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "lab.sine",
+      "args": [
+        0.2
+      ],
+      "attrs": {
+        "amp": 40
+      },
+      "pos": [
+        40.0,
+        70.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "py",
+      "attrs": {
+        "code": [
+          "import random",
+          "",
+          "# adds Gaussian noise with sigma = attrs['sigma'] (default 5)",
+          "def fire(x):",
+          "    return x + random.gauss(0, attrs.get('sigma', 5))"
+        ],
+        "sigma": 6
+      },
+      "pos": [
+        40.0,
+        120.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "lab.ema",
+      "args": [
+        0.08
+      ],
+      "pos": [
+        180.0,
+        170.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "chart",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "label": "noisy and smoothed",
+        "max": 60,
+        "min": -60,
+        "span": 10
+      },
+      "pos": [
+        40.0,
+        230.0
+      ],
+      "panel": {
+        "pos": [
+          0.0,
+          20.0
+        ],
+        "size": [
+          460.0,
+          220.0
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "lab.stats",
+      "args": [
+        100
+      ],
+      "pos": [
+        360.0,
+        170.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "display",
+      "attrs": {
+        "decimals": 2,
+        "label": "mean"
+      },
+      "pos": [
+        380.0,
+        230.0
+      ],
+      "panel": {
+        "pos": [
+          480.0,
+          20.0
+        ],
+        "size": [
+          140.0,
+          36.0
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "type": "display",
+      "attrs": {
+        "decimals": 2,
+        "label": "std (noise)"
+      },
+      "pos": [
+        380.0,
+        290.0
+      ],
+      "panel": {
+        "pos": [
+          480.0,
+          90.0
+        ],
+        "size": [
+          140.0,
+          36.0
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "type": "histogram",
+      "attrs": {
+        "bins": 30,
+        "label": "distribution",
+        "max": 60,
+        "min": -60,
+        "window": 1000
+      },
+      "pos": [
+        40.0,
+        410.0
+      ],
+      "panel": {
+        "pos": [
+          0.0,
+          270.0
+        ],
+        "size": [
+          460.0,
+          120.0
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 2
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        1
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

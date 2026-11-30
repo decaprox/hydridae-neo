@@ -103,7 +103,7 @@ CMakeLists.txt  CMakePresets.json  cmake/  Makefile (обёртка над пр�
 src/<модуль>/include/hy/<модуль>/*.hpp   src/<модуль>/*.cpp   src/<модуль>/tests/*.cpp
 third_party/            # вендорные заголовки, закреплены хэшами (nlohmann/json, Catch2, pocketfft…)
 python/hydridae/        # SDK: перенесён из Rust-репозитория без изменений (D6)
-libs/ examples/ docs/   # перенесены из Rust-репозитория (firmware/ — решение в M0-01)
+libs/ examples/ docs/ firmware/   # перенесены из Rust-репозитория без изменений (firmware/ — решение M0-01)
 tests/conformance/      # золотые трассы и корпус патчей (см. 08)
 ```
 

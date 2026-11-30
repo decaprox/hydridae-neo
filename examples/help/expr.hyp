@@ -1,0 +1,68 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "expr help",
+    "description": "Evaluates a formula; its variables become inlets (first hot). Arrays are processed element-wise. Functions: sin cos tan asin acos atan atan2 sqrt abs exp ln log10 log2 pow hypot floor ceil round min max clamp lerp sign deg rad db undb; constants pi e; operators + - * / % ^ == != < <= > >= && || ! and c ? a : b. $1/$f1 for Max-style inputs.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "expr",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "expr.result"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

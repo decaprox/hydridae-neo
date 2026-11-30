@@ -1,0 +1,91 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "scale-offset",
+    "description": "y = x * gain + offset",
+    "args": "<gain> <offset>",
+    "saved_with": "0.1.0"
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "inlet",
+      "args": [
+        "x"
+      ],
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "*",
+      "args": [
+        "#1"
+      ],
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "+",
+      "args": [
+        "#2"
+      ],
+      "pos": [
+        40.0,
+        150.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "outlet",
+      "args": [
+        "y"
+      ],
+      "pos": [
+        40.0,
+        210.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

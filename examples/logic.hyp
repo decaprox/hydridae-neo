@@ -1,0 +1,150 @@
+{
+  "format": "hydridae.patch",
+  "version": 1,
+  "meta": {
+    "name": "logic",
+    "description": "sigrok demo driver capture → logic view, decoder annotations",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "metro",
+      "args": [
+        1500
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "sigrok.capture",
+      "attrs": {
+        "channels": "D0,D1,D2,D3,D4,D5",
+        "decoder": "timing:data=D2",
+        "driver": "demo",
+        "label": "demo logic analyzer",
+        "samplerate": "1m",
+        "samples": 3000
+      },
+      "pos": [
+        40.0,
+        70.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "logic",
+      "attrs": {
+        "label": "capture"
+      },
+      "pos": [
+        40.0,
+        130.0
+      ],
+      "panel": {
+        "pos": [
+          0.0,
+          20.0
+        ],
+        "size": [
+          700.0,
+          240.0
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "attrs": {
+        "label": "decoder annotations"
+      },
+      "pos": [
+        600.0,
+        130.0
+      ],
+      "panel": {
+        "pos": [
+          0.0,
+          290.0
+        ],
+        "size": [
+          420.0,
+          100.0
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "type": "display",
+      "attrs": {
+        "label": "status"
+      },
+      "pos": [
+        300.0,
+        70.0
+      ],
+      "panel": {
+        "pos": [
+          440.0,
+          290.0
+        ],
+        "size": [
+          150.0,
+          36.0
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        2
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

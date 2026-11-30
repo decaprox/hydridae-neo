@@ -1,0 +1,88 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "abstraction",
+    "description": "uses mathx/scale-offset: run with --lib examples/libs",
+    "saved_with": "0.1.0"
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        5
+      ],
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "mathx/scale-offset",
+      "args": [
+        2,
+        10
+      ],
+      "pos": [
+        40.0,
+        150.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "5 * 2 + 10"
+      ],
+      "pos": [
+        40.0,
+        210.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compares `hyd trace` of an engine with the golden traces (see README.md).
 #
-#   HYD=target/debug/hyd docs/qt-rewrite/golden/check.sh              # the Rust engine (must pass)
-#   HYD=cpp/build/dev/hyd SKIP=needs-python docs/qt-rewrite/golden/check.sh
+#   HYD=../hydridae/target/debug/hyd docs/qt-rewrite/golden/check.sh  # the Rust oracle, built in the old repository (must pass)
+#   HYD=build/dev/bin/hyd SKIP=needs-python docs/qt-rewrite/golden/check.sh
 #
 # Run from the repository root (the commands use the paths `libs` and `examples/...`).
 # SKIP: comma-separated notes from MANIFEST.tsv (`needs-python`, `no-runtime`); entries with one of
