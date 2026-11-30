@@ -1,0 +1,125 @@
+# Bitbucket Pipelines: the merge jobs of 01-architecture §9 (M0-03).
+#
+# Every job is a step of one parallel group; all of them must be green to merge (set that in the
+# repository's branch restrictions: "Check for at least N successful builds" or merge checks).
+# The commands live in scripts/ci/ and the Makefile, so each job can be run on a workstation:
+#   1 build-dev      make test            (ASan+UBSan, ctest)
+#   2 build-tsan     cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
+#   3 core-only      make core-only
+#   4 format-tidy    scripts/ci/format_tidy.sh [BASE_REF]
+#   5 conformance    scripts/ci/conformance.sh
+#   6 docs-in-sync   scripts/ci/docs_in_sync.sh
+#   7 aarch64        cross build on pull requests; native build + ctest nightly (see below)
+#   8 qt-modules     make qt-modules-check third-party-check
+#
+# Image. `debian:forky-slim` is the Debian the project is developed on (GCC 16, Qt 6.11, Python
+# 3.14, clang 21, OpenCV 4.10); each step installs what it needs with scripts/ci/install-deps.sh.
+# A prebuilt image (scripts/ci/Dockerfile) saves that minute per step: build it, push it to a
+# registry, replace the `image:` line below. Nothing else changes.
+#
+# Nightly aarch64 (job 7). A Bitbucket schedule is not part of this file; set it up once in the
+# repository: Pipelines > Schedules > New schedule: branch `main`, pipeline `custom:
+# aarch64-nightly`, daily. The step runs on a self-hosted Linux ARM (arm64) runner that has to
+# exist on the Raspberry Pi: Repository settings > Runners > Add runner > Linux Docker (arm64),
+# labels `self.hosted` + `linux.arm64`. Without a runner the nightly step fails; the pull request
+# pipelines do not depend on it.
+
+image: debian:forky-slim
+
+options:
+  max-time: 40 # minutes per step
+
+definitions:
+  steps:
+    - step: &build-dev
+        name: 1. build-dev (ASan+UBSan)
+        size: 2x
+        script:
+          - scripts/ci/install-deps.sh build
+          - scripts/ci/configure.sh dev
+          - cmake --build --preset dev
+          - ctest --preset dev
+
+    - step: &build-tsan
+        name: 2. build-tsan (-L concurrency)
+        size: 2x
+        script:
+          - scripts/ci/install-deps.sh build
+          - scripts/ci/configure.sh tsan
+          - cmake --build --preset tsan
+          - ctest --preset tsan
+
+    - step: &core-only
+        name: 3. core-only (no Qt, no devices; -L core)
+        script:
+          - scripts/ci/install-deps.sh core
+          - make core-only
+
+    - step: &format-tidy
+        name: 4. format-tidy (changed files)
+        script:
+          - scripts/ci/install-deps.sh tidy
+          - scripts/ci/format_tidy.sh
+
+    - step: &conformance
+        name: 5. conformance (golden traces)
+        script:
+          - scripts/ci/install-deps.sh build
+          - scripts/ci/conformance.sh
+
+    - step: &docs-in-sync
+        name: 6. docs-in-sync (hyd docs, index)
+        script:
+          - scripts/ci/install-deps.sh build
+          - scripts/ci/docs_in_sync.sh
+
+    # Pull requests: cross build with the host compiler for aarch64, nothing is run. There is no
+    # aarch64 sysroot, so only the modules that need neither Qt nor system libraries are built
+    # (HY_AARCH64_SYSROOT in cmake/toolchains/aarch64-linux-gnu.cmake takes a sysroot later).
+    - step: &aarch64-cross
+        name: 7. aarch64 (cross build, not run)
+        script:
+          - scripts/ci/install-deps.sh cross
+          - export HY_CI_ALLOW_NO_QT=1
+          - scripts/ci/configure.sh rpi
+          - cmake --build --preset rpi
+
+    # Nightly: the same tree built and tested natively on the Raspberry Pi.
+    - step: &aarch64-native
+        name: 7. aarch64 (native on the Raspberry Pi, ctest)
+        runs-on:
+          - self.hosted
+          - linux.arm64
+        script:
+          - scripts/ci/install-deps.sh build
+          - scripts/ci/configure.sh rpi
+          - cmake --build --preset rpi
+          - ctest --preset rpi
+
+    - step: &qt-modules
+        name: 8. qt-modules (Qt whitelist, vendored hashes)
+        script:
+          - scripts/ci/install-deps.sh base
+          - make qt-modules-check third-party-check
+
+pipelines:
+  # The eight merge jobs, one parallel group; the other pipelines reuse it by alias.
+  pull-requests:
+    '**': &merge-jobs
+      - parallel:
+          - step: *build-dev
+          - step: *build-tsan
+          - step: *core-only
+          - step: *format-tidy
+          - step: *conformance
+          - step: *docs-in-sync
+          - step: *aarch64-cross
+          - step: *qt-modules
+  branches:
+    main: *merge-jobs
+  custom:
+    # Every job on any branch, started by hand.
+    all-jobs: *merge-jobs
+    # Scheduled (see the header): job 7 natively on the Raspberry Pi.
+    aarch64-nightly:
+      - step: *aarch64-native

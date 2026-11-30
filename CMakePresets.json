@@ -98,6 +98,7 @@
       "filter": { "include": { "label": "concurrency" } }
     },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "rpi", "inherits": "base", "configurePreset": "rpi" },
     {
       "name": "core-only",
       "inherits": "base",
