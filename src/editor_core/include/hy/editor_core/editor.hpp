@@ -1,0 +1,86 @@
+// The editor controller (06-editor §1.1): the one place where the state of the editor changes.
+// Views and menu actions call these methods; the tests call them directly. It owns the
+// selection, the view and the run mode; everything that changes the document goes to the engine
+// through the client Session (the editor does not execute nodes or keep their state).
+#pragma once
+
+#include <cmath>
+#include <optional>
+#include <set>
+#include <string>
+
+#include "hy/client/session.hpp"
+#include "hy/editor_core/geometry.hpp"
+#include "hy/editor_core/menu.hpp"
+#include "hy/editor_core/palette.hpp"
+
+namespace hy::editor {
+
+class Editor
+{
+public:
+    explicit Editor(client::Session &session)
+        : s_(&session)
+    {}
+
+    client::Session &session() noexcept { return *s_; }
+    const client::Session &session() const noexcept { return *s_; }
+
+    View view;
+    /// Run mode (Ctrl+E): the canvas is locked, widgets are operated.
+    bool run_mode = false;
+    std::set<NodeId> selection;
+    std::optional<std::pair<PortRef, PortRef>> selected_connection;
+
+    // ------------------------------------------------------------ state
+    /// To call after the session was polled: forgets what no longer exists and takes what the
+    /// engine asked to select (after a create or a paste).
+    void sync();
+    const std::vector<protocol::NodeView> &nodes() const noexcept { return s_->snapshot.nodes; }
+    bool locked() const noexcept { return run_mode; }
+    /// Editing is possible: we hold the lock and are not in run mode.
+    bool free() const noexcept { return s_->can_edit() && !run_mode; }
+    MenuState menu_state() const;
+
+    // ------------------------------------------------------------ selection
+    void select_only(NodeId id);
+    void toggle_selected(NodeId id);
+    void clear_selection();
+    void select_all();
+    /// Selects the nodes whose boxes touch the screen rectangle (rubber band).
+    void select_in_rect(const Rect &screen, bool add = false);
+    void select_connection(PortRef from, PortRef to);
+
+    // ------------------------------------------------------------ commands (false: not allowed)
+    /// A new object with the given box text at a patch position.
+    bool add_object(const std::string &text, Vec2 patch_pos);
+    /// A click in the palette: the middle of the visible area, shifted by the number added so far.
+    bool add_from_palette(const std::string &text, Vec2 view_size);
+    bool set_text(NodeId id, const std::string &text);
+    bool delete_selection();
+    bool move_selection(Vec2 patch_delta);
+    bool connect(PortRef from, PortRef to);
+    bool disconnect(PortRef from, PortRef to);
+    bool undo();
+    bool redo();
+    bool copy();
+    bool cut();
+    bool paste();
+    bool duplicate();
+    bool encapsulate_selection();
+    bool open_subpatch();
+    bool close_subpatch();
+    bool save();
+    bool toggle_run_mode();
+    /// Puts the node at the middle of a view of `view_size` and selects it.
+    void focus_node(NodeId id, Vec2 view_size);
+    void reset_zoom();
+
+private:
+    std::vector<NodeId> selected_ids() const;
+
+    client::Session *s_;
+    std::size_t added_ = 0;
+};
+
+} // namespace hy::editor
