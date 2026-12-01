@@ -1,0 +1,102 @@
+#include "hy/editor_core/menu.hpp"
+
+namespace hy::editor {
+
+namespace {
+
+MenuItem item(std::string id, std::string label, std::string shortcut, bool enabled)
+{
+    MenuItem m;
+    m.id = std::move(id);
+    m.label = std::move(label);
+    m.shortcut = std::move(shortcut);
+    m.enabled = enabled;
+    return m;
+}
+MenuItem check(std::string id, std::string label, std::string shortcut, bool on)
+{
+    MenuItem m = item(std::move(id), std::move(label), std::move(shortcut), true);
+    m.checkable = true;
+    m.checked = on;
+    return m;
+}
+MenuItem sep()
+{
+    MenuItem m;
+    m.separator = true;
+    return m;
+}
+
+} // namespace
+
+std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
+{
+    const bool edit = s.can_edit;
+    const bool free = edit && !s.locked;
+    const bool selected = s.selected > 0;
+    switch (menu) {
+    case Menu::File:
+        return {item("file.new", "New", "", edit),
+                item("file.open", "Open…", "Ctrl+O", edit),
+                item("file.save", "Save", "Ctrl+S", edit),
+                item("file.save_as", "Save as…", "Ctrl+Shift+S", edit),
+                sep(),
+                item("file.disconnect", "Disconnect", "", true),
+                item("file.quit", "Quit", "", true)};
+    case Menu::Edit:
+        return {item("edit.undo", "Undo", "Ctrl+Z", edit && s.can_undo),
+                item("edit.redo", "Redo", "Ctrl+Shift+Z", edit && s.can_redo),
+                sep(),
+                item("edit.cut", "Cut", "Ctrl+X", free && selected),
+                item("edit.copy", "Copy", "Ctrl+C", !s.locked && selected),
+                item("edit.paste", "Paste", "Ctrl+V", free),
+                item("edit.duplicate", "Duplicate", "Ctrl+D", free && selected),
+                item("edit.delete", "Delete", "Del", free && (selected || s.connection_selected)),
+                sep(),
+                item("edit.select_all", "Select all", "Ctrl+A", !s.locked),
+                item("edit.new_object", "New object", "N", free),
+                item("edit.edit_text", "Edit text", "Enter", free && s.selected == 1),
+                sep(),
+                item("edit.encapsulate", "Encapsulate selection", "Ctrl+G", free && selected),
+                item("edit.open_sub", "Open subpatch", "Ctrl+Down", edit && s.selected_is_subpatch),
+                item("edit.close_sub", "Close subpatch", "Ctrl+Up", edit && s.in_subpatch)};
+    case Menu::View:
+        return {check("view.run_mode", "Run mode", "Ctrl+E", s.locked),
+                item("view.reset_zoom", "Reset zoom", "", true),
+                item("view.reset_layout", "Reset layout", "", true),
+                sep(),
+                item("view.panel", "Panel window", "", true),
+                check("view.devices", "Devices window", "", s.devices_open)};
+    case Menu::Help:
+        return {item("help.shortcuts", "Keyboard shortcuts", "", true),
+                item("help.about", "About", "", true)};
+    }
+    return {};
+}
+
+std::vector<std::pair<std::string, std::string>> shortcut_list()
+{
+    return {{"Ctrl+O", "Open"},
+            {"Ctrl+S", "Save"},
+            {"Ctrl+Shift+S", "Save as"},
+            {"Ctrl+Z", "Undo"},
+            {"Ctrl+Shift+Z", "Redo"},
+            {"Ctrl+X / Ctrl+C / Ctrl+V", "Cut / Copy / Paste"},
+            {"Ctrl+D", "Duplicate"},
+            {"Del", "Delete"},
+            {"Ctrl+A", "Select all"},
+            {"N", "New object"},
+            {"Enter", "Edit text"},
+            {"Ctrl+G", "Encapsulate selection"},
+            {"Ctrl+Down / Ctrl+Up", "Open / close subpatch"},
+            {"Ctrl+E", "Run mode"},
+            {"Ctrl+F", "Search the palette"},
+            {"F11", "Full screen (panel)"},
+            {"wheel", "Pan"},
+            {"Shift+wheel", "Pan sideways"},
+            {"Ctrl+wheel", "Zoom"},
+            {"middle / right drag", "Pan"},
+            {"double click", "New object / edit text"}};
+}
+
+} // namespace hy::editor

@@ -1,0 +1,156 @@
+// Palette search ranks (06 §8) and the menu model (06 §12).
+#include "catch_amalgamated.hpp"
+#include "hy/editor_core/menu.hpp"
+#include "hy/editor_core/palette.hpp"
+
+using namespace hy;
+using namespace hy::editor;
+
+namespace {
+
+std::vector<NodeDoc> types()
+{
+    return {NodeDoc("metro", "time", "Sends bang at a steady interval").alias("m"),
+            NodeDoc("print", "io", "Prints values to the console"),
+            NodeDoc("counter", "flow", "Counts bangs"),
+            NodeDoc("float", "store", "Stores a number").alias("f"),
+            NodeDoc("array.len", "array", "Length of an array"),
+            NodeDoc("slider", "ui", "A slider widget"),
+            NodeDoc("metro.tick", "time", "A metro that ticks"),
+            NodeDoc("midiin", "midi", "MIDI input")};
+}
+
+std::vector<std::string> names(const std::vector<const NodeDoc *> &v)
+{
+    std::vector<std::string> out;
+    for (const auto *d : v)
+        out.push_back(d->name);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the rank of a word", "[palette]")
+{
+    const NodeDoc d = NodeDoc("metro", "time", "Sends bang at a steady interval").alias("clock");
+    REQUIRE(word_rank(d, "metro") == 0);
+    REQUIRE(word_rank(d, "METRO") == 0); // case does not matter
+    REQUIRE(word_rank(d, "met") == 1);
+    REQUIRE(word_rank(d, "clo") == 2);
+    REQUIRE(word_rank(d, "etr") == 3);
+    REQUIRE(word_rank(d, "loc") == 4);
+    REQUIRE(word_rank(d, "tim") == 5);
+    REQUIRE(word_rank(d, "steady") == 6);
+    REQUIRE_FALSE(word_rank(d, "zzz").has_value());
+}
+
+TEST_CASE("search needs every word and sorts by rank, then name", "[palette]")
+{
+    const auto t = types();
+    REQUIRE(names(search(t, "metro")) == std::vector<std::string>{"metro", "metro.tick"});
+    REQUIRE(names(search(t, "m")).front() == "metro"); // an alias "m" has rank 2... the name 1 wins
+    REQUIRE(names(search(t, "f")).front() == "float");
+    // every word must match: "bang" is in two descriptions, "metro" in the name of one of them
+    REQUIRE(names(search(t, "bang metro")) == std::vector<std::string>{"metro"});
+    REQUIRE(search(t, "nothing here").empty());
+    // an empty query lists everything by name
+    const auto all = names(search(t, ""));
+    REQUIRE(all.size() == t.size());
+    REQUIRE(all.front() == "array.len");
+    REQUIRE(all.back() == "slider");
+    // descriptions only match when nothing better does
+    REQUIRE(names(search(t, "console")) == std::vector<std::string>{"print"});
+}
+
+TEST_CASE("categories: the known ones first", "[palette]")
+{
+    const auto order = category_order(types());
+    REQUIRE(order ==
+            std::vector<std::string>{"ui", "flow", "time", "store", "array", "io", "midi"});
+}
+
+TEST_CASE("added objects step diagonally and wrap after eight", "[palette]")
+{
+    REQUIRE(add_shift(0).dx == 0);
+    REQUIRE(add_shift(1).dx == 18);
+    REQUIRE(add_shift(1).dy == 26);
+    REQUIRE(add_shift(7).dy == 182);
+    REQUIRE(add_shift(8).dx == 0);
+}
+
+namespace {
+
+const MenuItem &find(const std::vector<MenuItem> &items, std::string_view id)
+{
+    for (const auto &i : items)
+        if (i.id == id)
+            return i;
+    FAIL("no menu item " << id);
+    return items.front();
+}
+
+} // namespace
+
+TEST_CASE("a viewer can only look and copy", "[menu]")
+{
+    MenuState s; // no lock
+    s.selected = 2;
+    const auto edit = menu_items(Menu::Edit, s);
+    REQUIRE_FALSE(find(edit, "edit.undo").enabled);
+    REQUIRE_FALSE(find(edit, "edit.cut").enabled);
+    REQUIRE(find(edit, "edit.copy").enabled);
+    REQUIRE_FALSE(find(edit, "edit.paste").enabled);
+    REQUIRE(find(edit, "edit.select_all").enabled);
+    const auto file = menu_items(Menu::File, s);
+    REQUIRE_FALSE(find(file, "file.save").enabled);
+    REQUIRE(find(file, "file.quit").enabled);
+}
+
+TEST_CASE("an editor: what depends on the selection and the history", "[menu]")
+{
+    MenuState s;
+    s.can_edit = true;
+    auto edit = menu_items(Menu::Edit, s);
+    REQUIRE_FALSE(find(edit, "edit.undo").enabled);
+    REQUIRE(find(edit, "edit.paste").enabled);
+    REQUIRE_FALSE(find(edit, "edit.duplicate").enabled); // nothing selected
+    REQUIRE_FALSE(find(edit, "edit.delete").enabled);
+    REQUIRE_FALSE(find(edit, "edit.edit_text").enabled);
+    s.can_undo = true;
+    s.selected = 1;
+    s.selected_is_subpatch = true;
+    edit = menu_items(Menu::Edit, s);
+    REQUIRE(find(edit, "edit.undo").enabled);
+    REQUIRE_FALSE(find(edit, "edit.redo").enabled);
+    REQUIRE(find(edit, "edit.edit_text").enabled); // exactly one
+    REQUIRE(find(edit, "edit.open_sub").enabled);
+    REQUIRE_FALSE(find(edit, "edit.close_sub").enabled);
+    s.selected = 3;
+    s.in_subpatch = true;
+    edit = menu_items(Menu::Edit, s);
+    REQUIRE_FALSE(find(edit, "edit.edit_text").enabled); // more than one
+    REQUIRE(find(edit, "edit.close_sub").enabled);
+    // a selected connection can be deleted
+    s.selected = 0;
+    s.connection_selected = true;
+    REQUIRE(find(menu_items(Menu::Edit, s), "edit.delete").enabled);
+}
+
+TEST_CASE("run mode locks the canvas but not copying or navigating", "[menu]")
+{
+    MenuState s;
+    s.can_edit = true;
+    s.locked = true;
+    s.selected = 1;
+    const auto edit = menu_items(Menu::Edit, s);
+    REQUIRE_FALSE(find(edit, "edit.cut").enabled);
+    REQUIRE_FALSE(find(edit, "edit.paste").enabled);
+    REQUIRE_FALSE(find(edit, "edit.new_object").enabled);
+    REQUIRE_FALSE(find(edit, "edit.select_all").enabled);
+    REQUIRE_FALSE(find(edit, "edit.copy").enabled);
+    const auto view = menu_items(Menu::View, s);
+    REQUIRE(find(view, "view.run_mode").checkable);
+    REQUIRE(find(view, "view.run_mode").checked);
+    REQUIRE(find(view, "view.run_mode").shortcut == "Ctrl+E");
+    REQUIRE_FALSE(shortcut_list().empty());
+}
