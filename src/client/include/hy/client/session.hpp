@@ -100,6 +100,12 @@ public:
     float widget_changed_ago(NodeId id, Clock::time_point now = Clock::now()) const;
     void widget_input(NodeId node, Value value, Clock::time_point now = Clock::now());
 
+    /// Grows with everything that may change what the UI shows (a message from the engine, a value
+    /// entered locally): a view that sees the same number need not repaint for the session's sake.
+    std::uint64_t revision() const noexcept { return revision_; }
+    /// Whether a locally entered value is still shown instead of the engine's (it will expire).
+    bool echo_pending(Clock::time_point now = Clock::now()) const;
+
     /// Puts a widget on the front panel, below everything that is there.
     void place_on_panel(NodeId node, std::array<float, 2> size);
     PanelPlacement next_free_spot(std::array<float, 2> size) const;
@@ -124,6 +130,7 @@ private:
     std::optional<std::string> on_msg(protocol::ServerMsg m, Clock::time_point now);
     void on_reply(protocol::ReqId id, protocol::Response result, Clock::time_point now);
 
+    std::uint64_t revision_ = 0;
     Transport *transport_;
     std::map<PortRef, protocol::SubId> subs_;
     std::map<protocol::SubId, PortRef> sub_ports_;

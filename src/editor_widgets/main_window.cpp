@@ -366,6 +366,15 @@ void MainWindow::update_menus()
 
 void MainWindow::trigger(const QString &id)
 {
+    struct Repaint // what an action changes locally (the selection, the mode) shows at once
+    {
+        MainWindow *w;
+        ~Repaint()
+        {
+            if (w->view_)
+                w->view_->refresh();
+        }
+    } repaint{this};
     if (id == QStringLiteral("file.quit")) {
         close();
         return;
@@ -558,13 +567,19 @@ void MainWindow::poll()
         if (persist_)
             settings_.save(Settings::default_path());
     }
-    if (view_)
-        view_->refresh();
-    if (devices_ && devices_->isVisible())
-        devices_->refresh();
-    if (panel_ && panel_->isVisible())
-        panel_->refresh();
-    if (inspector_) {
+    // Repaint only what changed: the timer fires 60 times a second, and the canvas draws every
+    // widget. Mouse and key events refresh the view themselves.
+    const bool changed = session_->revision() != seen_revision_ || session_->echo_pending();
+    seen_revision_ = session_->revision();
+    if (changed) {
+        if (view_)
+            view_->refresh();
+        if (devices_ && devices_->isVisible())
+            devices_->refresh();
+        if (panel_ && panel_->isVisible())
+            panel_->refresh();
+    }
+    if (inspector_) { // it follows the local selection too
         inspector_->refresh();
         session_->want_values(inspector_->watched());
     }

@@ -24,8 +24,17 @@ float Session::widget_changed_ago(NodeId id, Clock::time_point now) const
     return std::chrono::duration<float>(now - it->second).count();
 }
 
+bool Session::echo_pending(Clock::time_point now) const
+{
+    for (const auto &[id, e] : ui_local_)
+        if (now - e.second < local_hold + std::chrono::milliseconds(50))
+            return true;
+    return false;
+}
+
 void Session::widget_input(NodeId node, Value value, Clock::time_point now)
 {
+    ++revision_;
     if (!(value == Value::bang()))
         ui_local_.insert_or_assign(node, std::pair{value, now});
     req(req::WidgetInput{node, std::move(value)});
@@ -59,6 +68,7 @@ void Session::request(Request r, Pending pending)
 std::optional<std::string> Session::poll(Clock::time_point now)
 {
     while (auto ev = transport_->poll()) {
+        ++revision_;
         if (auto *closed = std::get_if<NetClosed>(&*ev))
             return closed->reason;
         if (auto reason = on_msg(std::move(std::get<ServerMsg>(*ev)), now))
