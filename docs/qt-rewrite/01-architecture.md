@@ -244,7 +244,7 @@ cmake --preset dev && cmake --build --preset dev && ctest --preset dev    # make
 
 ## 8. Стиль кода
 
-- `clang-format` (`BasedOnStyle: LLVM`, 100 колонок, `IndentWidth: 2`), `clang-tidy` (`bugprone-*`,
+- `clang-format` (форматирование в стиле Qt: база LLVM, 100 колонок, `IndentWidth: 4`, фигурные скобки функций и классов на отдельной строке (имена — по `.clang-tidy`, не Qt)), `clang-tidy` (`bugprone-*`,
   `performance-*`, `modernize-*`, `cppcoreguidelines-*` без шума: список в `.clang-tidy`).
 - Типы `PascalCase`, функции и переменные `snake_case`, поля с суффиксом `_`, константы `kConstant`, макросы
   `HY_…`. Заголовки `.hpp`, реализации `.cpp`; публичные заголовки модуля — `include/hy/<модуль>/`.

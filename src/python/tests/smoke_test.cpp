@@ -2,6 +2,7 @@
 
 #include "catch_amalgamated.hpp"
 
-TEST_CASE("hy::python: the test target is wired to its module", "[smoke]") {
-  REQUIRE(std::string_view{HY_TEST_MODULE} == "python");
+TEST_CASE("hy::python: the test target is wired to its module", "[smoke]")
+{
+    REQUIRE(std::string_view{HY_TEST_MODULE} == "python");
 }
