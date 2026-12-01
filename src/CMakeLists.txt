@@ -28,4 +28,9 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/hyd/CMakeLists.txt")
   add_subdirectory(hyd)
 endif()
 
+# The `hy-editor` executable needs Qt Widgets.
+if(TARGET hy_editor_widgets AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/editor/CMakeLists.txt")
+  add_subdirectory(editor)
+endif()
+
 hy_check_module_rules(ORDER ${HY_MODULES} QT_MODULES ${HY_QT_MODULES})

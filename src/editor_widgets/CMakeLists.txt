@@ -1,14 +1,28 @@
-# hy::editor_widgets: the Qt Widgets of the editor (06-editor §1.1): the patch canvas view.
+# hy::editor_widgets: the Qt Widgets of the editor (06-editor §1.1): the patch canvas view, the
+# main window with its docks and menus.
 if(NOT HY_QT_ACTIVE)
   return()
 endif()
-hy_add_module(editor_widgets SOURCES patch_view.cpp include/hy/editor_widgets/patch_view.hpp
-  DEPS editor_core QT Core Gui Widgets)
+hy_add_module(editor_widgets
+  SOURCES patch_view.cpp main_window.cpp
+          include/hy/editor_widgets/patch_view.hpp include/hy/editor_widgets/main_window.hpp
+  DEPS editor_core client_qt QT Core Gui Widgets)
 set_target_properties(hy_editor_widgets PROPERTIES AUTOMOC ON)
 target_compile_definitions(hy_editor_widgets PUBLIC QT_NO_KEYWORDS)
 hy_add_test(editor_widgets SOURCES tests/smoke_test.cpp LABELS editor)
 hy_add_qt_test(editor_widgets NAME view SOURCES tests/patch_view_test.cpp LABELS editor)
-if(TARGET hy_editor_widgets_view)
-  target_link_libraries(hy_editor_widgets_view PRIVATE hy::hub hy::nodes_std Qt6::Widgets)
-  target_include_directories(hy_editor_widgets_view PRIVATE ${CMAKE_SOURCE_DIR}/src/client/tests)
+hy_add_qt_test(editor_widgets NAME window SOURCES tests/main_window_test.cpp LABELS editor)
+foreach(t view window)
+  if(TARGET hy_editor_widgets_${t})
+    target_link_libraries(hy_editor_widgets_${t} PRIVATE hy::hub hy::nodes_std hy::server Qt6::Widgets)
+    target_include_directories(hy_editor_widgets_${t} PRIVATE ${CMAKE_SOURCE_DIR}/src/client/tests)
+  endif()
+endforeach()
+# hy-editor against hyd serve, as processes (the binaries are built by their own directories).
+hy_add_qt_test(editor_widgets NAME app SOURCES tests/app_test.cpp LABELS editor)
+if(TARGET hy_editor_widgets_app)
+  target_compile_definitions(hy_editor_widgets_app PRIVATE
+    HYD_BIN="$<TARGET_FILE:hyd>" EDITOR_BIN="$<TARGET_FILE:hy-editor>"
+    HY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  add_dependencies(hy_editor_widgets_app hyd hy-editor)
 endif()

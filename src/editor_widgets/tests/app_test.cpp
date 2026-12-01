@@ -1,0 +1,62 @@
+// The `hy-editor` binary against the `hyd serve` binary (offscreen).
+#include <QProcess>
+#include <QRegularExpression>
+#include <QtTest/QtTest>
+
+class AppTest : public QObject
+{
+    Q_OBJECT
+private Q_SLOTS:
+    void the_editor_connects_to_the_daemon_and_is_welcomed()
+    {
+        QProcess hyd;
+        hyd.setProcessChannelMode(QProcess::MergedChannels);
+        hyd.start(QString::fromUtf8(HYD_BIN),
+                  {"serve", QString::fromUtf8(HY_SOURCE_DIR) + "/examples/panel.hyp", "--root",
+                   QString::fromUtf8(HY_SOURCE_DIR), "--listen", "127.0.0.1:0"});
+        QVERIFY(hyd.waitForStarted(5000));
+        QString log;
+        quint16 port = 0;
+        for (int i = 0; i < 100 && port == 0; ++i) {
+            hyd.waitForReadyRead(100);
+            log += QString::fromLocal8Bit(hyd.readAll());
+            const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+            if (m.hasMatch())
+                port = static_cast<quint16>(m.captured(1).toUInt());
+        }
+        QVERIFY2(port != 0, qPrintable(log));
+
+        QProcess ed;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        ed.setProcessEnvironment(env);
+        ed.start(QString::fromUtf8(EDITOR_BIN),
+                 {QStringLiteral("127.0.0.1:%1").arg(port), "--quit-after-welcome"});
+        QVERIFY(ed.waitForFinished(15000));
+        QCOMPARE(ed.exitCode(), 0);
+
+        // nothing to connect to: the editor stays on its connect screen and gives up
+        QProcess lost;
+        lost.setProcessEnvironment(env);
+        lost.start(QString::fromUtf8(EDITOR_BIN), {"127.0.0.1:1", "--quit-after-welcome"});
+        QVERIFY(lost.waitForFinished(15000));
+        QCOMPARE(lost.exitCode(), 3);
+
+        hyd.terminate();
+        hyd.waitForFinished(3000);
+    }
+
+    void help_and_version()
+    {
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        QProcess p;
+        p.setProcessEnvironment(env);
+        p.start(QString::fromUtf8(EDITOR_BIN), {"--version"});
+        QVERIFY(p.waitForFinished(10000));
+        QVERIFY(QString::fromLocal8Bit(p.readAllStandardOutput()).contains("0.1.0"));
+    }
+};
+
+QTEST_GUILESS_MAIN(AppTest)
+#include "app_test.moc"
