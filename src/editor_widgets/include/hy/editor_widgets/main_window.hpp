@@ -17,6 +17,7 @@
 #include "hy/editor_core/editor.hpp"
 #include "hy/editor_core/menu.hpp"
 #include "hy/editor_core/settings.hpp"
+#include "hy/editor_widgets/dialogs.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 
@@ -57,6 +58,9 @@ public:
     /// Polls the session once (the timer does this every 16 ms).
     void poll();
     InspectorView *inspector() noexcept { return inspector_; }
+    DevicesWindow *devices_window() noexcept { return devices_.get(); }
+    /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
+    QString ask_path(bool saving);
     QListWidget *palette_list() noexcept { return palette_list_; }
     QLineEdit *palette_search() noexcept { return palette_search_; }
     QPlainTextEdit *console() noexcept { return console_; }
@@ -84,6 +88,7 @@ private:
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;
     QDockWidget *inspector_dock_ = nullptr;
+    std::unique_ptr<DevicesWindow> devices_;
     QLineEdit *palette_search_ = nullptr;
     QListWidget *palette_list_ = nullptr;
     QPlainTextEdit *console_ = nullptr;

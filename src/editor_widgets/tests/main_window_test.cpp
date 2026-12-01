@@ -1,6 +1,7 @@
 // The main window offscreen: the connect screen, menus routed to the editor, the palette, the
 // console, the status line, and the return to the connect screen when the connection is lost.
 #include <filesystem>
+#include <fstream>
 
 #include <QAction>
 #include <QApplication>
@@ -230,6 +231,81 @@ private Q_SLOTS:
         QCOMPARE(from_b.size(), std::size_t{2});
         const auto first = std::ranges::min_element(from_b, {}, &Connection::order);
         QCOMPARE(first->to.node, p2);
+    }
+
+    void the_devices_window_lists_device_nodes()
+    {
+        auto w = window();
+        w->trigger("view.devices");
+        QVERIFY(w->devices_window() != nullptr);
+        QVERIFY(w->devices_window()->isVisible());
+        QVERIFY(w->action("view.devices")->isChecked());
+        QVERIFY(!w->devices_window()->empty_text().isEmpty());
+        w->trigger("view.devices");
+        QVERIFY(!w->devices_window()->isVisible());
+    }
+
+    void the_file_dialog_browses_the_engines_files()
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path();
+        const fs::path dir = root / "hy-dialog-test";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "sub");
+        std::ofstream(dir / "a.hyp") << "x";
+        std::ofstream(dir / "sub" / "b.hyp") << "x";
+        std::ofstream(dir / "notes.txt") << "x";
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{hub::HubConfig{dir, "t", false}, e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        FileDialog dlg(s, false);
+        s.poll();
+        dlg.refresh();
+        QCOMPARE(dlg.list()->count(), 2); // sub/ and a.hyp: directories first, no .txt
+        QVERIFY(dlg.list()->item(0)->text().contains("sub"));
+        dlg.activate(dlg.list()->item(0)); // into sub
+        s.poll();
+        dlg.refresh();
+        QCOMPARE(dlg.directory(), QString("sub"));
+        QCOMPARE(dlg.list()->count(), 2); // .. and b.hyp
+        QCOMPARE(dlg.list()->item(0)->text(), QString(".."));
+        dlg.activate(dlg.list()->item(1));
+        QCOMPARE(dlg.accepted_path(), QString("sub/b.hyp"));
+        FileDialog save(s, true);
+        save.name_edit()->setText("new");
+        save.accept_name();
+        QCOMPARE(save.accepted_path(), QString("new"));
+        fs::remove_all(dir);
+    }
+
+    void every_window_renders()
+    {
+        auto w = window();
+        w->editor()->add_object("metro 100", {0, 0});
+        w->poll();
+        w->trigger("view.devices");
+        const QString dir = qEnvironmentVariable("HY_SCREENSHOTS");
+        const auto check = [&](QWidget *widget, const char *name) {
+            const QImage img = widget->grab().toImage();
+            QVERIFY2(!img.isNull() && img.width() > 50 && img.height() > 50, name);
+            // not blank: more than one colour
+            QSet<QRgb> colours;
+            for (int y = 0; y < img.height(); y += 2)
+                for (int x = 0; x < img.width(); x += 2)
+                    colours.insert(img.pixel(x, y));
+            QVERIFY2(colours.size() > 3, name);
+            if (!dir.isEmpty())
+                img.save(dir + "/" + name + ".png");
+        };
+        check(w.get(), "main");
+        check(w->view(), "patch");
+        check(w->inspector(), "inspector");
+        check(w->devices_window(), "devices");
+        MainWindow fresh(Settings{}, false);
+        fresh.show();
+        check(&fresh, "connect");
     }
 
     void theme_switch_repaints_with_the_other_look()

@@ -143,12 +143,29 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     console_->clear();
     inspector_ = new InspectorView(*editor_, inspector_dock_);
     inspector_dock_->setWidget(inspector_);
+    inspector_->show(); // created after the dock was shown
     view_->setFocus();
     update_menus();
 }
 
+QString MainWindow::ask_path(bool saving)
+{
+    if (!session_)
+        return {};
+    FileDialog dlg(*session_, saving, this);
+    // the listing comes from the engine: poll until it has arrived
+    QTimer pump;
+    connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
+        session_->poll();
+        dlg.refresh();
+    });
+    pump.start(10);
+    return dlg.exec() == QDialog::Accepted ? dlg.accepted_path() : QString();
+}
+
 void MainWindow::disconnect()
 {
+    devices_.reset();
     if (inspector_) {
         inspector_dock_->setWidget(nullptr);
         delete inspector_;
@@ -304,8 +321,7 @@ void MainWindow::update_menus()
     MenuState st;
     if (editor_)
         st = editor_->menu_state();
-    else
-        st.can_edit = false;
+    st.devices_open = devices_ && devices_->isVisible();
     for (const auto &[menu, qm] : menus_) {
         for (const MenuItem &it : menu_items(menu, st)) {
             if (it.separator)
@@ -332,6 +348,18 @@ void MainWindow::trigger(const QString &id)
     if (id == QStringLiteral("file.disconnect")) {
         disconnect();
         show_connect_page({});
+        return;
+    }
+    if (id == QStringLiteral("view.devices")) {
+        if (devices_ && devices_->isVisible()) {
+            devices_->hide();
+        } else if (session_) {
+            if (!devices_)
+                devices_ = std::make_unique<DevicesWindow>(*session_);
+            devices_->show();
+            devices_->raise();
+        }
+        update_menus();
         return;
     }
     if (id.startsWith(QStringLiteral("view.theme."))) {
@@ -441,6 +469,8 @@ void MainWindow::poll()
     }
     if (view_)
         view_->refresh();
+    if (devices_ && devices_->isVisible())
+        devices_->refresh();
     if (inspector_) {
         inspector_->refresh();
         session_->want_values(inspector_->watched());

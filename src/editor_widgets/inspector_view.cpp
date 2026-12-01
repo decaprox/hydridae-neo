@@ -28,6 +28,7 @@ InspectorView::InspectorView(Editor &editor, QWidget *parent)
     , root_(new QVBoxLayout(this))
 {
     root_->setContentsMargins(6, 6, 6, 6);
+    setMinimumWidth(260);
     rebuild();
 }
 
@@ -76,6 +77,15 @@ void InspectorView::refresh()
 }
 
 void InspectorView::rebuild()
+{
+    build();
+    // widgets made after their parent was shown start hidden: show the finished body
+    body_->show();
+    for (QWidget *w : body_->findChildren<QWidget *>())
+        w->show();
+}
+
+void InspectorView::build()
 {
     if (body_) {
         root_->removeWidget(body_);

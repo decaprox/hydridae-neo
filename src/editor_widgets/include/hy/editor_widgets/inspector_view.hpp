@@ -40,6 +40,7 @@ public:
 
 private:
     void rebuild();
+    void build();
     void apply_text();
     void apply_code();
 
