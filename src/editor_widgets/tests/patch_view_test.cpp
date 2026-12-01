@@ -118,6 +118,32 @@ private Q_SLOTS:
         QVERIFY(found);
     }
 
+    void paint_speed_on_500_nodes()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        // a grid of 500 boxes with a connection from each to the next in its row
+        for (int i = 0; i < 500; ++i)
+            r.ed.add_object(i % 2 ? "print" : "metro 100",
+                            {static_cast<float>((i % 25) * 90), static_cast<float>((i / 25) * 60)});
+        r.pump();
+        QCOMPARE(r.s.snapshot.nodes.size(), std::size_t{500});
+        for (int i = 0; i + 1 < 500; i += 2)
+            r.ed.connect(PortRef{r.s.snapshot.nodes[static_cast<std::size_t>(i)].id, 0},
+                         PortRef{r.s.snapshot.nodes[static_cast<std::size_t>(i + 1)].id, 0});
+        r.pump();
+        r.view.resize(1200, 900);
+        QImage img(1200, 900, QImage::Format_ARGB32_Premultiplied);
+        QElapsedTimer t;
+        t.start();
+        constexpr int frames = 20;
+        for (int i = 0; i < frames; ++i)
+            r.view.render(&img);
+        const double fps = frames * 1000.0 / static_cast<double>(t.elapsed());
+        qInfo("patch view: %.1f frames/s on 500 nodes (ASan/UBSan debug build)", fps);
+        // the target of 06 §16 (60 fps) is for the release build; here only a floor
+        QVERIFY2(fps > 3.0, qPrintable(QString::number(fps)));
+    }
+
     void keys_wheel_and_the_viewer()
     {
         Rig r(*this, protocol::Role::Editor);
