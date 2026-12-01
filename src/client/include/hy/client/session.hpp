@@ -1,0 +1,138 @@
+// The client side of the protocol: a mirror of the engine state fed by messages, and the abstract
+// transport under it (04-protocol-server §9; rust:crates/hy-editor/src/session.rs). No GUI, no
+// sockets: the transport is plugged in (QWebSocket in client_qt, a Hub in the tests).
+#pragma once
+
+#include <chrono>
+#include <deque>
+#include <map>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "hy/protocol/messages.hpp"
+
+namespace hy::client {
+
+/// What a transport hands to the session.
+struct NetClosed
+{
+    std::string reason;
+};
+using NetEvent = std::variant<protocol::ServerMsg, NetClosed>;
+
+class Transport
+{
+public:
+    virtual ~Transport() = default;
+    virtual void send(protocol::ClientMsg msg) = 0;
+    /// The next received event, or nullopt when there is none right now.
+    virtual std::optional<NetEvent> poll() = 0;
+};
+
+/// What to do with the reply to a request.
+struct Pending
+{
+    enum class Kind {
+        Plain,
+        Select,    // select the created/pasted nodes
+        Clipboard, // put the copied fragment on the system clipboard
+        Duplicate, // paste the copied fragment right away, shifted
+        Files,
+        OnPanel, // select the created widget and put it on the front panel (`size`)
+    };
+    Kind kind = Kind::Plain;
+    std::array<float, 2> size{};
+    friend bool operator==(const Pending &, const Pending &) = default;
+};
+
+struct LogLine
+{
+    std::optional<NodeId> node;
+    std::string text;
+    bool error = false;
+};
+
+class Session
+{
+public:
+    using Clock = std::chrono::steady_clock;
+
+    Session(Transport &transport, std::string address)
+        : addr(std::move(address))
+        , transport_(&transport)
+    {}
+
+    // state, read by the UI
+    std::string addr;
+    bool welcomed = false;
+    std::string engine_version;
+    protocol::Snapshot snapshot;
+    std::vector<NodeDoc> node_types;
+    protocol::Role role = protocol::Role::Viewer;
+    std::optional<std::string> editor;
+    std::deque<LogLine> logs;
+    std::map<PortRef, Value> values;
+    /// The last error from a request, with its time (a transient status line).
+    std::optional<std::pair<std::string, Clock::time_point>> status;
+    std::optional<std::pair<std::string, std::vector<protocol::FileEntry>>> files;
+    /// Nodes the UI should select (after create/paste).
+    std::optional<std::vector<NodeId>> select;
+    /// Text the UI should put on the clipboard.
+    std::optional<std::string> clipboard;
+    /// Widget states from the engine.
+    std::map<NodeId, Value> ui_states;
+    bool viewers_control = false;
+    /// Panel placements sent to the engine and not yet confirmed (a second widget added right
+    /// away must not get the same spot).
+    std::map<NodeId, PanelPlacement> reserved_panel;
+
+    bool can_edit() const noexcept { return role == protocol::Role::Editor; }
+    /// Whether this client may operate widgets.
+    bool can_operate() const noexcept { return can_edit() || viewers_control; }
+
+    /// How long a locally entered widget value wins over the engine state.
+    static constexpr std::chrono::milliseconds local_hold{400};
+    /// The value the user just entered while it is younger than `local_hold`, else the engine's.
+    const Value *widget_state(NodeId id, Clock::time_point now = Clock::now()) const;
+    /// Seconds since the engine state of a widget last changed (a huge number if never).
+    float widget_changed_ago(NodeId id, Clock::time_point now = Clock::now()) const;
+    void widget_input(NodeId node, Value value, Clock::time_point now = Clock::now());
+
+    /// Puts a widget on the front panel, below everything that is there.
+    void place_on_panel(NodeId node, std::array<float, 2> size);
+    PanelPlacement next_free_spot(std::array<float, 2> size) const;
+
+    void request(protocol::Request req, Pending pending);
+    void req(protocol::Request r) { request(std::move(r), Pending{}); }
+
+    /// Processes everything received. Returns the reason if the connection closed (or the engine
+    /// rejected us).
+    std::optional<std::string> poll(Clock::time_point now = Clock::now());
+
+    /// Declarative subscriptions: makes the set of observed outlets equal to `want`.
+    void want_values(const std::vector<PortRef> &want);
+
+    const NodeDoc *doc_for(const std::string &type) const;
+
+private:
+    static constexpr std::size_t max_log_lines = 1000;
+    static constexpr float sub_rate_hz = 15.0f;
+
+    void log(std::optional<NodeId> node, std::string text, bool error);
+    std::optional<std::string> on_msg(protocol::ServerMsg m, Clock::time_point now);
+    void on_reply(protocol::ReqId id, protocol::Response result, Clock::time_point now);
+
+    Transport *transport_;
+    std::map<PortRef, protocol::SubId> subs_;
+    std::map<protocol::SubId, PortRef> sub_ports_;
+    protocol::SubId next_sub_ = 0;
+    protocol::ReqId next_req_ = 0;
+    std::map<protocol::ReqId, Pending> pending_;
+    /// Values the user just entered, shown until the engine's echo arrives (hides latency).
+    std::map<NodeId, std::pair<Value, Clock::time_point>> ui_local_;
+    std::map<NodeId, Clock::time_point> ui_changed_at_;
+};
+
+} // namespace hy::client

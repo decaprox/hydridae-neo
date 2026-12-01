@@ -1,0 +1,213 @@
+#include "hy/client/session.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace hy::client {
+
+using namespace protocol;
+
+const Value *Session::widget_state(NodeId id, Clock::time_point now) const
+{
+    if (const auto it = ui_local_.find(id);
+        it != ui_local_.end() && now - it->second.second < local_hold)
+        return &it->second.first;
+    const auto it = ui_states.find(id);
+    return it == ui_states.end() ? nullptr : &it->second;
+}
+
+float Session::widget_changed_ago(NodeId id, Clock::time_point now) const
+{
+    const auto it = ui_changed_at_.find(id);
+    if (it == ui_changed_at_.end())
+        return std::numeric_limits<float>::max();
+    return std::chrono::duration<float>(now - it->second).count();
+}
+
+void Session::widget_input(NodeId node, Value value, Clock::time_point now)
+{
+    if (!(value == Value::bang()))
+        ui_local_.insert_or_assign(node, std::pair{value, now});
+    req(req::WidgetInput{node, std::move(value)});
+}
+
+PanelPlacement Session::next_free_spot(std::array<float, 2> size) const
+{
+    float bottom = 0.0f;
+    for (const NodeView &n : snapshot.nodes)
+        if (n.panel)
+            bottom = std::max(bottom, n.panel->pos[1] + n.panel->size[1]);
+    for (const auto &[id, p] : reserved_panel)
+        bottom = std::max(bottom, p.pos[1] + p.size[1]);
+    return PanelPlacement{{20.0f, bottom + 24.0f}, size};
+}
+
+void Session::place_on_panel(NodeId node, std::array<float, 2> size)
+{
+    const PanelPlacement place = next_free_spot(size);
+    reserved_panel.insert_or_assign(node, place);
+    req(req::SetPanel{node, place});
+}
+
+void Session::request(Request r, Pending pending)
+{
+    const ReqId id = ++next_req_;
+    pending_.insert_or_assign(id, pending);
+    transport_->send(ClientRequest{id, std::move(r)});
+}
+
+std::optional<std::string> Session::poll(Clock::time_point now)
+{
+    while (auto ev = transport_->poll()) {
+        if (auto *closed = std::get_if<NetClosed>(&*ev))
+            return closed->reason;
+        if (auto reason = on_msg(std::move(std::get<ServerMsg>(*ev)), now))
+            return reason;
+    }
+    return std::nullopt;
+}
+
+void Session::log(std::optional<NodeId> node, std::string text, bool error)
+{
+    if (logs.size() >= max_log_lines)
+        logs.pop_front();
+    logs.push_back(LogLine{node, std::move(text), error});
+}
+
+std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
+{
+    return std::visit(
+        [&](auto &msg) -> std::optional<std::string> {
+            using T = std::decay_t<decltype(msg)>;
+            if constexpr (std::same_as<T, Welcome>) {
+                welcomed = true;
+                engine_version = std::move(msg.engine_version);
+                role = msg.role;
+                editor = std::move(msg.editor);
+                node_types = std::move(msg.node_types);
+                snapshot = std::move(msg.snapshot);
+                viewers_control = msg.viewers_control;
+                ui_states.clear();
+                for (auto &[id, v] : msg.ui_states)
+                    ui_states.insert_or_assign(id, std::move(v));
+            } else if constexpr (std::same_as<T, Rejected>) {
+                return std::move(msg.reason);
+            } else if constexpr (std::same_as<T, Reply>) {
+                on_reply(msg.id, std::move(msg.result), now);
+            } else if constexpr (std::same_as<T, Snapshot>) {
+                // The engine dropped our subscriptions; they are re-made on the next frame.
+                subs_.clear();
+                sub_ports_.clear();
+                values.clear();
+                ui_states.clear();
+                ui_local_.clear();
+                reserved_panel.clear();
+                snapshot = std::move(msg);
+            } else if constexpr (std::same_as<T, Diff>) {
+                std::erase_if(values, [&](const auto &kv) {
+                    return std::ranges::contains(msg.removed, kv.first.node);
+                });
+                snapshot.apply(std::move(msg));
+                std::erase_if(reserved_panel, [&](const auto &kv) {
+                    const NodeView *n = snapshot.node(kv.first);
+                    return !(n && !n->panel);
+                });
+            } else if constexpr (std::same_as<T, Values>) {
+                for (auto &[sub, v] : msg.items)
+                    if (const auto it = sub_ports_.find(sub); it != sub_ports_.end())
+                        values.insert_or_assign(it->second, std::move(v));
+            } else if constexpr (std::same_as<T, Log>) {
+                log(msg.node, std::move(msg.text), false);
+            } else if constexpr (std::same_as<T, NodeStatus>) {
+                const auto n = std::ranges::find_if(
+                    snapshot.nodes, [&](const NodeView &v) { return v.id == msg.node; });
+                if (n != snapshot.nodes.end())
+                    n->error = msg.error;
+                if (msg.error)
+                    log(msg.node, std::move(*msg.error), true);
+            } else if constexpr (std::same_as<T, NodeTypes>) {
+                node_types = std::move(msg.items);
+            } else if constexpr (std::same_as<T, NodeInfo>) {
+                const auto n = std::ranges::find_if(
+                    snapshot.nodes, [&](const NodeView &v) { return v.id == msg.node; });
+                if (n != snapshot.nodes.end())
+                    n->status = std::move(msg.status);
+            } else if constexpr (std::same_as<T, UiStates>) {
+                for (auto &[id, v] : msg.items) {
+                    const auto it = ui_states.find(id);
+                    if (it == ui_states.end() || !(it->second == v))
+                        ui_changed_at_.insert_or_assign(id, now);
+                    ui_states.insert_or_assign(id, std::move(v));
+                }
+            } else {
+                static_assert(std::same_as<T, Lock>);
+                editor = std::move(msg.editor);
+                role = msg.you;
+            }
+            return std::nullopt;
+        },
+        m);
+}
+
+void Session::on_reply(ReqId id, Response result, Clock::time_point now)
+{
+    Pending pending;
+    if (const auto it = pending_.find(id); it != pending_.end()) {
+        pending = it->second;
+        pending_.erase(it);
+    }
+    if (auto *e = std::get_if<res::Error>(&result)) {
+        log(std::nullopt, e->message, true);
+        status = std::pair{std::move(e->message), now};
+    } else if (const auto *c = std::get_if<res::Created>(&result)) {
+        if (pending.kind == Pending::Kind::Select) {
+            select = std::vector<NodeId>{c->node};
+        } else if (pending.kind == Pending::Kind::OnPanel) {
+            select = std::vector<NodeId>{c->node};
+            place_on_panel(c->node, pending.size);
+        }
+    } else if (auto *p = std::get_if<res::Pasted>(&result)) {
+        select = std::move(p->nodes);
+    } else if (auto *f = std::get_if<res::Fragment>(&result)) {
+        if (pending.kind == Pending::Kind::Duplicate)
+            request(req::Paste{std::move(f->json), {20.0f, 20.0f}}, Pending{Pending::Kind::Select});
+        else
+            clipboard = std::move(f->json);
+    } else if (auto *fs = std::get_if<res::Files>(&result)) {
+        files = std::pair{std::move(fs->dir), std::move(fs->entries)};
+    }
+}
+
+void Session::want_values(const std::vector<PortRef> &want)
+{
+    const std::set<PortRef> want_set(want.begin(), want.end());
+    std::vector<PortRef> stale;
+    for (const auto &[p, sub] : subs_)
+        if (!want_set.contains(p))
+            stale.push_back(p);
+    for (const PortRef &p : stale) {
+        const SubId sub = subs_.at(p);
+        subs_.erase(p);
+        sub_ports_.erase(sub);
+        values.erase(p);
+        transport_->send(Unsubscribe{sub});
+    }
+    for (const PortRef &p : want) {
+        if (subs_.contains(p))
+            continue;
+        const SubId sub = ++next_sub_;
+        subs_[p] = sub;
+        sub_ports_[sub] = p;
+        transport_->send(Subscribe{sub, p, sub_rate_hz});
+    }
+}
+
+const NodeDoc *Session::doc_for(const std::string &type) const
+{
+    const auto it = std::ranges::find_if(node_types, [&](const NodeDoc &d) {
+        return d.name == type || std::ranges::contains(d.aliases, type);
+    });
+    return it == node_types.end() ? nullptr : &*it;
+}
+
+} // namespace hy::client
