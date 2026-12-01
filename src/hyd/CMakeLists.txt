@@ -6,6 +6,11 @@ target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core PRIVATE h
 
 add_executable(hyd main.cpp)
 target_link_libraries(hyd PRIVATE hyd_lib hy_warnings)
+# `hyd serve` needs the Qt server; without Qt (HY_QT=OFF) the command is not there.
+if(TARGET hy_server)
+  target_link_libraries(hyd PRIVATE hy::server)
+  target_compile_definitions(hyd PRIVATE HYD_WITH_SERVER)
+endif()
 
 # Benchmarks of 08 §7 (run by hand on the `release` preset; baseline: tests/perf/baseline.json).
 add_executable(hy-bench bench.cpp)

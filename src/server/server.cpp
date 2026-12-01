@@ -86,20 +86,29 @@ Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObj
 
 Server::~Server()
 {
+    close_clients();
+}
+
+void Server::close_clients()
+{
     ticker_.stop();
     ws_->close();
-    // the clients leave the hub (if the engine thread is still there to hear it)
     for (auto &[id, c] : conns_) {
         {
             const std::lock_guard lock(c->outbox->mutex);
             c->outbox->closed = true;
         }
         if (c->joined) {
-            hub::Hub *hub = hub_;
+            hub::Hub *h = hub_;
             const std::uint64_t cid = id;
-            engine_.call([hub, cid](Engine &e) { hub->leave(e, cid); });
+            engine_.call([h, cid](Engine &e) { h->leave(e, cid); });
         }
+        c->socket->disconnect(this);
+        c->socket->close();
+        delete c->socket;
     }
+    conns_.clear();
+    clients_ = 0;
 }
 
 bool Server::listen(const QHostAddress &address, quint16 port)

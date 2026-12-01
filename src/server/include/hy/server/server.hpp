@@ -60,6 +60,9 @@ public:
     bool listen(const QHostAddress &address, quint16 port);
     quint16 port() const;
     QString error() const;
+    /// Stops listening and disconnects every client; they leave the hub (the engine thread must
+    /// still be running to hear it). The destructor does the same.
+    void close_clients();
     /// The number of clients that passed the handshake.
     std::size_t client_count() const noexcept { return clients_; }
 

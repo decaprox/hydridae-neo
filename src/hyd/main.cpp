@@ -8,6 +8,13 @@
 #include <mutex>
 #include <thread>
 
+#ifdef HYD_WITH_SERVER
+#include <QCoreApplication>
+#include <QHostAddress>
+#include <QTimer>
+
+#include "hy/server/server.hpp"
+#endif
 #include "commands.hpp"
 #include "hy/engine/engine.hpp"
 #include "libs.hpp"
@@ -30,6 +37,11 @@ constexpr const char *usage =
     "Commands:\n"
     "  run PATCH [--duration SECONDS] [--stats]   Run a patch headless; `print` output goes to "
     "stdout\n"
+#ifdef HYD_WITH_SERVER
+    "  serve [PATCH] [--listen ADDR:PORT] [--root DIR] [--token T] [--viewers-control]\n"
+    "                                             Run the engine with the session server (editor "
+    "clients connect over the network)\n"
+#endif
     "  check PATCH                                Load a patch and report problems without running "
     "it\n"
     "  fmt PATCH [--check]                        Rewrite a patch file in canonical form\n"
@@ -53,7 +65,9 @@ struct Args
     std::string command;
     std::vector<std::string> positional;
     std::vector<fs::path> libs;
-    std::optional<std::string> duration, until, script, wall_base, category, out, patches;
+    std::optional<std::string> duration, until, script, wall_base, category, out, patches, listen,
+        root, token;
+    bool viewers_control = false;
     bool check = false;
     std::vector<std::string> probes;
     bool stats = false;
@@ -109,6 +123,14 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             err = take(v);
             if (v)
                 a.probes.push_back(*v);
+        } else if (arg == "--listen") {
+            err = take(a.listen);
+        } else if (arg == "--root") {
+            err = take(a.root);
+        } else if (arg == "--token") {
+            err = take(a.token);
+        } else if (arg == "--viewers-control") {
+            a.viewers_control = true;
         } else if (arg == "--out") {
             err = take(a.out);
         } else if (arg == "--patches") {
@@ -166,9 +188,10 @@ struct SharedLibs
 
 /// Polls library files once a second and reloads changed ones on the engine thread (ends with
 /// `g_stop`; `libs` must outlive it).
-std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle)
+std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle,
+                          std::function<void(hy::Engine &)> after = {})
 {
-    return std::thread([&shared, handle = std::move(handle)] {
+    return std::thread([&shared, handle = std::move(handle), after = std::move(after)] {
         while (!g_stop.load(std::memory_order_relaxed)) {
             for (int i = 0; i < 20 && !g_stop.load(std::memory_order_relaxed); ++i)
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -181,7 +204,7 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle)
             }
             if (!changed)
                 continue;
-            const bool alive = handle.call([&shared](hy::Engine &e) {
+            const bool alive = handle.call([&shared, &after](hy::Engine &e) {
                 std::vector<std::string> log;
                 {
                     const std::lock_guard lock(shared.mutex);
@@ -189,6 +212,8 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle)
                 }
                 for (std::string &line : log)
                     e.log(std::move(line));
+                if (after)
+                    after(e);
             });
             if (!alive)
                 break;
@@ -342,6 +367,101 @@ std::expected<bool, std::string> cmd_list_nodes(const Args &a)
     return true;
 }
 
+#ifdef HYD_WITH_SERVER
+std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
+{
+    if (a.positional.size() > 1)
+        return std::unexpected("serve: expected at most one PATCH argument");
+    std::error_code ec;
+    const fs::path root = fs::canonical(a.root.value_or("."), ec);
+    if (ec)
+        return std::unexpected("--root " + a.root.value_or(".") + ": " + ec.message());
+    std::string listen =
+        a.listen.value_or("127.0.0.1:" + std::to_string(hy::protocol::default_port));
+    const auto colon = listen.rfind(':');
+    if (colon == std::string::npos)
+        return std::unexpected("--listen: expected ADDRESS:PORT, got '" + listen + "'");
+    const QHostAddress address(QString::fromStdString(listen.substr(0, colon)));
+    char *end = nullptr;
+    const unsigned long port_number = std::strtoul(listen.c_str() + colon + 1, &end, 10);
+    if (address.isNull() || *end != '\0' || port_number > 65535)
+        return std::unexpected("--listen: invalid address '" + listen + "'");
+    std::optional<std::string> token = a.token;
+    if (!token) {
+        if (const char *env = std::getenv("HYD_TOKEN"); env && *env)
+            token = env;
+    }
+
+    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    for (const std::string &p : loaded.problems)
+        std::fprintf(stderr, "warning: %s\n", p.c_str());
+    hy::Engine engine(std::move(loaded.registry), hy::ClockMode::Real);
+    SharedLibs libs{{}, std::move(loaded.abstractions)};
+    hy::hub::Hub hub(hy::hub::HubConfig{root, "0.1.0", a.viewers_control}, engine);
+
+    if (!a.positional.empty()) {
+        const fs::path given = a.positional[0];
+        const fs::path full = given.is_absolute() ? given : root / given;
+        auto patch = hy::hyd::read_patch_file(full);
+        if (!patch)
+            return std::unexpected(patch.error());
+        for (const std::string &p : engine.load(std::move(*patch)).problems)
+            std::fprintf(stderr, "warning: %s\n", p.c_str());
+        std::error_code rec;
+        const fs::path canon = fs::canonical(full, rec);
+        std::optional<std::string> rel;
+        if (!rec) {
+            const fs::path r = canon.lexically_relative(root);
+            if (!r.empty() && *r.begin() != "..")
+                rel = r.string();
+        }
+        if (!rel)
+            std::fprintf(stderr, "warning: %s is outside --root; Save will need a new path\n",
+                         full.c_str());
+        hub.set_path(rel);
+    }
+    for (const hy::EngineEvent &e : engine.drain_events())
+        print_event(e);
+
+    QCoreApplication app(argc, argv);
+    hy::server::ServerConfig config;
+    config.token = token;
+    hy::server::Server server(hub, engine.handle(), config);
+    if (!server.listen(address, static_cast<quint16>(port_number)))
+        return std::unexpected("cannot listen on " + listen + ": " + server.error().toStdString());
+    const std::string where =
+        address.toString().toStdString() + ":" + std::to_string(server.port());
+    if (!token && !address.isLoopback())
+        std::fprintf(stderr,
+                     "warning: listening on %s without a token: anyone in the network can edit\n",
+                     where.c_str());
+    std::fprintf(stderr, "hyd 0.1.0 listening on ws://%s (root %s)\n", where.c_str(), root.c_str());
+
+    std::signal(SIGINT, on_signal);
+    std::signal(SIGTERM, on_signal);
+    QTimer stopper;
+    stopper.setInterval(50);
+    QObject::connect(&stopper, &QTimer::timeout, [&app] {
+        if (g_stop.load(std::memory_order_relaxed))
+            app.quit();
+    });
+    stopper.start();
+
+    std::thread engine_thread([&] { hy::server::run_engine(engine, hub, g_stop); });
+    std::thread watcher =
+        spawn_watcher(libs, engine.handle(), [&hub](hy::Engine &e) { hub.refresh_types(e); });
+    app.exec();
+    g_stop.store(true);
+    // the server's clients leave the hub while the engine thread still listens
+    server.close_clients();
+    if (watcher.joinable())
+        watcher.join();
+    if (engine_thread.joinable())
+        engine_thread.join();
+    return true;
+}
+#endif
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -356,6 +476,10 @@ int main(int argc, char **argv)
         result = cmd_run(*args);
     else if (args->command == "trace")
         result = cmd_trace(*args);
+#ifdef HYD_WITH_SERVER
+    else if (args->command == "serve")
+        result = cmd_serve(*args, argc, argv);
+#endif
     else if (args->command == "check")
         result = cmd_check(*args);
     else if (args->command == "fmt")
