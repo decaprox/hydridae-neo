@@ -3,10 +3,22 @@ examples/hello
 examples/language
 help/-
 help/__
+help/array.deriv
+help/array.fft
+help/array.from
+help/array.get
+help/array.integ
+help/array.len
+help/array.peaks
+help/array.resample
+help/array.slice
+help/array.stats
+help/array.tolist
 help/bang
 help/case
 help/change
 help/clip
+help/collect
 help/counter
 help/delay
 help/deriv
@@ -47,6 +59,7 @@ help/pow
 help/print
 help/random
 help/receive
+help/ring
 help/rms
 help/route
 help/scale
@@ -57,4 +70,5 @@ help/trigger
 help/unpack
 help/uzi
 help/value
+help/waveform
 help/while

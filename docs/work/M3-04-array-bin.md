@@ -1,6 +1,6 @@
 # M3-04 Массивы и двоичные данные: `array.*`, `waveform`, `collect`, `ring`, `pack.bin`, `unpack.bin`
 
-Статус: todo · Этап: M3 · После: M3-03
+Статус: done · Этап: M3 · После: M3-03
 Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
 
 **Цель.** Узлы `array.rs` и `bin.rs`, включая `array.fft` (pocketfft).
