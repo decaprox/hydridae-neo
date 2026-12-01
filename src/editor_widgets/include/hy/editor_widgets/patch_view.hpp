@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <QLabel>
 #include <QLineEdit>
@@ -31,6 +32,8 @@ public:
     /// The box editor over the canvas, if it is open.
     QLineEdit *box_editor() const noexcept { return box_.get(); }
     /// The list of suggestions under the box editor (06 §6), and the signature line over it.
+    /// The mouse position on the canvas, if the mouse is over it now.
+    std::optional<editor::Vec2> mouse_over() const;
     /// The in-place editor of a note, if one is open.
     NoteEditor *note_editor() const noexcept { return note_.get(); }
     QListWidget *box_suggestions() const noexcept { return sugg_; }

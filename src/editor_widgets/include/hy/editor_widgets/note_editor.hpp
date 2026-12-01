@@ -1,6 +1,7 @@
 // The in-place editor of a note (06-editor §7): what is typed is what is drawn, like Typora or
 // Obsidian's live preview. The document is rich text, loaded from and saved as Markdown; the
 // usual shortcuts work: `# ` + space makes a heading, `- ` a list, Ctrl+B / Ctrl+I bold and italic.
+// Enter leaves the editor, Shift+Enter starts a new paragraph.
 #pragma once
 
 #include <QTextEdit>
@@ -20,7 +21,7 @@ public:
     QString markdown() const;
 
 Q_SIGNALS:
-    /// Ctrl+Enter or Escape: the user is done.
+    /// Enter or Escape: the user is done (Shift+Enter starts a new paragraph).
     void finished();
 
 protected:

@@ -187,75 +187,64 @@ void PatchView::draw_connections(QPainter &p)
 {
     const View &v = ed_->view;
     const auto &snap = ed_->session().snapshot;
-    std::map<PortRef, std::vector<const Connection *>> by_outlet;
-    for (const Connection &c : snap.connections)
-        by_outlet[c.from].push_back(&c);
     const float z = v.zoom;
-    for (const auto &[outlet, conns] : by_outlet) {
-        const NodeView *a = snap.node(outlet.node);
-        if (!a)
-            continue;
-        const Rect ra = node_rect(*a, v);
-        const Vec2 pa = outlet_pos(ra, outlet.port, a->ports.outlets.size(), z);
-        std::vector<Vec2> ends;
-        std::vector<float> lefts, bx;
-        std::vector<const NodeView *> targets;
-        for (const Connection *c : conns) {
-            const NodeView *b = snap.node(c->to.node);
-            targets.push_back(b);
-            if (!b) {
-                ends.push_back(pa);
-                lefts.push_back(ra.x);
-                bx.push_back(pa.x);
-                continue;
-            }
-            const Rect rb = node_rect(*b, v);
-            const Vec2 pb = inlet_pos(rb, c->to.port, b->ports.inlets.size(), z);
-            ends.push_back(pb);
-            lefts.push_back(std::min(ra.x, rb.x));
-            bx.push_back(pb.x);
-        }
-        const auto fr = fan_out_fractions(pa.x, bx);
-        const PortType ty = outlet.port < a->ports.outlets.size() ? a->ports.outlets[outlet.port].ty
-                                                                  : PortType::Any;
+    // the connections of the nodes being dragged follow them
+    const bool moving = canvas_.drag.kind == Drag::Kind::Move;
+    const auto layout = layout_connections(
+        *ed_, moving ? std::set<NodeId>(ed_->selection) : std::set<NodeId>{},
+        moving ? Vec2{canvas_.move_offset().x * z, canvas_.move_offset().y * z} : Vec2{});
+    for (const ConnLayout &l : layout) {
+        const NodeView *a = snap.node(l.conn->from.node);
+        const PortType ty = l.conn->from.port < a->ports.outlets.size()
+                                ? a->ports.outlets[l.conn->from.port].ty
+                                : PortType::Any;
         const QColor col = qc(look_.port(ty));
-        for (std::size_t k = 0; k < conns.size(); ++k) {
-            if (!targets[k])
-                continue;
-            const auto path = route(pa, ends[k], fr[k], lefts[k], z);
-            const bool selected = ed_->selected_connection &&
-                                  ed_->selected_connection->first == conns[k]->from &&
-                                  ed_->selected_connection->second == conns[k]->to;
-            QPainterPath pp(qp(path[0]));
-            for (std::size_t i = 1; i < path.size(); ++i)
-                pp.lineTo(qp(path[i]));
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(selected ? qc(look_.accent) : col,
-                          selected ? 3.0 : 1.5 * std::sqrt(static_cast<double>(z))));
-            p.drawPath(pp);
-            // the arrow at the inlet
+        const auto &path = l.path;
+        const bool selected = ed_->selected_connection &&
+                              ed_->selected_connection->first == l.conn->from &&
+                              ed_->selected_connection->second == l.conn->to;
+        QPainterPath pp(qp(path[0]));
+        for (std::size_t i = 1; i < path.size(); ++i)
+            pp.lineTo(qp(path[i]));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(selected ? qc(look_.accent) : col,
+                      selected ? 3.0 : 1.5 * std::sqrt(static_cast<double>(z))));
+        p.drawPath(pp);
+        // the arrow at the inlet
+        p.setPen(Qt::NoPen);
+        p.setBrush(selected ? qc(look_.accent) : col);
+        const QPointF tip = qp(l.to);
+        p.drawPolygon(QPolygonF{tip, tip + QPointF(-3.5, -9), tip + QPointF(3.5, -9)});
+        // a selected connection shows a handle on the run that can be pulled (X-20)
+        if (selected && path.size() == 4) {
+            const QPointF mid((static_cast<qreal>(path[1].x) + static_cast<qreal>(path[2].x)) / 2,
+                              static_cast<qreal>(path[1].y));
+            p.setBrush(qc(look_.bg));
+            p.setPen(QPen(qc(look_.accent), 1.5));
+            p.drawRect(QRectF(mid.x() - 4, mid.y() - 4, 8, 8));
+        }
+        // the branch point: a dot where the wires of one outlet part
+        if (l.fan && path.size() >= 3) {
             p.setPen(Qt::NoPen);
-            p.setBrush(selected ? qc(look_.accent) : col);
-            const QPointF tip = qp(ends[k]);
-            const QPolygonF arrow{tip, tip + QPointF(-3.5, -9), tip + QPointF(3.5, -9)};
-            p.drawPolygon(arrow);
-            // the fan-out order marker
-            if (conns.size() > 1 && path.size() >= 3) {
-                const Vec2 s = path[1], e = path[2];
-                const float run = std::fabs(e.x - s.x);
-                const float dx = std::min(26.0f, run / 2) * (e.x >= s.x ? 1.0f : -1.0f);
-                const QPointF at(static_cast<qreal>(s.x + dx), static_cast<qreal>(s.y));
-                const qreal radius = 7 * std::sqrt(static_cast<double>(z));
-                p.setPen(QPen(col, 1));
-                p.setBrush(qc(look_.bg));
-                p.drawEllipse(at, radius, radius);
-                p.setPen(qc(look_.text));
-                QFont f = font();
-                f.setPixelSize(std::max(7, static_cast<int>(radius * 1.2)));
-                p.setFont(f);
-                p.drawText(QRectF(at.x() - radius, at.y() - radius, radius * 2, radius * 2),
-                           Qt::AlignCenter, QString::number(conns[k]->order + 1));
-            }
+            p.setBrush(col);
+            p.drawEllipse(qp(path[1]), 2.5, 2.5);
+        }
+        // the fan-out order marker
+        if (l.fan && path.size() >= 3) {
+            const Vec2 s0 = path[1], e = path[2];
+            const float run = std::fabs(e.x - s0.x);
+            const float dx = std::min(26.0f, run / 2) * (e.x >= s0.x ? 1.0f : -1.0f);
+            const QPointF at(static_cast<qreal>(s0.x + dx), static_cast<qreal>(s0.y));
+            const qreal radius = 7 * std::sqrt(static_cast<double>(z));
+            p.setPen(QPen(col, 1));
+            p.setBrush(qc(look_.bg));
+            p.drawEllipse(at, radius, radius);
+            p.setPen(qc(look_.text));
+            QFont f = font();
+            f.setPixelSize(std::max(7, static_cast<int>(radius * 1.2)));
+            p.setFont(f);
+            p.drawText(QRectF(at.x() - radius, at.y() - radius, radius * 2, radius * 2),
+                       Qt::AlignCenter, QString::number(l.conn->order + 1));
         }
     }
 }
@@ -389,6 +378,16 @@ void PatchView::draw_gestures(QPainter &p)
 
 // ------------------------------------------------------------------ events
 
+std::optional<Vec2> PatchView::mouse_over() const
+{
+    if (!isVisible() || !underMouse())
+        return std::nullopt;
+    const QPoint p = mapFromGlobal(QCursor::pos());
+    if (!rect().contains(p))
+        return std::nullopt;
+    return Vec2{static_cast<float>(p.x()), static_cast<float>(p.y())};
+}
+
 QString PatchView::tooltip_at(QPointF pos) const
 {
     const auto &nodes = ed_->nodes();
@@ -418,6 +417,20 @@ bool PatchView::event(QEvent *e)
         else
             QToolTip::showText(he->globalPos(), tip, this);
         return true;
+    }
+    // a tooltip must not outlive what it was about: it goes with the mouse, the focus, the window
+    switch (e->type()) {
+    case QEvent::Leave:
+    case QEvent::FocusOut:
+    case QEvent::WindowDeactivate:
+    case QEvent::Hide:
+    case QEvent::MouseButtonPress:
+    case QEvent::KeyPress:
+    case QEvent::Wheel:
+        QToolTip::hideText();
+        break;
+    default:
+        break;
     }
     return QWidget::event(e);
 }

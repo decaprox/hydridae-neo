@@ -167,6 +167,56 @@ TEST_CASE("a wire can start at an inlet and end near an outlet; ports catch from
     REQUIRE(r.s.snapshot.connections.size() == 1);
 }
 
+TEST_CASE("a selected connection is reshaped by pulling its run; Ctrl branches a new wire",
+          "[canvas]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 0, 0);
+    const NodeId b = r.add("print", 100, 120);
+    const NodeId c = r.add("print", 200, 120);
+    r.ed.connect(PortRef{a, 0}, PortRef{b, 0});
+    r.step();
+    auto lay = layout_connections(r.ed);
+    REQUIRE(lay.size() == 1);
+    REQUIRE(lay[0].path.size() == 4);
+    const Vec2 mid{(lay[0].path[1].x + lay[0].path[2].x) / 2, lay[0].path[1].y};
+    // the first click selects, the next press on it starts a bend
+    r.cv.press(mid, Button::Left);
+    r.cv.release(mid, Button::Left);
+    REQUIRE(r.ed.selected_connection.has_value());
+    r.cv.press(mid, Button::Left);
+    REQUIRE(r.cv.drag.kind == Drag::Kind::Bend);
+    const float y0 = lay[0].from.y, span = lay[0].to.y - y0;
+    r.cv.move({mid.x, y0 + span * 0.8f});
+    r.cv.release({mid.x, y0 + span * 0.8f}, Button::Left);
+    REQUIRE(r.ed.bends.size() == 1);
+    REQUIRE(std::fabs(r.ed.bends.begin()->second - 0.8f) < 1e-3f);
+    lay = layout_connections(r.ed);
+    REQUIRE(std::fabs(lay[0].path[1].y - (y0 + span * 0.8f)) < 1e-2f);
+    // dragged nodes take their connections along
+    const auto moved = layout_connections(r.ed, {a}, {30, 5});
+    REQUIRE(moved[0].from.x == lay[0].from.x + 30);
+    REQUIRE(moved[0].to.x == lay[0].to.x); // the other end stays
+    // Ctrl on a connection: a branch from the same outlet to another inlet
+    const Rect rc = node_rect(*r.s.snapshot.node(c), r.ed.view);
+    const Vec2 in = inlet_pos(rc, 0, 1, 1.0f);
+    const Vec2 mid2{(lay[0].path[1].x + lay[0].path[2].x) / 2, lay[0].path[1].y}; // after the bend
+    r.cv.press(mid2, Button::Left, {false, true});
+    REQUIRE(r.cv.drag.kind == Drag::Kind::Connect);
+    REQUIRE_FALSE(r.cv.drag.from_inlet);
+    r.cv.move(in);
+    r.cv.release(in, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.connections.size() == 2);
+    REQUIRE(r.s.snapshot.connections[1].from.node == a);
+    // a removed connection forgets its form
+    r.ed.select_connection(PortRef{a, 0}, PortRef{b, 0});
+    r.ed.delete_selection();
+    r.step();
+    r.ed.sync();
+    REQUIRE(r.ed.bends.empty());
+}
+
 TEST_CASE("a rubber band selects what it touches and adds to the selection", "[canvas]")
 {
     Rig r;

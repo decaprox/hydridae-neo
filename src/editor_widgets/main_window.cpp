@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QToolTip>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -48,6 +49,13 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     default_layout_ = saveState();
     apply_scale();
     apply_theme();
+    // no tooltip stays on the screen once the application loses the focus
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [](Qt::ApplicationState st) {
+                if (st != Qt::ApplicationActive)
+                    QToolTip::hideText();
+            });
+    connect(qApp, &QApplication::focusChanged, this, [](QWidget *, QWidget *) { QToolTip::hideText(); });
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start();
@@ -262,8 +270,9 @@ void MainWindow::add_from_palette(const QString &type)
 {
     if (!editor_ || !view_)
         return;
-    editor_->add_from_palette(type.toStdString(), {static_cast<float>(view_->width()),
-                                                   static_cast<float>(view_->height())});
+    editor_->add_from_palette(type.toStdString(),
+                              {static_cast<float>(view_->width()), static_cast<float>(view_->height())},
+                              view_->mouse_over());
 }
 
 void MainWindow::update_console()
@@ -475,9 +484,10 @@ void MainWindow::trigger(const QString &id)
         e.select_all();
     } else if (id == QStringLiteral("edit.new_object")) {
         if (view_)
-            view_->canvas().key(
-                Key::N, {},
-                {static_cast<float>(view_->width()) / 2, static_cast<float>(view_->height()) / 2});
+            view_->canvas().key(Key::N, {},
+                                view_->mouse_over().value_or(
+                                    Vec2{static_cast<float>(view_->width()) / 2,
+                                         static_cast<float>(view_->height()) / 2})); // under the mouse
     } else if (id == QStringLiteral("edit.edit_text")) {
         if (view_)
             view_->canvas().key(Key::Enter, {}, {});

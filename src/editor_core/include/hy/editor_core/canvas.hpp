@@ -4,6 +4,8 @@
 #pragma once
 
 #include <optional>
+#include <set>
+#include <vector>
 
 #include "hy/editor_core/editor.hpp"
 #include "hy/editor_core/widgets_model.hpp"
@@ -31,7 +33,7 @@ struct BoxEdit
 
 struct Drag
 {
-    enum class Kind { None, Move, Connect, Resize, Rubber, Pan };
+    enum class Kind { None, Move, Connect, Resize, Rubber, Pan, Bend };
     Kind kind = Kind::None;
     Vec2 start;       // screen
     Vec2 now;         // screen
@@ -40,7 +42,24 @@ struct Drag
     Vec2 base_size;   // Resize: the size when the gesture began, patch units
     Vec2 view_offset; // Pan: the offset when the gesture began
     bool from_inlet = false; // Connect: the wire is pulled from an inlet towards an outlet
+    PortRef bend_to = {};    // Bend: the inlet of the connection being reshaped (`from` is its outlet)
 };
+
+/// One connection as it is drawn and hit: its route on the screen.
+struct ConnLayout
+{
+    const Connection *conn = nullptr;
+    std::vector<Vec2> path;
+    Vec2 from, to;      // the two ends
+    float frac = 0.5f;  // where the horizontal run lies (after `Editor::bends`)
+    bool fan = false;   // the outlet has more than one connection (the order marker is drawn)
+};
+
+/// The routes of all connections of the snapshot, with the form edited by hand. The nodes in
+/// `moving` are shifted by `shift` (screen pixels) while they are dragged, and their connections
+/// follow them.
+std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<NodeId> &moving = {},
+                                           Vec2 shift = {});
 
 class Canvas
 {

@@ -1,6 +1,8 @@
 #include "hy/editor_widgets/note_editor.hpp"
 
 #include <QKeyEvent>
+
+#include "hy/editor_widgets/widgets_draw.hpp"
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -11,7 +13,7 @@ namespace hy::editor_widgets {
 NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double zoom,
                        QWidget *parent)
     : QTextEdit(parent)
-    , base_px_(12 * zoom)
+    , base_px_(14 * zoom)
 {
     const auto css = [](editor::Rgba c) {
         return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.r).arg(c.g).arg(c.b).arg(c.a / 255.0);
@@ -28,9 +30,9 @@ NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double
                                  "solid %3; padding: %5px %6px; selection-background-color: %3; "
                                  "selection-color: %4; }")
                       .arg(css(look.node), css(look.text), css(look.accent), css(look.bg))
-                      .arg(static_cast<int>(6 * zoom))
-                      .arg(static_cast<int>(8 * zoom)));
-    setMarkdown(markdown);
+                      .arg(static_cast<int>(12 * zoom))
+                      .arg(static_cast<int>(14 * zoom)));
+    setMarkdown(note_display_markdown(markdown));
     moveCursor(QTextCursor::End);
 }
 
@@ -115,20 +117,35 @@ void NoteEditor::keyPressEvent(QKeyEvent *e)
     }
     if (e->key() == Qt::Key_Space && !ctrl && markdown_shortcut())
         return;
-    // Enter after a heading: the next block is a normal paragraph again
-    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !ctrl &&
-        textCursor().blockFormat().headingLevel() > 0) {
-        QTextEdit::keyPressEvent(e);
+    // Enter leaves the editor; Shift+Enter makes a new paragraph
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
+        !e->modifiers().testFlag(Qt::ShiftModifier)) {
+        // inside a list Enter makes the next item; on an empty item (or anywhere else) it ends
         QTextCursor c = textCursor();
-        QTextBlockFormat bf = c.blockFormat();
-        bf.setHeadingLevel(0);
-        c.setBlockFormat(bf);
-        QTextCharFormat cf;
-        cf.setProperty(QTextFormat::FontPixelSize, static_cast<int>(base_px_));
-        cf.setFontWeight(QFont::Normal);
-        c.setBlockCharFormat(cf);
-        setTextCursor(c);
-        setCurrentCharFormat(cf);
+        if (c.currentList() && !c.block().text().isEmpty()) {
+            QTextEdit::keyPressEvent(e);
+            return;
+        }
+        Q_EMIT finished();
+        return;
+    }
+    // Shift+Enter: a new paragraph (a heading is left behind)
+    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+        const bool heading = textCursor().blockFormat().headingLevel() > 0;
+        QKeyEvent plain(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        QTextEdit::keyPressEvent(&plain);
+        if (heading) {
+            QTextCursor c = textCursor();
+            QTextBlockFormat bf = c.blockFormat();
+            bf.setHeadingLevel(0);
+            c.setBlockFormat(bf);
+            QTextCharFormat cf;
+            cf.setProperty(QTextFormat::FontPixelSize, static_cast<int>(base_px_));
+            cf.setFontWeight(QFont::Normal);
+            c.setBlockCharFormat(cf);
+            setTextCursor(c);
+            setCurrentCharFormat(cf);
+        }
         return;
     }
     QTextEdit::keyPressEvent(e);

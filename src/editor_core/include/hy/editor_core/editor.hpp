@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cmath>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -31,6 +32,9 @@ public:
     bool run_mode = false;
     std::set<NodeId> selection;
     std::optional<std::pair<PortRef, PortRef>> selected_connection;
+    /// The form of a connection edited by hand (X-20): where its horizontal run lies between the
+    /// two ends, 0..1. Local to this editor (the patch file has no place for it).
+    std::map<std::pair<PortRef, PortRef>, float> bends;
 
     // ------------------------------------------------------------ state
     /// To call after the session was polled: forgets what no longer exists and takes what the
@@ -55,7 +59,10 @@ public:
     /// A new object with the given box text at a patch position.
     bool add_object(const std::string &text, Vec2 patch_pos);
     /// A click in the palette: the middle of the visible area, shifted by the number added so far.
-    bool add_from_palette(const std::string &text, Vec2 view_size);
+    /// `at`: the screen position of the mouse when it is over the canvas; the object goes right
+    /// under it. Otherwise the middle-ish of the visible area, shifted.
+    bool add_from_palette(const std::string &text, Vec2 view_size,
+                          std::optional<Vec2> at = std::nullopt);
     bool set_text(NodeId id, const std::string &text);
     bool delete_selection();
     bool move_selection(Vec2 patch_delta);

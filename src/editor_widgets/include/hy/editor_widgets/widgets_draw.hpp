@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QPainter>
 #include <QRectF>
+#include <QString>
 
 #include "hy/editor_core/look.hpp"
 #include "hy/protocol/messages.hpp"
@@ -43,6 +44,10 @@ private:
     std::unordered_map<std::uint64_t, Entry> entries_;
     bool active_ = false;
 };
+
+/// The Markdown of a note as it is drawn and edited: a line break in the text is a line break on
+/// the screen (plain Markdown would join the lines), except inside a fenced code block.
+QString note_display_markdown(const QString &markdown);
 
 /// Series colours of the charts (06 §5).
 extern const QColor series_colors[6];

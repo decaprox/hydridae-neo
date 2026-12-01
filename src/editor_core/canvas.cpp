@@ -31,6 +31,59 @@ Vec2 Canvas::move_offset() const
     return {(drag.now.x - drag.start.x) / z, (drag.now.y - drag.start.y) / z};
 }
 
+std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<NodeId> &moving,
+                                           Vec2 shift)
+{
+    const auto &snap = ed.session().snapshot;
+    const float z = ed.view.zoom;
+    const auto rect_of = [&](const NodeView &n) {
+        Rect r = node_rect(n, ed.view);
+        if (moving.contains(n.id))
+            r.x += shift.x, r.y += shift.y;
+        return r;
+    };
+    std::map<PortRef, std::vector<const Connection *>> by_outlet;
+    for (const Connection &c : snap.connections)
+        by_outlet[c.from].push_back(&c);
+    std::vector<ConnLayout> out;
+    for (const auto &[outlet, conns] : by_outlet) {
+        const NodeView *a = snap.node(outlet.node);
+        if (!a)
+            continue;
+        const Rect ra = rect_of(*a);
+        const Vec2 pa = outlet_pos(ra, outlet.port, a->ports.outlets.size(), z);
+        std::vector<Vec2> ends;
+        std::vector<float> lefts, bx;
+        std::vector<bool> ok;
+        for (const Connection *c : conns) {
+            const NodeView *b = snap.node(c->to.node);
+            ok.push_back(b != nullptr);
+            if (!b) {
+                ends.push_back(pa);
+                lefts.push_back(ra.x);
+                bx.push_back(pa.x);
+                continue;
+            }
+            const Rect rb = rect_of(*b);
+            const Vec2 pb = inlet_pos(rb, c->to.port, b->ports.inlets.size(), z);
+            ends.push_back(pb);
+            lefts.push_back(std::min(ra.x, rb.x));
+            bx.push_back(pb.x);
+        }
+        const auto fr = fan_out_fractions(pa.x, bx);
+        for (std::size_t k = 0; k < conns.size(); ++k) {
+            if (!ok[k])
+                continue;
+            float frac = fr[k];
+            if (const auto it = ed.bends.find({conns[k]->from, conns[k]->to}); it != ed.bends.end())
+                frac = it->second;
+            out.push_back({conns[k], route(pa, ends[k], frac, lefts[k], z), pa, ends[k], frac,
+                           conns.size() > 1});
+        }
+    }
+    return out;
+}
+
 void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
 {
     note_edit.reset();
@@ -97,41 +150,21 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
         return;
     }
     // a connection near the point
-    const auto &snap = ed_->session().snapshot;
-    std::map<PortRef, std::vector<Connection>> by_outlet;
-    for (const Connection &c : snap.connections)
-        by_outlet[c.from].push_back(c);
-    for (const auto &[outlet, conns] : by_outlet) {
-        const NodeView *a = snap.node(outlet.node);
-        if (!a)
+    for (const ConnLayout &l : layout_connections(*ed_)) {
+        if (distance_to_route(pos, l.path) > conn_hit)
             continue;
-        const Rect ra = node_rect(*a, ed_->view);
-        const Vec2 pa = outlet_pos(ra, outlet.port, a->ports.outlets.size(), ed_->view.zoom);
-        std::vector<float> bx;
-        std::vector<Vec2> pbs;
-        std::vector<float> lefts;
-        for (const Connection &c : conns) {
-            const NodeView *b = snap.node(c.to.node);
-            if (!b) {
-                bx.push_back(pa.x);
-                pbs.push_back(pa);
-                lefts.push_back(ra.x);
-                continue;
-            }
-            const Rect rb = node_rect(*b, ed_->view);
-            const Vec2 pb = inlet_pos(rb, c.to.port, b->ports.inlets.size(), ed_->view.zoom);
-            bx.push_back(pb.x);
-            pbs.push_back(pb);
-            lefts.push_back(std::min(ra.x, rb.x));
+        const auto key = std::pair{l.conn->from, l.conn->to};
+        if ((mods.alt || mods.ctrl) && ed_->free()) { // Alt/Ctrl: a branch, a new wire from the same outlet
+            drag = {Drag::Kind::Connect, pos, pos, l.conn->from, {}, {}, {}, false};
+            return;
         }
-        const auto fr = fan_out_fractions(pa.x, bx);
-        for (std::size_t k = 0; k < conns.size(); ++k) {
-            const auto path = route(pa, pbs[k], fr[k], lefts[k], ed_->view.zoom);
-            if (distance_to_route(pos, path) <= conn_hit) {
-                ed_->select_connection(conns[k].from, conns[k].to);
-                return;
-            }
+        if (ed_->selected_connection == key && ed_->free() && l.path.size() == 4) {
+            // a selected connection: its form can be changed by pulling the horizontal run
+            drag = {Drag::Kind::Bend, pos, pos, l.conn->from, {}, {}, {}, false, l.conn->to};
+            return;
         }
+        ed_->select_connection(l.conn->from, l.conn->to);
+        return;
     }
     if (!mods.shift)
         ed_->clear_selection();
@@ -195,6 +228,18 @@ void Canvas::move(Vec2 pos)
                             drag.view_offset.y + pos.y - drag.start.y};
         drag.now = pos;
         break;
+    case Drag::Kind::Bend: {
+        drag.now = pos;
+        for (const ConnLayout &l : layout_connections(*ed_))
+            if (l.conn->from == drag.from && l.conn->to == drag.bend_to) {
+                const float span = l.to.y - l.from.y;
+                if (span > 1)
+                    ed_->bends[{drag.from, drag.bend_to}] =
+                        std::clamp((pos.y - l.from.y) / span, 0.05f, 0.95f);
+                break;
+            }
+        break;
+    }
     default:
         drag.now = pos;
         break;

@@ -22,6 +22,8 @@ const QColor series_colors[6] = {QColor(70, 180, 170), QColor(230, 140, 70), QCo
 
 namespace {
 
+constexpr double note_px = 14; // the text of a note, patch units
+
 QColor qc(Rgba c)
 {
     return QColor(c.r, c.g, c.b, c.a);
@@ -520,24 +522,45 @@ QString note_text(const NodeView &n)
     return parts.join(QLatin1Char(' '));
 }
 
-/// A Markdown note: a faint dashed frame and the rendered text, clipped to the frame (it never
+} // namespace
+
+QString note_display_markdown(const QString &markdown)
+{
+    QString out;
+    bool fenced = false;
+    const QStringList lines = markdown.split(QLatin1Char('\n'));
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString &l = lines[i];
+        if (l.trimmed().startsWith(QStringLiteral("```")))
+            fenced = !fenced;
+        out += l;
+        if (i + 1 < lines.size())
+            out += (fenced || l.trimmed().isEmpty() || l.endsWith(QStringLiteral("  "))) ? QStringLiteral("\n")
+                                                                                        : QStringLiteral("  \n");
+    }
+    return out;
+}
+
+namespace {
+
+/// A Markdown note: a solid frame and the rendered text, clipped to the frame (it never
 /// spills over the neighbours; the canvas also draws notes before every other object).
 void draw_note(Ctx &c)
 {
     QColor fill = qc(c.look.node);
     fill.setAlpha(110);
     c.p.setBrush(fill);
-    c.p.setPen(QPen(qc(c.look.weak), 1, Qt::DashLine));
+    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, c.z)));
     c.p.drawRect(c.r);
     const QString text = note_text(c.n);
     if (text.isEmpty())
         return;
-    const QRectF in = c.r.adjusted(8 * c.z, 6 * c.z, -8 * c.z, -6 * c.z);
+    const QRectF in = c.r.adjusted(14 * c.z, 12 * c.z, -14 * c.z, -12 * c.z);
     if (in.width() < 4 || in.height() < 4)
         return;
     // a small cache: parsing Markdown on every repaint would be wasteful
     static std::map<std::tuple<QString, int, int>, std::unique_ptr<QTextDocument>> cache;
-    const int w = static_cast<int>(in.width()), px = std::max(6, static_cast<int>(12 * c.z));
+    const int w = static_cast<int>(in.width()), px = std::max(6, static_cast<int>(note_px * c.z));
     const auto key = std::make_tuple(text, w, px);
     auto it = cache.find(key);
     if (it == cache.end()) {
@@ -547,7 +570,7 @@ void draw_note(Ctx &c)
         QFont f = QFont();
         f.setPixelSize(px);
         doc->setDefaultFont(f);
-        doc->setMarkdown(text);
+        doc->setMarkdown(note_display_markdown(text));
         doc->setTextWidth(w);
         doc->setDocumentMargin(0);
         it = cache.emplace(key, std::move(doc)).first;

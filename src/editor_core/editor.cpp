@@ -21,6 +21,12 @@ void Editor::sync()
         if (!std::ranges::any_of(s_->snapshot.connections, has))
             selected_connection.reset();
     }
+    std::erase_if(bends, [this](const auto &b) {
+        const auto has = [&](const Connection &c) {
+            return c.from == b.first.first && c.to == b.first.second;
+        };
+        return !std::ranges::any_of(s_->snapshot.connections, has);
+    });
     if (s_->select) {
         selection.clear();
         for (const NodeId id : *s_->select)
@@ -107,10 +113,14 @@ bool Editor::add_object(const std::string &text, Vec2 patch_pos)
     return true;
 }
 
-bool Editor::add_from_palette(const std::string &text, Vec2 view_size)
+bool Editor::add_from_palette(const std::string &text, Vec2 view_size, std::optional<Vec2> at)
 {
     if (!free())
         return false;
+    if (at) {
+        const Vec2 q = view.to_patch(*at);
+        return add_object(text, {std::round(q.x), std::round(q.y)});
+    }
     const Shift sh = add_shift(added_++);
     const Vec2 p = view.to_patch({0.4f * view_size.x, 0.35f * view_size.y});
     return add_object(text, {std::round(p.x + sh.dx), std::round(p.y + sh.dy)});
