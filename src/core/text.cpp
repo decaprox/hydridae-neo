@@ -4,57 +4,19 @@
 #include <cmath>
 #include <cstdint>
 
+#include "utf8.hpp"
+
 namespace hy {
 namespace {
 
-struct Cp
-{
-    char32_t cp; // 0xFFFFFFFF for an invalid byte (treated as a plain non-space character)
-    std::size_t len;
-};
-
-Cp decode(std::string_view s, std::size_t i)
-{
-    const auto b = static_cast<unsigned char>(s[i]);
-    if (b < 0x80)
-        return {b, 1};
-    std::size_t n = 0;
-    char32_t cp = 0;
-    if ((b & 0xE0) == 0xC0) {
-        n = 2;
-        cp = b & 0x1F;
-    } else if ((b & 0xF0) == 0xE0) {
-        n = 3;
-        cp = b & 0x0F;
-    } else if ((b & 0xF8) == 0xF0) {
-        n = 4;
-        cp = b & 0x07;
-    } else {
-        return {0xFFFFFFFF, 1};
-    }
-    if (i + n > s.size())
-        return {0xFFFFFFFF, 1};
-    for (std::size_t k = 1; k < n; ++k) {
-        const auto c = static_cast<unsigned char>(s[i + k]);
-        if ((c & 0xC0) != 0x80)
-            return {0xFFFFFFFF, 1};
-        cp = (cp << 6) | (c & 0x3F);
-    }
-    return {cp, n};
-}
-
-/// Rust `char::is_whitespace` (Unicode White_Space).
-bool is_space(char32_t c)
-{
-    return (c >= 0x09 && c <= 0x0D) || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 ||
-           (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F ||
-           c == 0x205F || c == 0x3000;
-}
+using detail::Cp;
+using detail::decode_utf8;
+using detail::is_space;
 
 bool contains_space(std::string_view s)
 {
     for (std::size_t i = 0; i < s.size();) {
-        const Cp c = decode(s, i);
+        const Cp c = decode_utf8(s, i);
         if (is_space(c.cp))
             return true;
         i += c.len;
@@ -74,7 +36,7 @@ std::expected<std::vector<Token>, TextError> tokenize(std::string_view s)
     std::vector<Token> out;
     std::size_t i = 0;
     while (i < s.size()) {
-        const Cp c = decode(s, i);
+        const Cp c = decode_utf8(s, i);
         if (is_space(c.cp)) {
             i += c.len;
             continue;
@@ -102,7 +64,7 @@ std::expected<std::vector<Token>, TextError> tokenize(std::string_view s)
         }
         const std::size_t start = i;
         while (i < s.size()) {
-            const Cp w = decode(s, i);
+            const Cp w = decode_utf8(s, i);
             if (is_space(w.cp))
                 break;
             i += w.len;
