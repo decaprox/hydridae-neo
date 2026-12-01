@@ -5,7 +5,7 @@
 set(HY_MODULES
   sys core expr engine protocol hub client nodes_std
   io_runtime server client_qt
-  editor_core
+  editor_core editor_widgets
   python plugin_api
   io_serial io_osc io_net io_scpi io_midi io_mqtt io_ble io_modbus io_gpio io_sigrok
   cv)
@@ -14,7 +14,8 @@ set(HY_MODULES
 # hy_check_module_rules() fails the configuration if one of them reaches Qt.
 set(HY_QT_MODULES
   io_runtime server client_qt
-  io_serial io_osc io_net io_scpi io_ble)
+  io_serial io_osc io_net io_scpi io_ble
+  editor_widgets)
 
 foreach(m IN LISTS HY_MODULES)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${m}/CMakeLists.txt")

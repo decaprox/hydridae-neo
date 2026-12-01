@@ -1,0 +1,453 @@
+#include "hy/editor_widgets/patch_view.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QWheelEvent>
+
+namespace hy::editor_widgets {
+
+using namespace hy::editor;
+using protocol::NodeView;
+
+namespace {
+
+QColor qc(Rgba c)
+{
+    return QColor(c.r, c.g, c.b, c.a);
+}
+Vec2 v2(QPointF p)
+{
+    return {static_cast<float>(p.x()), static_cast<float>(p.y())};
+}
+QPointF qp(Vec2 v)
+{
+    return {static_cast<qreal>(v.x), static_cast<qreal>(v.y)};
+}
+QRectF qr(const Rect &r)
+{
+    return {static_cast<qreal>(r.x), static_cast<qreal>(r.y), static_cast<qreal>(r.w),
+            static_cast<qreal>(r.h)};
+}
+Mods mods_of(Qt::KeyboardModifiers m)
+{
+    return {m.testFlag(Qt::ShiftModifier), m.testFlag(Qt::ControlModifier),
+            m.testFlag(Qt::AltModifier)};
+}
+
+std::optional<Key> key_of(int k)
+{
+    switch (k) {
+    case Qt::Key_Delete:
+        return Key::Delete;
+    case Qt::Key_Backspace:
+        return Key::Backspace;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        return Key::Enter;
+    case Qt::Key_Escape:
+        return Key::Escape;
+    case Qt::Key_N:
+        return Key::N;
+    case Qt::Key_A:
+        return Key::A;
+    case Qt::Key_C:
+        return Key::C;
+    case Qt::Key_D:
+        return Key::D;
+    case Qt::Key_E:
+        return Key::E;
+    case Qt::Key_G:
+        return Key::G;
+    case Qt::Key_S:
+        return Key::S;
+    case Qt::Key_V:
+        return Key::V;
+    case Qt::Key_X:
+        return Key::X;
+    case Qt::Key_Y:
+        return Key::Y;
+    case Qt::Key_Z:
+        return Key::Z;
+    case Qt::Key_Up:
+        return Key::Up;
+    case Qt::Key_Down:
+        return Key::Down;
+    default:
+        return std::nullopt;
+    }
+}
+
+} // namespace
+
+PatchView::PatchView(Editor &editor, QWidget *parent)
+    : QWidget(parent)
+    , ed_(&editor)
+    , canvas_(editor)
+{
+    setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
+    setMinimumSize(200, 150);
+}
+
+void PatchView::set_theme(Theme t)
+{
+    look_ = Look::of(t);
+    update();
+}
+
+void PatchView::refresh()
+{
+    ed_->sync();
+    if (canvas_.box_edit && !box_)
+        open_box_editor();
+    update();
+}
+
+// ------------------------------------------------------------------ painting
+
+void PatchView::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.fillRect(rect(), qc(look_.bg));
+    draw_grid(p);
+    draw_connections(p);
+    draw_nodes(p);
+    draw_gestures(p);
+    QFont f = font();
+    f.setPointSizeF(8);
+    p.setFont(f);
+    p.setPen(qc(look_.weak));
+    if (!ed_->session().can_edit())
+        p.drawText(rect().adjusted(0, 4, -8, 0), Qt::AlignTop | Qt::AlignRight, "read-only");
+    if (ed_->locked())
+        p.drawText(rect().adjusted(8, 4, 0, 0), Qt::AlignTop | Qt::AlignLeft,
+                   "locked (Ctrl+E to edit)");
+}
+
+void PatchView::draw_grid(QPainter &p)
+{
+    const View &v = ed_->view;
+    const float step = look_.grid_step * v.zoom;
+    if (step < 6)
+        return; // too dense to be useful
+    const Vec2 origin = v.to_screen({0, 0});
+    const float x0 = std::fmod(origin.x, step * static_cast<float>(look_.grid_major_every));
+    const float y0 = std::fmod(origin.y, step * static_cast<float>(look_.grid_major_every));
+    p.setBrush(Qt::NoBrush);
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool major = pass == 1;
+        p.setPen(QPen(qc(major ? look_.grid_major : look_.grid), 1));
+        for (float x = x0 - step * static_cast<float>(look_.grid_major_every);
+             x < static_cast<float>(width()); x += step) {
+            const int i = static_cast<int>(std::lround((x - origin.x) / step));
+            if ((i % look_.grid_major_every == 0) == major)
+                p.drawLine(QPointF(x, 0), QPointF(x, height()));
+        }
+        for (float y = y0 - step * static_cast<float>(look_.grid_major_every);
+             y < static_cast<float>(height()); y += step) {
+            const int i = static_cast<int>(std::lround((y - origin.y) / step));
+            if ((i % look_.grid_major_every == 0) == major)
+                p.drawLine(QPointF(0, y), QPointF(width(), y));
+        }
+    }
+}
+
+void PatchView::draw_connections(QPainter &p)
+{
+    const View &v = ed_->view;
+    const auto &snap = ed_->session().snapshot;
+    std::map<PortRef, std::vector<const Connection *>> by_outlet;
+    for (const Connection &c : snap.connections)
+        by_outlet[c.from].push_back(&c);
+    const float z = v.zoom;
+    for (const auto &[outlet, conns] : by_outlet) {
+        const NodeView *a = snap.node(outlet.node);
+        if (!a)
+            continue;
+        const Rect ra = node_rect(*a, v);
+        const Vec2 pa = outlet_pos(ra, outlet.port, a->ports.outlets.size(), z);
+        std::vector<Vec2> ends;
+        std::vector<float> lefts, bx;
+        std::vector<const NodeView *> targets;
+        for (const Connection *c : conns) {
+            const NodeView *b = snap.node(c->to.node);
+            targets.push_back(b);
+            if (!b) {
+                ends.push_back(pa);
+                lefts.push_back(ra.x);
+                bx.push_back(pa.x);
+                continue;
+            }
+            const Rect rb = node_rect(*b, v);
+            const Vec2 pb = inlet_pos(rb, c->to.port, b->ports.inlets.size(), z);
+            ends.push_back(pb);
+            lefts.push_back(std::min(ra.x, rb.x));
+            bx.push_back(pb.x);
+        }
+        const auto fr = fan_out_fractions(pa.x, bx);
+        const PortType ty = outlet.port < a->ports.outlets.size() ? a->ports.outlets[outlet.port].ty
+                                                                  : PortType::Any;
+        const QColor col = qc(look_.port(ty));
+        for (std::size_t k = 0; k < conns.size(); ++k) {
+            if (!targets[k])
+                continue;
+            const auto path = route(pa, ends[k], fr[k], lefts[k], z);
+            const bool selected = ed_->selected_connection &&
+                                  ed_->selected_connection->first == conns[k]->from &&
+                                  ed_->selected_connection->second == conns[k]->to;
+            QPainterPath pp(qp(path[0]));
+            for (std::size_t i = 1; i < path.size(); ++i)
+                pp.lineTo(qp(path[i]));
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(selected ? qc(look_.accent) : col,
+                          selected ? 3.0 : 1.5 * std::sqrt(static_cast<double>(z))));
+            p.drawPath(pp);
+            // the arrow at the inlet
+            p.setPen(Qt::NoPen);
+            p.setBrush(selected ? qc(look_.accent) : col);
+            const QPointF tip = qp(ends[k]);
+            const QPolygonF arrow{tip, tip + QPointF(-3.5, -9), tip + QPointF(3.5, -9)};
+            p.drawPolygon(arrow);
+            // the fan-out order marker
+            if (conns.size() > 1 && path.size() >= 3) {
+                const Vec2 s = path[1], e = path[2];
+                const float run = std::fabs(e.x - s.x);
+                const float dx = std::min(26.0f, run / 2) * (e.x >= s.x ? 1.0f : -1.0f);
+                const QPointF at(static_cast<qreal>(s.x + dx), static_cast<qreal>(s.y));
+                const qreal radius = 7 * std::sqrt(static_cast<double>(z));
+                p.setPen(QPen(col, 1));
+                p.setBrush(qc(look_.bg));
+                p.drawEllipse(at, radius, radius);
+                p.setPen(qc(look_.text));
+                QFont f = font();
+                f.setPixelSize(std::max(7, static_cast<int>(radius * 1.2)));
+                p.setFont(f);
+                p.drawText(QRectF(at.x() - radius, at.y() - radius, radius * 2, radius * 2),
+                           Qt::AlignCenter, QString::number(conns[k]->order + 1));
+            }
+        }
+    }
+}
+
+void PatchView::draw_nodes(QPainter &p)
+{
+    const View &v = ed_->view;
+    const Vec2 shift = canvas_.drag.kind == Drag::Kind::Move ? canvas_.move_offset() : Vec2{};
+    QFont mono(QStringLiteral("monospace"));
+    mono.setStyleHint(QFont::Monospace);
+    for (const NodeView &n : ed_->nodes()) {
+        Rect r = node_rect(n, v);
+        if (shift.x != 0 || shift.y != 0) {
+            if (ed_->selection.contains(n.id)) {
+                r.x += shift.x * v.zoom;
+                r.y += shift.y * v.zoom;
+            }
+        }
+        const bool selected = ed_->selection.contains(n.id);
+        const bool failing = n.error.has_value();
+        p.setBrush(qc(look_.node));
+        p.setPen(QPen(selected  ? qc(look_.accent)
+                      : failing ? qc(look_.error)
+                                : qc(look_.frame),
+                      selected  ? 2.0
+                      : failing ? 1.5
+                                : 1.0));
+        p.drawRect(qr(r));
+        if (n.widget) {
+            // widgets are drawn in M6; here a labelled box
+            p.setPen(qc(look_.weak));
+            mono.setPixelSize(std::max(6, static_cast<int>(10 * v.zoom)));
+            p.setFont(mono);
+            p.drawText(qr(r), Qt::AlignCenter, QString::fromStdString(*n.widget));
+        } else {
+            p.setPen(qc(look_.text));
+            mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
+            p.setFont(mono);
+            p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom), static_cast<qreal>(r.y),
+                              static_cast<qreal>(r.w), static_cast<qreal>(r.h)),
+                       Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
+        }
+        // ports: hot inlets filled, cold ones outlined, outlets filled
+        for (std::size_t i = 0; i < n.ports.inlets.size(); ++i) {
+            const Vec2 c = inlet_pos(r, i, n.ports.inlets.size(), v.zoom);
+            const QColor col = qc(look_.port(n.ports.inlets[i].ty));
+            const QRectF pr(static_cast<qreal>(c.x - port_w * v.zoom / 2),
+                            static_cast<qreal>(c.y - 0.0f), static_cast<qreal>(port_w * v.zoom),
+                            static_cast<qreal>(port_h * v.zoom));
+            const bool hov = canvas_.hover && !canvas_.hover->is_outlet &&
+                             canvas_.hover->port == i &&
+                             ed_->nodes()[canvas_.hover->node_index].id == n.id;
+            p.setPen(QPen(hov ? qc(look_.accent) : col, 1));
+            p.setBrush(n.ports.inlets[i].hot ? col : Qt::NoBrush);
+            p.drawRect(pr);
+        }
+        for (std::size_t i = 0; i < n.ports.outlets.size(); ++i) {
+            const Vec2 c = outlet_pos(r, i, n.ports.outlets.size(), v.zoom);
+            const QColor col = qc(look_.port(n.ports.outlets[i].ty));
+            const QRectF pr(static_cast<qreal>(c.x - port_w * v.zoom / 2),
+                            static_cast<qreal>(c.y - port_h * v.zoom),
+                            static_cast<qreal>(port_w * v.zoom),
+                            static_cast<qreal>(port_h * v.zoom));
+            const bool hov = canvas_.hover && canvas_.hover->is_outlet &&
+                             canvas_.hover->port == i &&
+                             ed_->nodes()[canvas_.hover->node_index].id == n.id;
+            p.setPen(QPen(hov ? qc(look_.accent) : col, 1));
+            p.setBrush(col);
+            p.drawRect(pr);
+        }
+        // the status under the node
+        const QString status = failing    ? QString::fromStdString(*n.error)
+                               : n.status ? QString::fromStdString(*n.status)
+                                          : QString();
+        if (!status.isEmpty()) {
+            QFont f = font();
+            f.setPixelSize(std::max(6, static_cast<int>(9.5f * v.zoom)));
+            p.setFont(f);
+            p.setPen(failing ? qc(look_.error) : qc(look_.weak));
+            p.drawText(
+                QPointF(static_cast<qreal>(r.x), static_cast<qreal>(r.bottom() + 11 * v.zoom)),
+                status);
+        }
+    }
+}
+
+void PatchView::draw_gestures(QPainter &p)
+{
+    const Drag &d = canvas_.drag;
+    if (d.kind == Drag::Kind::Rubber) {
+        const QRectF r = QRectF(qp(d.start), qp(d.now)).normalized();
+        QColor fill = qc(look_.accent);
+        fill.setAlpha(26);
+        p.setBrush(fill);
+        p.setPen(QPen(qc(look_.accent), 1));
+        p.drawRect(r);
+    } else if (d.kind == Drag::Kind::Connect) {
+        const auto *a = ed_->session().snapshot.node(d.from.node);
+        if (!a)
+            return;
+        const Rect ra = node_rect(*a, ed_->view);
+        const Vec2 pa = outlet_pos(ra, d.from.port, a->ports.outlets.size(), ed_->view.zoom);
+        const auto path = route(pa, d.now, 0.5f, ra.x, ed_->view.zoom);
+        QPainterPath pp(qp(path[0]));
+        for (std::size_t i = 1; i < path.size(); ++i)
+            pp.lineTo(qp(path[i]));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(qc(look_.accent), 1.5));
+        p.drawPath(pp);
+    }
+}
+
+// ------------------------------------------------------------------ events
+
+void PatchView::mousePressEvent(QMouseEvent *e)
+{
+    if (box_)
+        close_box_editor(true);
+    setFocus();
+    Button b = e->button() == Qt::LeftButton     ? Button::Left
+               : e->button() == Qt::MiddleButton ? Button::Middle
+                                                 : Button::Right;
+    canvas_.press(v2(e->position()), b, mods_of(e->modifiers()));
+    refresh();
+}
+
+void PatchView::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    if (e->button() != Qt::LeftButton)
+        return;
+    canvas_.press(v2(e->position()), Button::Left, mods_of(e->modifiers()), true);
+    refresh();
+}
+
+void PatchView::mouseMoveEvent(QMouseEvent *e)
+{
+    cursor_ = e->position();
+    canvas_.move(v2(e->position()));
+    update();
+}
+
+void PatchView::mouseReleaseEvent(QMouseEvent *e)
+{
+    Button b = e->button() == Qt::LeftButton     ? Button::Left
+               : e->button() == Qt::MiddleButton ? Button::Middle
+                                                 : Button::Right;
+    canvas_.release(v2(e->position()), b);
+    refresh();
+}
+
+void PatchView::wheelEvent(QWheelEvent *e)
+{
+    // a notched wheel: 40 px per step (a line); a trackpad gives pixels. `up` is positive when the
+    // wheel turns away from the user (or the fingers move down).
+    const QPoint px = e->pixelDelta();
+    const QPoint deg = e->angleDelta();
+    const float up_y =
+        px.isNull() ? static_cast<float>(deg.y()) / 120.0f * 40.0f : static_cast<float>(px.y());
+    const float up_x =
+        px.isNull() ? static_cast<float>(deg.x()) / 120.0f * 40.0f : static_cast<float>(px.x());
+    const Mods m = mods_of(e->modifiers());
+    // zoom in on "up"; the content follows the wheel when panning, so Canvas gets the opposite
+    const Vec2 delta = m.ctrl ? Vec2{up_x, up_y} : Vec2{-up_x, -up_y};
+    canvas_.wheel(v2(e->position()), delta, m);
+    update();
+}
+
+void PatchView::keyPressEvent(QKeyEvent *e)
+{
+    if (const auto k = key_of(e->key())) {
+        if (canvas_.key(*k, mods_of(e->modifiers()), v2(cursor_))) {
+            refresh();
+            return;
+        }
+    }
+    QWidget::keyPressEvent(e);
+}
+
+// ------------------------------------------------------------------ the box editor
+
+void PatchView::open_box_editor()
+{
+    const auto &be = *canvas_.box_edit;
+    box_ = std::make_unique<QLineEdit>(this);
+    QFont mono(QStringLiteral("monospace"));
+    mono.setStyleHint(QFont::Monospace);
+    box_->setFont(mono);
+    float x = 0, y = 0, w = 160;
+    if (be.node) {
+        if (const NodeView *n = ed_->session().snapshot.node(*be.node)) {
+            const Rect r = node_rect(*n, ed_->view);
+            x = r.x, y = r.y, w = std::max(r.w, 160 * ed_->view.zoom);
+            box_->setText(QString::fromStdString(n->text));
+        }
+    } else {
+        const Vec2 s = ed_->view.to_screen(be.patch_pos);
+        x = s.x, y = s.y, w = 160 * ed_->view.zoom;
+    }
+    box_->setGeometry(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), 24);
+    box_->show();
+    box_->setFocus();
+    box_->selectAll();
+    connect(box_.get(), &QLineEdit::returnPressed, this, [this] { close_box_editor(true); });
+}
+
+void PatchView::close_box_editor(bool accept)
+{
+    if (!box_)
+        return;
+    const std::string text = box_->text().toStdString();
+    box_.reset();
+    if (accept)
+        canvas_.commit_box_edit(text);
+    else
+        canvas_.cancel_box_edit();
+    setFocus();
+    update();
+}
+
+} // namespace hy::editor_widgets

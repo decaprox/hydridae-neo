@@ -1,0 +1,54 @@
+// The patch canvas widget (06-editor §5, §6): paints the snapshot of the session in the blueprint
+// style and turns Qt events into `Canvas` calls. All the logic is in editor_core; this is the
+// translation layer.
+#pragma once
+
+#include <memory>
+
+#include <QLineEdit>
+#include <QWidget>
+
+#include "hy/editor_core/canvas.hpp"
+#include "hy/editor_core/look.hpp"
+
+namespace hy::editor_widgets {
+
+class PatchView : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit PatchView(editor::Editor &editor, QWidget *parent = nullptr);
+
+    editor::Canvas &canvas() noexcept { return canvas_; }
+    const editor::Look &look() const noexcept { return look_; }
+    void set_theme(editor::Theme t);
+    /// To call after the session was polled: updates the selection and repaints.
+    void refresh();
+    /// The box editor over the canvas, if it is open.
+    QLineEdit *box_editor() const noexcept { return box_.get(); }
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+
+private:
+    void open_box_editor();
+    void close_box_editor(bool accept);
+    void draw_grid(QPainter &p);
+    void draw_connections(QPainter &p);
+    void draw_nodes(QPainter &p);
+    void draw_gestures(QPainter &p);
+
+    editor::Editor *ed_;
+    editor::Canvas canvas_;
+    editor::Look look_ = editor::Look::graphite();
+    std::unique_ptr<QLineEdit> box_;
+    QPointF cursor_;
+};
+
+} // namespace hy::editor_widgets
