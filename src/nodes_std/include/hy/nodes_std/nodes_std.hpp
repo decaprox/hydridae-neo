@@ -1,0 +1,24 @@
+// Standard nodes (05-nodes). One `register_*` function per family; each node type has one NodeDoc.
+// Port names, types, descriptions and syntax come from docs/nodes.md and are normative.
+#pragma once
+
+#include "hy/engine/node.hpp"
+
+namespace hy::nodes_std {
+
+void register_io(Registry &r);        // print, bang, loadbang
+void register_time(Registry &r);      // metro, delay
+void register_math(Registry &r);      // + - * / % pow min max == != < > <= >= && ||
+void register_flow(Registry &r);      // trigger, select, counter (route, gate, pack… come with M3)
+void register_bus(Registry &r);       // send, receive, value
+void register_structure(Registry &r); // inlet, outlet, p, clone
+void register_store(Registry &r);     // float, int
+
+/// Registers every standard node implemented so far, in this order (the order only matters for
+/// overlapping names; there are none).
+void register_all(Registry &r);
+
+/// A registry with only the standard nodes.
+Registry make_registry();
+
+} // namespace hy::nodes_std

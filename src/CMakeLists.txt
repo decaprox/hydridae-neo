@@ -21,4 +21,9 @@ foreach(m IN LISTS HY_MODULES)
   endif()
 endforeach()
 
+# The `hyd` executable joins the modules (it is not one of them).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/hyd/CMakeLists.txt")
+  add_subdirectory(hyd)
+endif()
+
 hy_check_module_rules(ORDER ${HY_MODULES} QT_MODULES ${HY_QT_MODULES})

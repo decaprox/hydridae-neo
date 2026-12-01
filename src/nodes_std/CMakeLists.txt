@@ -1,4 +1,9 @@
 # hy::nodes_std: standard nodes: io, time, math, flow, store, array, structure, ui, bus.
-# An empty target for now (card M0-02): the code comes with the module's own cards.
-hy_add_module(nodes_std DEPS engine expr)
+# So far (card M2-08): the minimal set of M2 - print, bang, loadbang, metro, delay, counter, the
+# binary operators, trigger, select, send/receive/value, inlet/outlet/p/clone, float/int. The
+# rest comes with M3.
+hy_add_module(nodes_std
+  SOURCES io.cpp time.cpp store.cpp math.cpp flow.cpp bus.cpp structure.cpp nodes_std.cpp
+  DEPS engine expr)
 hy_add_test(nodes_std SOURCES tests/smoke_test.cpp LABELS core nodes)
+hy_add_test(nodes_std NAME nodes SOURCES tests/nodes_test.cpp LABELS core nodes)

@@ -199,7 +199,7 @@ Python, плагины (C ABI), устройства, камеры и CV
 143-155 · 0.5k · 6. Итоговая оценка
 156-173 · 1.3k · Приложение. Заготовка `CLAUDE.md` для C++-дерева
 
-### qt-rewrite/golden/README.md · 59 lines · 3.9k chars · ≈1.4k tok
+### qt-rewrite/golden/README.md · 61 lines · 4.2k chars · ≈1.5k tok
 Золотые трассы: состав, генерация, check.sh, правила изменения эталона
 
 ### adr/0001-engine-client-separation.md · 96 lines · 5.5k chars · ≈2.0k tok
@@ -293,4 +293,4 @@ OWON OW18B (BLE мультиметр)
 2124-2167 · time: delay@2128 metro@2149
 2168-2471 · ui: bar@2172 button@2184 chart@2202 display@2214 gauge@2226 histogram@2238 knob@2250 led@2269 logic@2281 menu@2293 number@2312 plot@2331 radio@2343 slider@2362 table@2381 textedit@2393 textlog@2411 toggle@2423 video@2443 xy@2461
 
-total: 26 files · 343.6k chars · ≈123k tok
+total: 26 files · 344.0k chars · ≈123k tok

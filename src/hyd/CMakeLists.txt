@@ -1,0 +1,32 @@
+# The `hyd` executable (03-engine §13). Not a module of the table in 01 §3: it is the program
+# that joins them. `hyd_lib` holds everything but main() so that the tests can link it.
+add_library(hyd_lib STATIC trace.cpp libs.cpp)
+target_include_directories(hyd_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core PRIVATE hy_warnings)
+
+add_executable(hyd main.cpp)
+target_link_libraries(hyd PRIVATE hyd_lib hy_warnings)
+
+# Benchmarks of 08 §7 (run by hand on the `release` preset; baseline: tests/perf/baseline.json).
+add_executable(hy-bench bench.cpp)
+target_link_libraries(hy-bench PRIVATE hyd_lib hy_warnings)
+
+if(BUILD_TESTING)
+  add_executable(hyd_tests tests/trace_test.cpp)
+  target_link_libraries(hyd_tests PRIVATE hyd_lib third_party::catch2 hy_warnings)
+  set_target_properties(hyd_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+  add_test(NAME hyd.trace COMMAND hyd_tests)
+  set_tests_properties(hyd.trace PROPERTIES LABELS "core;conformance")
+
+  # The Rust oracle's golden traces against this build (08 §3): only the entries listed in
+  # golden/passing-cpp.txt (the list grows with the stages; the full corpus is the M3+ goal).
+  find_program(HY_BASH bash)
+  if(HY_BASH)
+    add_test(NAME hyd.golden
+      COMMAND ${CMAKE_COMMAND} -E env "HYD=$<TARGET_FILE:hyd>" "SKIP=needs-python"
+              "LIST=${CMAKE_SOURCE_DIR}/docs/qt-rewrite/golden/passing-cpp.txt"
+              ${HY_BASH} ${CMAKE_SOURCE_DIR}/docs/qt-rewrite/golden/check.sh
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(hyd.golden PROPERTIES LABELS "core;conformance")
+  endif()
+endif()

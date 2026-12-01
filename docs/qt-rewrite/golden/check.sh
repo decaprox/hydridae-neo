@@ -3,6 +3,9 @@
 #
 #   HYD=../hydridae/target/debug/hyd docs/qt-rewrite/golden/check.sh  # the Rust oracle, built in the old repository (must pass)
 #   HYD=build/dev/bin/hyd SKIP=needs-python docs/qt-rewrite/golden/check.sh
+#   HYD=build/dev/bin/hyd LIST=docs/qt-rewrite/golden/passing-cpp.txt docs/qt-rewrite/golden/check.sh
+#   (LIST: a file with one MANIFEST id per line - only those entries run; the C++ build grows it with
+#   every stage until it covers the whole corpus)
 #
 # Run from the repository root (the commands use the paths `libs` and `examples/...`).
 # SKIP: comma-separated notes from MANIFEST.tsv (`needs-python`, `no-runtime`); entries with one of
@@ -10,11 +13,13 @@
 set -u
 HYD="${HYD:-target/debug/hyd}"
 SKIP="${SKIP:-}"
+LIST="${LIST:-}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 pass=0; fail=0; skipped=0
 
 while IFS=$'\t' read -r id patch until script category notes; do
   [ "$id" = "id" ] && continue
+  if [ -n "$LIST" ] && ! grep -qxF -- "$id" "$LIST"; then continue; fi
   case "$notes" in excluded*) skipped=$((skipped + 1)); continue ;; esac
   [ "$script" = "-" ] && script=""
   skip_it=0

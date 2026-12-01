@@ -1,6 +1,6 @@
 # M2-08 Минимальный набор узлов, `hyd run`, приёмка M2
 
-Статус: todo · Этап: M2 · После: M2-07
+Статус: done · Этап: M2 · После: M2-07
 Jira: [HYD-22](https://decaprox.atlassian.net/browse/HYD-22)
 
 **Цель.** Сквозной путь: `hyd run examples/hello.hyp` на C++ печатает то же, что Rust.

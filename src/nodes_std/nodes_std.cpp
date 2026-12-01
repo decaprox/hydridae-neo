@@ -1,0 +1,23 @@
+#include "hy/nodes_std/nodes_std.hpp"
+
+namespace hy::nodes_std {
+
+void register_all(Registry &r)
+{
+    register_io(r);
+    register_time(r);
+    register_math(r);
+    register_flow(r);
+    register_bus(r);
+    register_structure(r);
+    register_store(r);
+}
+
+Registry make_registry()
+{
+    Registry r;
+    register_all(r);
+    return r;
+}
+
+} // namespace hy::nodes_std

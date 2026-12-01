@@ -20,3 +20,4 @@ hy_add_test(engine NAME subpatch SOURCES tests/subpatch_engine_test.cpp LABELS c
 hy_add_test(engine NAME library SOURCES tests/library_test.cpp LABELS core engine)
 target_compile_definitions(hy_engine_library PRIVATE HY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 hy_add_test(engine NAME harness SOURCES tests/harness_test.cpp LABELS core engine concurrency)
+hy_add_test(engine NAME port SOURCES tests/engine_port_test.cpp LABELS core engine concurrency)
