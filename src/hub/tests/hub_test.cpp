@@ -1,0 +1,529 @@
+// The scenarios of rust:crates/hy-server/tests/server.rs on the hub alone: a client is a sink, the
+// engine runs on a virtual clock (no sockets; the same scenarios over the network are in the server
+// tests, M4-04).
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <sstream>
+
+#include <unistd.h>
+
+#include "catch_amalgamated.hpp"
+#include "hy/hub/hub.hpp"
+#include "hy/nodes_std/nodes_std.hpp"
+
+using namespace hy;
+using namespace hy::hub;
+using namespace hy::protocol;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+namespace {
+
+Value I(std::int64_t i)
+{
+    return Value::from(i);
+}
+Value F(double d)
+{
+    return Value::from(d);
+}
+PortRef p(NodeId n, std::uint16_t port)
+{
+    return PortRef{n, port};
+}
+
+struct Fixture;
+
+/// A client as the editor sees it: a snapshot kept up to date by diffs, plus the other messages.
+struct Cl
+{
+    std::uint64_t id = 0;
+    std::shared_ptr<std::vector<ServerMsg>> raw = std::make_shared<std::vector<ServerMsg>>();
+    Snapshot snapshot;
+    Role role = Role::Viewer;
+    std::vector<ServerMsg> inbox;
+    ReqId next_id = 0;
+    Fixture *fix = nullptr;
+
+    void absorb()
+    {
+        for (ServerMsg &m : std::exchange(*raw, {})) {
+            if (auto *d = std::get_if<Diff>(&m))
+                snapshot.apply(*d);
+            else if (auto *s = std::get_if<Snapshot>(&m))
+                snapshot = *s;
+            else if (auto *l = std::get_if<Lock>(&m))
+                role = l->you;
+            else if (auto *w = std::get_if<Welcome>(&m)) {
+                snapshot = w->snapshot;
+                role = w->role;
+                inbox.push_back(std::move(m));
+            } else
+                inbox.push_back(std::move(m));
+        }
+    }
+    Response req(Request r);
+    NodeId create(const std::string &text)
+    {
+        const auto resp = req(req::CreateNode{text, {0, 0}});
+        const auto *c = std::get_if<res::Created>(&resp);
+        REQUIRE(c != nullptr);
+        return c->node;
+    }
+    template <class Pred>
+    std::optional<ServerMsg> take(Pred pred)
+    {
+        absorb();
+        for (auto it = inbox.begin(); it != inbox.end(); ++it)
+            if (pred(*it)) {
+                ServerMsg m = std::move(*it);
+                inbox.erase(it);
+                return m;
+            }
+        return std::nullopt;
+    }
+};
+
+struct Fixture
+{
+    fs::path root;
+    Engine engine{nodes_std::make_registry(), ClockMode::Virtual};
+    Hub hub;
+    std::uint64_t next_client = 0;
+    Hub::Clock::time_point now = Hub::Clock::now();
+
+    static fs::path make_root()
+    {
+        static int n = 0;
+        const fs::path dir =
+            fs::temp_directory_path() /
+            ("hy-hub-test-" + std::to_string(::getpid()) + "-" + std::to_string(n++));
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        return dir;
+    }
+    explicit Fixture(bool viewers_control = false, fs::path r = make_root())
+        : root(std::move(r))
+        , hub(HubConfig{root, "test", viewers_control}, engine)
+    {}
+    ~Fixture() { fs::remove_all(root); }
+
+    Cl join(Role role)
+    {
+        Cl c;
+        c.id = ++next_client;
+        c.fix = this;
+        auto raw = c.raw;
+        hub.join(engine, c.id, Hello{protocol_version, "test", std::nullopt, role},
+                 [raw](ServerMsg m) { raw->push_back(std::move(m)); });
+        c.absorb();
+        return c;
+    }
+    /// Engine events and rate-limited streams, as the server's ticker does; `advance` moves both
+    /// the engine's and the hub's clocks.
+    void tick(std::chrono::milliseconds advance = 0ms)
+    {
+        if (advance.count() > 0)
+            engine.advance(advance);
+        now += advance;
+        hub.on_events(engine.drain_events());
+        hub.flush(engine, now);
+    }
+};
+
+Response Cl::req(Request r)
+{
+    const ReqId rid = ++next_id;
+    fix->hub.handle(fix->engine, id, ClientRequest{rid, std::move(r)});
+    fix->hub.on_events(fix->engine.drain_events());
+    std::optional<Response> out;
+    for (ServerMsg &m : std::exchange(*raw, {})) {
+        if (auto *reply = std::get_if<Reply>(&m); reply && reply->id == rid)
+            out = std::move(reply->result);
+        else
+            raw->push_back(std::move(m));
+    }
+    absorb();
+    REQUIRE(out.has_value());
+    return *out;
+}
+
+bool is_error(const Response &r, std::string_view part)
+{
+    const auto *e = std::get_if<res::Error>(&r);
+    return e && e->message.contains(part);
+}
+
+} // namespace
+
+TEST_CASE("edit, sync, subscribe, undo", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    Cl b = fx.join(Role::Editor);
+    REQUIRE(a.role == Role::Editor);
+    REQUIRE(b.role == Role::Viewer); // only one editor
+
+    const NodeId m = a.create("metro 10 @autostart");
+    const NodeId c = a.create("counter");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Connect{p(m, 0), p(c, 0)})));
+    REQUIRE(a.snapshot.nodes.size() == 2);
+    REQUIRE(a.snapshot.connections.size() == 1);
+    REQUIRE(a.snapshot.doc.dirty);
+    REQUIRE(a.snapshot.doc.can_undo);
+
+    // the viewer receives the same diffs and cannot edit
+    REQUIRE(is_error(b.req(req::CreateNode{"print", {0, 0}}), "read-only"));
+    REQUIRE(b.snapshot.nodes == a.snapshot.nodes);
+    REQUIRE(b.snapshot.connections == a.snapshot.connections);
+
+    // live values from the counter, rate limited to 20 Hz
+    fx.hub.handle(fx.engine, b.id, Subscribe{1, p(c, 0), 20.0f});
+    std::vector<std::int64_t> seen;
+    for (int step = 0; step < 12; ++step) {
+        fx.tick(25ms);
+        b.absorb();
+        while (auto msg =
+                   b.take([](const ServerMsg &x) { return std::holds_alternative<Values>(x); }))
+            for (const auto &[sub, v] : std::get<Values>(*msg).items)
+                if (const auto n = v.as_i64())
+                    seen.push_back(*n);
+    }
+    REQUIRE(seen.size() >= 3);
+    for (std::size_t i = 1; i < seen.size(); ++i)
+        REQUIRE(seen[i] > seen[i - 1]);
+    REQUIRE(seen[2] - seen[0] >= 4); // coalesced: about 5 steps of the counter between values
+
+    // bad edits are errors, not crashes
+    REQUIRE(std::holds_alternative<res::Error>(a.req(req::Connect{p(m, 5), p(c, 0)})));
+
+    // retype keeps the id; undo restores; redo repeats
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::SetText{c, "counter 0 3"})));
+    REQUIRE(a.snapshot.node(c)->text == "counter 0 3");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Undo{})));
+    REQUIRE(a.snapshot.node(c)->text == "counter");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Redo{})));
+    REQUIRE(a.snapshot.node(c)->text == "counter 0 3");
+    REQUIRE(is_error(a.req(req::Redo{}), "nothing to redo"));
+
+    // copy / paste
+    const auto frag = a.req(req::Copy{{m, c}});
+    REQUIRE(std::holds_alternative<res::Fragment>(frag));
+    const auto pasted = a.req(req::Paste{std::get<res::Fragment>(frag).json, {20, 20}});
+    REQUIRE(std::get<res::Pasted>(pasted).nodes.size() == 2);
+    REQUIRE(a.snapshot.nodes.size() == 4);
+    REQUIRE(a.snapshot.connections.size() == 2);
+
+    // save, new, open
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Save{"sub/demo"})));
+    REQUIRE(fs::exists(fx.root / "sub/demo.hyp"));
+    REQUIRE(a.snapshot.doc.path == "sub/demo.hyp");
+    REQUIRE_FALSE(a.snapshot.doc.dirty);
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::New{})));
+    REQUIRE(a.snapshot.nodes.empty());
+    const auto files = a.req(req::ListFiles{"sub"});
+    REQUIRE(std::get<res::Files>(files).entries.at(0).name == "demo.hyp");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Open{"sub/demo.hyp"})));
+    REQUIRE(a.snapshot.nodes.size() == 4);
+    REQUIRE(is_error(a.req(req::Open{"../etc/passwd"}), "invalid path"));
+    REQUIRE(is_error(a.req(req::Open{"/etc/passwd"}), "invalid path"));
+    REQUIRE(is_error(a.req(req::ListFiles{".."}), "invalid path"));
+
+    // the viewer takes the lock
+    REQUIRE(std::holds_alternative<res::Ok>(b.req(req::TakeLock{})));
+    REQUIRE(b.role == Role::Editor);
+    a.absorb();
+    REQUIRE(a.role == Role::Viewer);
+}
+
+TEST_CASE("logs and node errors reach the clients", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId pr = a.create("print hi");
+    a.req(req::SendValue{p(pr, 0), I(5)});
+    fx.tick();
+    const auto m = a.take([](const ServerMsg &x) { return std::holds_alternative<Log>(x); });
+    REQUIRE(m.has_value());
+    REQUIRE(std::get<Log>(*m).text == "hi: 5");
+
+    const NodeId bad = a.create("nosuchnode 1");
+    REQUIRE(a.snapshot.node(bad)->error.has_value());
+}
+
+TEST_CASE("an unknown outlet cannot be subscribed to", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId pr = a.create("print");
+    fx.hub.handle(fx.engine, a.id, Subscribe{1, p(pr, 3), 10.0f});
+    const auto m = a.take([](const ServerMsg &x) { return std::holds_alternative<Log>(x); });
+    REQUIRE(m.has_value());
+    REQUIRE(std::get<Log>(*m).text.starts_with("cannot subscribe: no outlet"));
+}
+
+TEST_CASE("widgets: state, input, attributes, panel", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    Cl b = fx.join(Role::Viewer);
+    const NodeId s = a.create("slider @max 10");
+    REQUIRE(a.snapshot.node(s)->widget == "slider");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::WidgetInput{s, F(4.0)})));
+    fx.tick(40ms);
+    const auto st = b.take([&](const ServerMsg &x) {
+        const auto *u = std::get_if<UiStates>(&x);
+        return u && std::ranges::any_of(u->items, [&](const auto &it) {
+                   return it.first == s && it.second == F(4.0);
+               });
+    });
+    REQUIRE(st.has_value());
+    // viewers cannot operate widgets without viewers_control
+    REQUIRE(is_error(b.req(req::WidgetInput{s, F(1.0)}), "read-only"));
+    // a presentation attribute and the panel placement keep the value
+    REQUIRE(
+        std::holds_alternative<res::Ok>(a.req(req::SetAttr{s, "label", Value::symbol("volts")})));
+    const PanelPlacement place{{10, 10}, {150, 30}};
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::SetPanel{s, place})));
+    const NodeView *n = a.snapshot.node(s);
+    REQUIRE(n->attrs.at("label") == Value::symbol("volts"));
+    REQUIRE(n->panel == place);
+    REQUIRE(is_error(a.req(req::WidgetInput{NodeId{999}, F(1.0)}), "is not a widget"));
+    // a new client gets the current state in Welcome
+    Cl c = fx.join(Role::Viewer);
+    const auto w = c.take([](const ServerMsg &x) { return std::holds_alternative<Welcome>(x); });
+    REQUIRE(w.has_value());
+    const auto &states = std::get<Welcome>(*w).ui_states;
+    REQUIRE(std::ranges::contains(states, std::pair<NodeId, Value>{s, F(4.0)}));
+}
+
+TEST_CASE("viewers may operate widgets with viewers_control", "[hub]")
+{
+    Fixture fx(true);
+    Cl a = fx.join(Role::Editor);
+    Cl b = fx.join(Role::Viewer);
+    const NodeId s = a.create("slider");
+    REQUIRE(std::holds_alternative<res::Ok>(b.req(req::WidgetInput{s, F(0.5)})));
+    REQUIRE(is_error(b.req(req::DeleteNodes{{s}}), "read-only"));
+}
+
+TEST_CASE("a subpatch is opened, edited and closed", "[hub][subpatch]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    Cl b = fx.join(Role::Viewer);
+    const NodeId sp = a.create("p adder");
+    REQUIRE(a.snapshot.scope.empty());
+    REQUIRE(a.snapshot.node(sp)->ports.inlets.empty());
+    // enter: the editor sees the inside, an empty graph
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::EnterSub{sp})));
+    REQUIRE(a.snapshot.scope.size() == 1);
+    REQUIRE(a.snapshot.scope[0].node == sp);
+    REQUIRE(a.snapshot.scope[0].name == "adder");
+    REQUIRE(a.snapshot.nodes.empty());
+    // the viewer's own view did not change: still the top level, with the subpatch node
+    b.absorb();
+    REQUIRE(b.snapshot.scope.empty());
+    REQUIRE(b.snapshot.node(sp) != nullptr);
+    // build inlet -> + 10 -> outlet inside
+    const NodeId i = a.create("inlet");
+    const NodeId plus = a.create("+ 10");
+    const NodeId o = a.create("outlet");
+    for (const auto &[from, to] : {std::pair{i, plus}, std::pair{plus, o}})
+        REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Connect{p(from, 0), p(to, 0)})));
+    REQUIRE(a.snapshot.nodes.size() == 3);
+    REQUIRE(a.snapshot.connections.size() == 2);
+    REQUIRE(i.v >= 0x8000'0000u); // inside ids are engine ids, above the document's
+    REQUIRE(a.snapshot.node(plus)->ports.inlets.size() == 2); // ports of the running node
+    // inside edits: move, set text, delete
+    REQUIRE(std::holds_alternative<res::Ok>(
+        a.req(req::MoveNodes{{{plus, std::array<float, 2>{50, 60}}}})));
+    REQUIRE(a.snapshot.node(plus)->pos == std::array<float, 2>{50, 60});
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::SetText{plus, "+ 100"})));
+    REQUIRE(a.snapshot.node(plus)->text == "+ 100");
+    const NodeId junk = a.create("print");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::DeleteNodes{{junk}})));
+    REQUIRE(a.snapshot.node(junk) == nullptr);
+    // a node of the outer graph is not reachable from inside
+    REQUIRE(is_error(a.req(req::DeleteNodes{{sp}}), "not in the open graph"));
+    // leave: the subpatch now has the ports of what is inside
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::ExitSub{})));
+    REQUIRE(a.snapshot.scope.empty());
+    const NodeView *node = a.snapshot.node(sp);
+    REQUIRE(node->ports.inlets.size() == 1);
+    REQUIRE(node->ports.outlets.size() == 1);
+    REQUIRE(is_error(a.req(req::ExitSub{}), "top level"));
+    // and it works: a value through the subpatch, seen by a subscriber on its outlet
+    fx.hub.handle(fx.engine, b.id, Subscribe{1, p(sp, 0), 100.0f});
+    a.req(req::SendValue{p(sp, 0), I(1)});
+    fx.tick(20ms);
+    bool got = false;
+    while (auto m = b.take([](const ServerMsg &x) { return std::holds_alternative<Values>(x); }))
+        for (const auto &[sub, v] : std::get<Values>(*m).items)
+            got = got || v.as_f64() == 101.0;
+    REQUIRE(got);
+}
+
+TEST_CASE("only embedded subpatches can be opened", "[hub][subpatch]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId plain = a.create("print");
+    REQUIRE(is_error(a.req(req::EnterSub{plain}), "not a subpatch"));
+    // viewers do not navigate for everybody
+    Cl v = fx.join(Role::Viewer);
+    REQUIRE(is_error(v.req(req::ExitSub{}), "read-only"));
+}
+
+TEST_CASE("encapsulating a selection makes a working subpatch", "[hub][subpatch]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId src = a.create("float 5");
+    const NodeId plus = a.create("+ 10");
+    const NodeId sink = a.create("float");
+    for (const auto &[from, to] : {std::pair{src, plus}, std::pair{plus, sink}})
+        a.req(req::Connect{p(from, 0), p(to, 0)});
+    const auto resp = a.req(req::Encapsulate{{plus}});
+    REQUIRE(std::holds_alternative<res::Created>(resp));
+    const NodeId sp = std::get<res::Created>(resp).node;
+    REQUIRE(a.snapshot.nodes.size() == 3); // float, float and the subpatch
+    REQUIRE(a.snapshot.node(plus) == nullptr);
+    const NodeView *node = a.snapshot.node(sp);
+    REQUIRE(node->ty == "p");
+    REQUIRE(node->ports.inlets.size() == 1);
+    REQUIRE(node->ports.outlets.size() == 1);
+    std::vector<std::pair<PortRef, PortRef>> conns;
+    for (const Connection &c : a.snapshot.connections)
+        conns.emplace_back(c.from, c.to);
+    REQUIRE(std::ranges::contains(conns, std::pair{p(src, 0), p(sp, 0)}));
+    REQUIRE(std::ranges::contains(conns, std::pair{p(sp, 0), p(sink, 0)}));
+    // inside there is the moved node plus the new inlet and outlet
+    a.req(req::EnterSub{sp});
+    std::vector<std::string> inside;
+    for (const NodeView &n : a.snapshot.nodes)
+        inside.push_back(n.ty);
+    REQUIRE(inside.size() == 3);
+    REQUIRE(std::ranges::contains(inside, "inlet"));
+    REQUIRE(std::ranges::contains(inside, "outlet"));
+    REQUIRE(std::ranges::contains(inside, "+"));
+    a.req(req::ExitSub{});
+    // undoing the encapsulation brings the original nodes back
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Undo{})));
+    REQUIRE(a.snapshot.node(plus) != nullptr);
+    REQUIRE(a.snapshot.node(sp) == nullptr);
+    // nothing selected is an error
+    REQUIRE(is_error(a.req(req::Encapsulate{{}}), "nothing"));
+}
+
+TEST_CASE("undoing the creation of the open subpatch leaves it", "[hub][subpatch]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId sp = a.create("p");
+    a.req(req::EnterSub{sp});
+    REQUIRE(a.snapshot.scope.size() == 1);
+    // undo (the history is the document's): the subpatch is gone, so is the scope
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Undo{})));
+    REQUIRE(a.snapshot.scope.empty());
+    REQUIRE(a.snapshot.nodes.empty());
+}
+
+TEST_CASE("copy and paste work inside a subpatch and the file keeps it", "[hub][subpatch]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId sp = a.create("p keep");
+    a.req(req::EnterSub{sp});
+    const NodeId i = a.create("inlet");
+    const NodeId m = a.create("metro 100");
+    a.req(req::Connect{p(i, 0), p(m, 0)});
+    const auto frag = a.req(req::Copy{{i, m}});
+    REQUIRE(std::holds_alternative<res::Fragment>(frag));
+    const auto pasted = a.req(req::Paste{std::get<res::Fragment>(frag).json, {0, 100}});
+    REQUIRE(std::holds_alternative<res::Pasted>(pasted));
+    const auto &ids = std::get<res::Pasted>(pasted).nodes;
+    REQUIRE(ids.size() == 2);
+    for (const NodeId id : ids)
+        REQUIRE(a.snapshot.node(id) != nullptr); // ids are those clients see
+    REQUIRE(a.snapshot.nodes.size() == 4);
+    a.req(req::ExitSub{});
+    // saved and reopened: the subpatch is in the file
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Save{"nested.hyp"})));
+    std::ifstream in(fx.root / "nested.hyp");
+    std::stringstream text;
+    text << in.rdbuf();
+    REQUIRE(text.str().contains("\"patch\""));
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::New{})));
+    REQUIRE(a.snapshot.nodes.empty());
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Open{"nested.hyp"})));
+    const auto sub =
+        std::ranges::find_if(a.snapshot.nodes, [](const NodeView &n) { return n.ty == "p"; });
+    REQUIRE(sub != a.snapshot.nodes.end());
+    REQUIRE(sub->ports.inlets.size() == 2); // both inlets are there after reopening
+}
+
+TEST_CASE("clients look at different graphs of the same document", "[hub][subpatch]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    Cl dash = fx.join(Role::Viewer);
+    const NodeId sp = a.create("p lab");
+    const NodeId top_level = a.create("slider");
+    a.req(req::EnterSub{sp});
+    const NodeId inner = a.create("inlet");
+    // the editor is inside; the dashboard keeps showing the top level, updated by diffs (the node's
+    // ports change as the inlet appears inside)
+    dash.absorb();
+    REQUIRE(dash.snapshot.node(sp)->ports.inlets.size() == 1);
+    REQUIRE(dash.snapshot.scope.empty());
+    REQUIRE(dash.snapshot.node(top_level) != nullptr);
+    REQUIRE(dash.snapshot.node(inner) == nullptr); // the inside is not on the dashboard
+    REQUIRE(a.snapshot.node(inner) != nullptr);
+    REQUIRE(a.snapshot.node(top_level) == nullptr);
+    // a client that joins later starts at the top level, whatever the editor has open
+    Cl c = fx.join(Role::Viewer);
+    REQUIRE(c.snapshot.scope.empty());
+    REQUIRE(c.snapshot.node(top_level) != nullptr);
+    // a new document takes everybody back to the top
+    a.req(req::New{});
+    REQUIRE(a.snapshot.scope.empty());
+}
+
+TEST_CASE("the edit lock follows the client", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    Cl b = fx.join(Role::Editor);
+    fx.hub.leave(fx.engine, a.id);
+    b.absorb();
+    REQUIRE(b.role == Role::Viewer); // the lock is free, nobody took it
+    Cl c = fx.join(Role::Editor);
+    REQUIRE(c.role == Role::Editor);
+    REQUIRE(fx.hub.client_count() == 2);
+}
+
+TEST_CASE("saving needs a path; undo is bounded; paths are checked", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    REQUIRE(is_error(a.req(req::Save{std::nullopt}), "no path yet"));
+    REQUIRE(is_error(a.req(req::Save{"../outside"}), "invalid path"));
+    REQUIRE(is_error(a.req(req::Undo{}), "nothing to undo"));
+    for (int i = 0; i < 210; ++i)
+        a.create("bang");
+    int undone = 0;
+    while (std::holds_alternative<res::Ok>(a.req(req::Undo{})))
+        ++undone;
+    REQUIRE(undone == 200);
+    // a link that leads out of the root is refused
+    const fs::path outside = fx.root.parent_path() / (fx.root.filename().string() + "-out");
+    fs::create_directories(outside);
+    std::error_code ec;
+    fs::create_directory_symlink(outside, fx.root / "link", ec);
+    if (!ec)
+        REQUIRE(is_error(a.req(req::ListFiles{"link"}), "invalid path"));
+    fs::remove_all(outside);
+}

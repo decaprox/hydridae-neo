@@ -1,4 +1,5 @@
-# hy::hub: Hub: clients, editor lock, undo/redo, scopes, subscriptions.
-# An empty target for now (card M0-02): the code comes with the module's own cards.
-hy_add_module(hub DEPS engine protocol)
+# hy::hub: Hub: clients, editor lock, undo/redo, scopes, subscriptions (04-protocol-server §4-8).
+hy_add_module(hub SOURCES hub.cpp DEPS engine protocol)
 hy_add_test(hub SOURCES tests/smoke_test.cpp LABELS core hub concurrency)
+hy_add_test(hub NAME hub SOURCES tests/hub_test.cpp LABELS core hub)
+target_link_libraries(hy_hub_hub PRIVATE hy::nodes_std)
