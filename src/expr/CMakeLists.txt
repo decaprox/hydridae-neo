@@ -1,4 +1,4 @@
-# hy::expr: formula lexer, parser and compiler.
-# An empty target for now (card M0-02): the code comes with the module's own cards.
-hy_add_module(expr)
+# hy::expr: formula lexer, parser and compiler (05-nodes §6). No dependencies.
+hy_add_module(expr SOURCES expr.cpp)
 hy_add_test(expr SOURCES tests/smoke_test.cpp LABELS core)
+hy_add_test(expr NAME expr SOURCES tests/expr_test.cpp LABELS core)

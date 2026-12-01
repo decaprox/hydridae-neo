@@ -9,6 +9,7 @@ namespace hy::nodes_std {
 void register_io(Registry &r);      // print, bang, loadbang
 void register_time(Registry &r);    // metro, delay
 void register_math(Registry &r);    // + - * / % pow min max == != < > <= >= && ||
+void register_expr(Registry &r);    // expr, formula
 void register_flow(Registry &r);    // trigger, select, counter (route, gate, pack… come with M3)
 void register_control(Registry &r); // iter, for, uzi, while, case
 void register_dsp(
