@@ -1,8 +1,8 @@
 # hy::core: Symbol, Value, Graph, Patch, box text, subpatches.
-# So far (card M1-01...M1-03): Symbol, Value, number formatters, JSON <-> Value, ports, box text,
-# Graph; the rest comes with M1-04, M1-05.
+# So far (card M1-01...M1-04): Symbol, Value, number formatters, JSON <-> Value, ports, box text,
+# Graph, Patch; subpatch functions come with M1-05.
 hy_add_module(core
-  SOURCES symbol.cpp timestamp.cpp array.cpp number_format.cpp value.cpp json.cpp ports.cpp text.cpp graph.cpp
+  SOURCES symbol.cpp timestamp.cpp array.cpp number_format.cpp value.cpp json.cpp ports.cpp text.cpp graph.cpp patch.cpp
   DEPS sys
   EXTERNAL third_party::nlohmann_json)
 hy_add_test(core SOURCES tests/smoke_test.cpp LABELS core)
@@ -15,3 +15,5 @@ hy_add_test(core NAME json SOURCES tests/json_test.cpp LABELS core)
 hy_add_test(core NAME ports SOURCES tests/ports_test.cpp LABELS core)
 hy_add_test(core NAME text SOURCES tests/text_test.cpp LABELS core)
 hy_add_test(core NAME graph SOURCES tests/graph_test.cpp LABELS core)
+hy_add_test(core NAME patch SOURCES tests/patch_test.cpp LABELS core)
+target_compile_definitions(hy_core_patch PRIVATE HY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

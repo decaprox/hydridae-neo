@@ -2,9 +2,9 @@
 
 #include <cstdint>
 #include <limits>
-#include <nlohmann/json.hpp>
 
 #include "hy/core/number_format.hpp"
+#include "json_internal.hpp"
 
 namespace hy {
 namespace {
@@ -12,57 +12,6 @@ namespace {
 using J = nlohmann::json;
 
 constexpr int max_depth = 128; // serde_json's recursion limit
-
-std::expected<Value, JsonError> convert(const J &j, int depth)
-{
-    if (depth > max_depth)
-        return std::unexpected(JsonError{"recursion limit exceeded"});
-    switch (j.type()) {
-    case J::value_t::null:
-        return Value::bang();
-    case J::value_t::boolean:
-        return Value::from(j.get<bool>());
-    case J::value_t::number_integer:
-        return Value::from(j.get<std::int64_t>());
-    case J::value_t::number_unsigned: {
-        const auto u = j.get<std::uint64_t>();
-        if (u <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-            return Value::from(static_cast<std::int64_t>(u));
-        return Value::from(static_cast<double>(u)); // beyond int64: Float, like Rust
-    }
-    case J::value_t::number_float: {
-        const double d = j.get<double>();
-        if (!std::isfinite(d))
-            return std::unexpected(JsonError{"number out of range"});
-        return Value::from(d);
-    }
-    case J::value_t::string:
-        return Value::symbol(j.get_ref<const std::string &>());
-    case J::value_t::array: {
-        std::vector<Value> items;
-        items.reserve(j.size());
-        for (const J &e : j) {
-            auto v = convert(e, depth + 1);
-            if (!v)
-                return v;
-            items.push_back(std::move(*v));
-        }
-        return Value::list(std::move(items));
-    }
-    case J::value_t::object: {
-        std::map<Symbol, Value> items;
-        for (auto it = j.begin(); it != j.end(); ++it) {
-            auto v = convert(it.value(), depth + 1);
-            if (!v)
-                return v;
-            items.insert_or_assign(Symbol::intern(it.key()), std::move(*v));
-        }
-        return Value::dict(std::move(items));
-    }
-    default:
-        return std::unexpected(JsonError{"unsupported JSON value"});
-    }
-}
 
 void newline(std::string &out, const JsonStyle &st, int depth)
 {
@@ -149,6 +98,57 @@ std::expected<void, JsonError> write(const Value &v, std::string &out, const Jso
 
 } // namespace
 
+std::expected<Value, JsonError> value_from_nlohmann(const J &j, int depth)
+{
+    if (depth > max_depth)
+        return std::unexpected(JsonError{"recursion limit exceeded"});
+    switch (j.type()) {
+    case J::value_t::null:
+        return Value::bang();
+    case J::value_t::boolean:
+        return Value::from(j.get<bool>());
+    case J::value_t::number_integer:
+        return Value::from(j.get<std::int64_t>());
+    case J::value_t::number_unsigned: {
+        const auto u = j.get<std::uint64_t>();
+        if (u <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            return Value::from(static_cast<std::int64_t>(u));
+        return Value::from(static_cast<double>(u)); // beyond int64: Float, like Rust
+    }
+    case J::value_t::number_float: {
+        const double d = j.get<double>();
+        if (!std::isfinite(d))
+            return std::unexpected(JsonError{"number out of range"});
+        return Value::from(d);
+    }
+    case J::value_t::string:
+        return Value::symbol(j.get_ref<const std::string &>());
+    case J::value_t::array: {
+        std::vector<Value> items;
+        items.reserve(j.size());
+        for (const J &e : j) {
+            auto v = value_from_nlohmann(e, depth + 1);
+            if (!v)
+                return v;
+            items.push_back(std::move(*v));
+        }
+        return Value::list(std::move(items));
+    }
+    case J::value_t::object: {
+        std::map<Symbol, Value> items;
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            auto v = value_from_nlohmann(it.value(), depth + 1);
+            if (!v)
+                return v;
+            items.insert_or_assign(Symbol::intern(it.key()), std::move(*v));
+        }
+        return Value::dict(std::move(items));
+    }
+    default:
+        return std::unexpected(JsonError{"unsupported JSON value"});
+    }
+}
+
 std::expected<Value, JsonError> value_from_json_text(std::string_view text)
 {
     J j;
@@ -158,7 +158,7 @@ std::expected<Value, JsonError> value_from_json_text(std::string_view text)
     } catch (const J::exception &e) {
         return std::unexpected(JsonError{e.what()});
     }
-    return convert(j, 0);
+    return value_from_nlohmann(j, 0);
 }
 
 std::expected<void, JsonError> write_json(const Value &v, std::string &out, JsonStyle style)
