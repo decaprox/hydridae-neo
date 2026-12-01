@@ -151,6 +151,87 @@ private Q_SLOTS:
         QVERIFY(w->view() == nullptr);
     }
 
+    void the_inspector_edits_text_sends_values_and_shows_live_outlets()
+    {
+        auto w = window();
+        w->editor()->add_object("+ 1", {0, 0});
+        w->poll();
+        InspectorView *in = w->inspector();
+        QVERIFY(in != nullptr);
+        QVERIFY(in->text_edit() != nullptr);
+        QCOMPARE(in->text_edit()->text(), QString("+ 1"));
+        // retype through the inspector
+        in->text_edit()->setText("+ 5");
+        QTest::keyClick(in->text_edit(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text), QString("+ 5"));
+        // send a value to the left inlet; the live value of the outlet follows
+        QVERIFY(in->send_field(0) != nullptr);
+        in->send_field(0)->setText("10");
+        QTest::keyClick(in->send_field(0), Qt::Key_Return);
+        w->poll();
+        w->poll(); // subscribes to the outlet
+        engine.drain_events();
+        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(1));
+        w->session()->req(protocol::req::SendValue{PortRef{w->session()->snapshot.nodes[0].id, 0},
+                                                   Value::from(std::int64_t{10})});
+        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(2));
+        w->poll();
+        w->poll();
+        QCOMPARE(in->outlet_value(0), QString("15.0")); // arithmetic is f64
+        // nothing selected: the document summary
+        w->editor()->clear_selection();
+        w->poll();
+        QVERIFY(in->summary() != nullptr);
+        QVERIFY(in->summary()->text().contains("1 nodes"));
+    }
+
+    void the_inspector_edits_code_of_a_formula()
+    {
+        auto w = window();
+        w->editor()->add_object("formula y = x * 2", {0, 0});
+        w->poll();
+        InspectorView *in = w->inspector();
+        QVERIFY(in->code_edit() != nullptr);
+        QCOMPARE(in->code_edit()->toPlainText(), QString("y = x * 2"));
+        in->code_edit()->setPlainText("y = x * 3\nz = y + 1");
+        QTest::mouseClick(in->apply_button(), Qt::LeftButton);
+        w->poll();
+        const auto &n = w->session()->snapshot.nodes[0];
+        QCOMPARE(n.ports.outlets.size(), std::size_t{2}); // y and z
+    }
+
+    void a_selected_connection_can_be_reordered()
+    {
+        auto w = window();
+        auto &e = *w->editor();
+        e.add_object("bang", {0, 0});
+        w->poll();
+        const NodeId b = *e.selection.begin();
+        e.add_object("print a", {0, 100});
+        w->poll();
+        const NodeId p1 = *e.selection.begin();
+        e.add_object("print b", {100, 100});
+        w->poll();
+        const NodeId p2 = *e.selection.begin();
+        e.connect(PortRef{b, 0}, PortRef{p1, 0});
+        e.connect(PortRef{b, 0}, PortRef{p2, 0});
+        w->poll();
+        e.select_connection(PortRef{b, 0}, PortRef{p1, 0});
+        w->poll();
+        QVERIFY(w->inspector()->later_button() != nullptr);
+        QTest::mouseClick(w->inspector()->later_button(), Qt::LeftButton);
+        w->poll();
+        // p1 now goes second
+        std::vector<Connection> from_b;
+        for (const auto &c : w->session()->snapshot.connections)
+            if (c.from.node == b)
+                from_b.push_back(c);
+        QCOMPARE(from_b.size(), std::size_t{2});
+        const auto first = std::ranges::min_element(from_b, {}, &Connection::order);
+        QCOMPARE(first->to.node, p2);
+    }
+
     void theme_switch_repaints_with_the_other_look()
     {
         auto w = window();

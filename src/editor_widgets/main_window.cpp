@@ -44,7 +44,12 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
 MainWindow::~MainWindow()
 {
     timer_.stop();
-    // the view refers to the editor and the session: it goes first
+    // the views refer to the editor and the session: they go first
+    if (inspector_) {
+        inspector_dock_->setWidget(nullptr);
+        delete inspector_;
+        inspector_ = nullptr;
+    }
     if (view_) {
         stack_->removeWidget(view_);
         delete view_;
@@ -136,12 +141,19 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     logged_ = 0;
     types_seen_ = 0;
     console_->clear();
+    inspector_ = new InspectorView(*editor_, inspector_dock_);
+    inspector_dock_->setWidget(inspector_);
     view_->setFocus();
     update_menus();
 }
 
 void MainWindow::disconnect()
 {
+    if (inspector_) {
+        inspector_dock_->setWidget(nullptr);
+        delete inspector_;
+        inspector_ = nullptr;
+    }
     if (view_) {
         stack_->removeWidget(view_);
         delete view_;
@@ -182,6 +194,10 @@ void MainWindow::build_docks()
     });
     connect(palette_list_, &QListWidget::itemClicked, this,
             [this](QListWidgetItem *i) { add_from_palette(i->data(Qt::UserRole).toString()); });
+
+    inspector_dock_ = new QDockWidget(QStringLiteral("Inspector"), this);
+    inspector_dock_->setObjectName(QStringLiteral("inspector"));
+    addDockWidget(Qt::RightDockWidgetArea, inspector_dock_);
 
     auto *con = new QDockWidget(QStringLiteral("Console"), this);
     con->setObjectName(QStringLiteral("console"));
@@ -425,6 +441,10 @@ void MainWindow::poll()
     }
     if (view_)
         view_->refresh();
+    if (inspector_) {
+        inspector_->refresh();
+        session_->want_values(inspector_->watched());
+    }
     if (session_ && session_->node_types.size() != types_seen_) {
         types_seen_ = session_->node_types.size();
         update_palette();

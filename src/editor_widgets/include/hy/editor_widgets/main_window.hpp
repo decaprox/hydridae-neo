@@ -17,9 +17,11 @@
 #include "hy/editor_core/editor.hpp"
 #include "hy/editor_core/menu.hpp"
 #include "hy/editor_core/settings.hpp"
+#include "hy/editor_widgets/inspector_view.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 
 class QLineEdit;
+class QDockWidget;
 class QCheckBox;
 class QMenu;
 class QAction;
@@ -54,6 +56,7 @@ public:
     void trigger(const QString &id);
     /// Polls the session once (the timer does this every 16 ms).
     void poll();
+    InspectorView *inspector() noexcept { return inspector_; }
     QListWidget *palette_list() noexcept { return palette_list_; }
     QLineEdit *palette_search() noexcept { return palette_search_; }
     QPlainTextEdit *console() noexcept { return console_; }
@@ -79,6 +82,8 @@ private:
     QCheckBox *want_edit_ = nullptr;
     QLabel *error_label_ = nullptr;
     PatchView *view_ = nullptr;
+    InspectorView *inspector_ = nullptr;
+    QDockWidget *inspector_dock_ = nullptr;
     QLineEdit *palette_search_ = nullptr;
     QListWidget *palette_list_ = nullptr;
     QPlainTextEdit *console_ = nullptr;
