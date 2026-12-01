@@ -1,7 +1,7 @@
 # M3-04 Массивы и двоичные данные: `array.*`, `waveform`, `collect`, `ring`, `pack.bin`, `unpack.bin`
 
 Статус: done · Этап: M3 · После: M3-03
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
+Jira: [HYD-60](https://decaprox.atlassian.net/browse/HYD-60)
 
 **Цель.** Узлы `array.rs` и `bin.rs`, включая `array.fft` (pocketfft).
 

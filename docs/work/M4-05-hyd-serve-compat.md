@@ -1,7 +1,7 @@
 # M4-05 `hy::client_qt`, `hyd serve` и матрица совместимости с Rust
 
 Статус: done · Этап: M4 · После: M4-04
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M4 и вписать ключ)
+Jira: [HYD-69](https://decaprox.atlassian.net/browse/HYD-69)
 
 **Цель.** C++-`hyd serve` обслуживает Rust-редактор; C++-клиент работает с Rust-`hyd serve`.
 

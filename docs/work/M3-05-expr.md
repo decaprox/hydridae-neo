@@ -1,7 +1,7 @@
 # M3-05 `hy::expr`: разбор и вычисление выражений; узлы `expr` и `formula`
 
 Статус: done · Этап: M3 · После: M3-03
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
+Jira: [HYD-61](https://decaprox.atlassian.net/browse/HYD-61)
 
 **Цель.** Язык выражений узлов `expr`/`formula`.
 

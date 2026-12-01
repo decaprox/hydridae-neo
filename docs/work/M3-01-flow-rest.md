@@ -1,7 +1,7 @@
 # M3-01 Поток: `route`, `gate`, `pack`, `unpack`, `change`, `get`, `join`
 
 Статус: done · Этап: M3 · После: M2-08
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
+Jira: [HYD-57](https://decaprox.atlassian.net/browse/HYD-57)
 
 **Цель.** Остальные узлы `flow.rs`; M2 дал `trigger`, `select`, `counter`.
 

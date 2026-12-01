@@ -5,6 +5,7 @@
 set(HY_MODULES
   sys core expr engine protocol hub client nodes_std
   io_runtime server client_qt
+  editor_core
   python plugin_api
   io_serial io_osc io_net io_scpi io_midi io_mqtt io_ble io_modbus io_gpio io_sigrok
   cv)

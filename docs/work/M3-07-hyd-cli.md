@@ -1,7 +1,7 @@
 # M3-07 `hyd`: `check`, `fmt`, `libs`, `list-nodes`
 
 Статус: done · Этап: M3 · После: M3-06
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
+Jira: [HYD-63](https://decaprox.atlassian.net/browse/HYD-63)
 
 **Цель.** Остальные команды CLI, кроме `serve` (M4) и `docs` (M3-08).
 

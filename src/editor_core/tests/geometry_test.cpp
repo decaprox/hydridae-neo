@@ -1,0 +1,181 @@
+// The normative geometry of 06 §4-5 and §7, on exact numbers.
+#include <cmath>
+
+#include "catch_amalgamated.hpp"
+#include "hy/editor_core/geometry.hpp"
+
+using namespace hy;
+using namespace hy::editor;
+using protocol::NodeView;
+
+namespace {
+
+NodeView node(const std::string &text, std::size_t in, std::size_t out, float x = 0, float y = 0)
+{
+    NodeView n;
+    n.id = NodeId{1};
+    n.text = text;
+    n.ty = text.substr(0, text.find(' '));
+    n.pos = {x, y};
+    for (std::size_t i = 0; i < in; ++i)
+        n.ports.inlets.push_back(PortSpec{"i", PortType::Any, i == 0, ""});
+    for (std::size_t i = 0; i < out; ++i)
+        n.ports.outlets.push_back(PortSpec{"o", PortType::Any, false, ""});
+    return n;
+}
+
+bool near(float a, float b)
+{
+    return std::fabs(a - b) < 1e-3f;
+}
+
+} // namespace
+
+TEST_CASE("the view maps both ways and zooms around the cursor", "[geometry]")
+{
+    View v;
+    REQUIRE(v.offset == Vec2{40, 40});
+    REQUIRE(v.to_screen({10, 20}) == Vec2{50, 60});
+    REQUIRE(v.to_patch({50, 60}) == Vec2{10, 20});
+    const Vec2 anchor{200, 100};
+    const Vec2 under = v.to_patch(anchor);
+    v.zoom_at(anchor, 2.0f);
+    REQUIRE(near(v.zoom, 2.0f));
+    const Vec2 after = v.to_screen(under);
+    REQUIRE(near(after.x, anchor.x));
+    REQUIRE(near(after.y, anchor.y));
+    v.zoom_at(anchor, 100.0f);
+    REQUIRE(v.zoom == max_zoom);
+    v.zoom_at(anchor, 0.0001f);
+    REQUIRE(v.zoom == min_zoom);
+}
+
+TEST_CASE("the width of a box follows the text, the ports and the minimum", "[geometry]")
+{
+    const View v{{0, 0}, 1.0f};
+    // 9 chars * 0.6 * 12 + 2 * 6 = 76.8
+    REQUIRE(near(node_rect(node("metro 100", 1, 1), v).w, 76.8f));
+    REQUIRE(near(node_rect(node("metro 100", 1, 1), v).h, 20));
+    // short text: the 30 minimum
+    REQUIRE(near(node_rect(node("+", 2, 1), v).w, 36)); // 2 ports * 18 wins over 30
+    REQUIRE(near(node_rect(node("f", 1, 1), v).w, 30));
+    // many ports
+    REQUIRE(near(node_rect(node("pack", 6, 1), v).w, 108));
+    // zoom scales everything; the text width is measured in the scaled font
+    const View z{{0, 0}, 2.0f};
+    REQUIRE(near(node_rect(node("metro 100", 1, 1), z).w, 153.6f));
+    // a code point counts once
+    REQUIRE(near(mono_width("привет", 10), 36));
+}
+
+TEST_CASE("ports are spread along the box", "[geometry]")
+{
+    const Rect r{100, 50, 108, 20};
+    REQUIRE(inlet_pos(r, 0, 1, 1.0f) == Vec2{104.5f, 50}); // one port: at the left edge
+    REQUIRE(inlet_pos(r, 0, 6, 1.0f) == Vec2{104.5f, 50});
+    REQUIRE(near(inlet_pos(r, 5, 6, 1.0f).x, 100 + 108 - 4.5f));
+    REQUIRE(near(inlet_pos(r, 1, 3, 1.0f).x, 154));
+    REQUIRE(outlet_pos(r, 0, 2, 1.0f).y == 70); // outlets on the bottom edge
+}
+
+TEST_CASE("widgets use their own size, @size and the ports", "[geometry]")
+{
+    NodeView s = node("slider", 2, 1);
+    s.widget = "slider";
+    const View v{{0, 0}, 1.0f};
+    REQUIRE(node_rect(s, v) == Rect{0, 0, 140, 22});
+    s.attrs["orient"] = Value::symbol("vertical");
+    REQUIRE(node_rect(s, v) == Rect{0, 0, 36, 120}); // 2 ports * 18 > 24
+    s.attrs["size"] = Value::list({Value::from(200), Value::from(5)});
+    REQUIRE(node_rect(s, v) == Rect{0, 0, 200, 10}); // at least 10x10
+    NodeView r = node("radio a b c", 1, 2);
+    r.widget = "radio";
+    r.args = {Value::symbol("a"), Value::symbol("b"), Value::symbol("c")};
+    REQUIRE(widget_size(r) == Vec2{110, 58});
+    NodeView b = node("bar", 1, 0);
+    b.widget = "bar";
+    REQUIRE(widget_size(b) == Vec2{22, 100});
+    b.attrs["orient"] = Value::symbol("horizontal");
+    REQUIRE(widget_size(b) == Vec2{120, 20});
+    REQUIRE(widget_default_size("print", {}, {}) == Vec2{0, 0});
+    REQUIRE(widget_default_size("video", {}, {}) == Vec2{320, 240});
+    REQUIRE(widget_default_size("chart", {}, {}) == Vec2{300, 150});
+}
+
+TEST_CASE("a connection is an orthogonal polyline", "[geometry]")
+{
+    // straight down
+    auto r = route({100, 20}, {100, 100}, 0.5f, 0, 1.0f);
+    REQUIRE(r == std::vector<Vec2>{{100, 20}, {100, 100}});
+    // down, across, down at the middle
+    r = route({100, 20}, {200, 100}, 0.5f, 0, 1.0f);
+    REQUIRE(r == std::vector<Vec2>{{100, 20}, {100, 60}, {200, 60}, {200, 100}});
+    // the turn is kept 10 units from both ends
+    r = route({100, 20}, {200, 100}, 0.01f, 0, 1.0f);
+    REQUIRE(near(r[1].y, 30));
+    r = route({100, 20}, {200, 100}, 0.99f, 0, 1.0f);
+    REQUIRE(near(r[1].y, 90));
+    // feedback: five segments around the left side
+    r = route({100, 100}, {120, 90}, 0.5f, 80, 1.0f);
+    REQUIRE(r.size() == 6);
+    REQUIRE(r[1] == Vec2{100, 110});
+    REQUIRE(r[2] == Vec2{70, 110});
+    REQUIRE(r[3] == Vec2{70, 80});
+    REQUIRE(r[4] == Vec2{120, 80});
+    REQUIRE(r[5] == Vec2{120, 90});
+    // distance to the nearest segment
+    const auto p = route({100, 20}, {200, 100}, 0.5f, 0, 1.0f);
+    REQUIRE(near(distance_to_route({150, 63}, p), 3));
+    REQUIRE(near(distance_to_route({100, 10}, p), 10));
+}
+
+TEST_CASE("the branches of one outlet turn at different heights", "[geometry]")
+{
+    REQUIRE(fan_out_fractions(100, {200}) == std::vector<float>{0.5f});
+    // two to the right: the farther turns first
+    auto f = fan_out_fractions(100, {150, 300});
+    REQUIRE(near(f[0], 0.65f));
+    REQUIRE(near(f[1], 0.35f));
+    // three to the right
+    f = fan_out_fractions(100, {150, 300, 200});
+    REQUIRE(near(f[1], 0.35f));
+    REQUIRE(near(f[2], 0.50f));
+    REQUIRE(near(f[0], 0.65f));
+    // to different sides: 0.5 each (one on each side)
+    f = fan_out_fractions(100, {20, 180});
+    REQUIRE(near(f[0], 0.5f));
+    REQUIRE(near(f[1], 0.5f));
+    // straight down is not a side
+    REQUIRE(near(fan_out_fractions(100, {100, 150})[0], 0.5f));
+}
+
+TEST_CASE("hit testing goes from the top: ports first by distance, nodes by the box", "[geometry]")
+{
+    const View v{{0, 0}, 1.0f};
+    std::vector<NodeView> nodes{node("metro 100", 1, 1, 10, 10), node("print", 1, 0, 10, 80)};
+    // the outlet of the first node: bottom-left of its box (10 + 4.5, 30)
+    const auto out = hit_port(nodes, v, {14, 33});
+    REQUIRE(out.has_value());
+    REQUIRE(out->node_index == 0);
+    REQUIRE(out->is_outlet);
+    REQUIRE_FALSE(hit_port(nodes, v, {14, 60}).has_value());
+    const auto in = hit_port(nodes, v, {16, 80});
+    REQUIRE(in.has_value());
+    REQUIRE(in->node_index == 1);
+    REQUIRE_FALSE(in->is_outlet);
+    REQUIRE(hit_node(nodes, v, {30, 20}) == std::optional<std::size_t>(0));
+    REQUIRE(hit_node(nodes, v, {30, 90}) == std::optional<std::size_t>(1));
+    REQUIRE_FALSE(hit_node(nodes, v, {300, 300}).has_value());
+    // overlapping boxes: the later one is on top
+    nodes.push_back(node("float", 1, 1, 10, 10));
+    REQUIRE(hit_node(nodes, v, {30, 20}) == std::optional<std::size_t>(2));
+}
+
+TEST_CASE("port colours follow the table", "[geometry]")
+{
+    REQUIRE(port_color(PortType::Bang) == std::array<std::uint8_t, 3>{230, 190, 60});
+    REQUIRE(port_color(PortType::Float) == port_color(PortType::Quantity));
+    REQUIRE(port_color(PortType::Waveform) == std::array<std::uint8_t, 3>{80, 140, 230});
+    REQUIRE(port_color(PortType::Error) == std::array<std::uint8_t, 3>{220, 60, 60});
+    REQUIRE(port_color(PortType::Any) == port_color(PortType::Timestamp));
+}

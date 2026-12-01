@@ -1,7 +1,7 @@
 # M4-01 `hy::protocol`: типы сообщений v5, postcard-кодек, `Snapshot::diff/apply`
 
 Статус: done · Этап: M4 · После: —
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M4 и вписать ключ)
+Jira: [HYD-65](https://decaprox.atlassian.net/browse/HYD-65)
 
 **Цель.** Кодек, байт-в-байт совпадающий с Rust, на всех векторах `protocol-v5.txt`.
 

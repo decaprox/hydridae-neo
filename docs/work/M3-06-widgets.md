@@ -1,7 +1,7 @@
 # M3-06 Виджеты как состояние: `button`, `toggle`, `number`, `slider`, `knob`, `textedit`, `menu`, `radio`, `display`, `led`, `gauge`, `bar`, `table`, `logic`, `chart`, `plot`, `xy`, `histogram`, `textlog`
 
 Статус: done · Этап: M3 · После: M3-05
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
+Jira: [HYD-62](https://decaprox.atlassian.net/browse/HYD-62)
 
 **Цель.** Узлы `ui.rs` без отрисовки: `ui_state`, `on_ui`, `on_attr`, `persist`.
 

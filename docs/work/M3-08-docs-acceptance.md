@@ -1,7 +1,7 @@
 # M3-08 Справка (`hyd docs`) и приёмка M3
 
 Статус: done · Этап: M3 · После: M3-07
-Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
+Jira: [HYD-64](https://decaprox.atlassian.net/browse/HYD-64)
 
 **Цель.** Генерация `docs/nodes.md` и `examples/help/*` без diff; приёмка этапа.
 
