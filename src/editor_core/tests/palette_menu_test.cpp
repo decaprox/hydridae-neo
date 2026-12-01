@@ -93,6 +93,40 @@ TEST_CASE("sections: widgets in icon order, unknown ones last", "[palette]")
     REQUIRE(hit[0].items.front()->name == "metro");
 }
 
+TEST_CASE("the box editor completes names and aliases, then hints the attributes", "[palette]")
+{
+    std::vector<NodeDoc> t = types();
+    t.emplace_back(NodeDoc("knob", "ui", "Rotary knob (default 0..1). @min @max @int").with_args("[initial]"));
+    t.emplace_back(NodeDoc("kb", "ui", "Other"));
+    // a prefix: shorter names first; aliases lead to their node
+    const BoxHint h = box_hint(t, "m");
+    REQUIRE(h.items.size() == 4); // m (alias of metro), metro, midiin, metro.tick
+    REQUIRE(h.items[0].insert == "m");
+    REQUIRE(h.items[0].label == "m → metro");
+    REQUIRE(h.items[1].insert == "metro");
+    REQUIRE(box_hint(t, "M").items.size() == 4); // case does not matter
+    REQUIRE(box_hint(t, "").items.empty());
+    REQUIRE(box_hint(t, "zzz").items.empty());
+    // an exact name: the signature of the node
+    const BoxHint e = box_hint(t, "knob");
+    REQUIRE(e.signature == "knob [initial]");
+    // after a space: the signature with the attributes, and `@` completes them
+    const BoxHint a = box_hint(t, "knob 0.5 @m");
+    REQUIRE(a.signature == "knob [initial] @min @max @int");
+    REQUIRE(a.head == "knob 0.5 ");
+    REQUIRE(a.items.size() == 2);
+    REQUIRE(a.items[0].insert == "@min");
+    REQUIRE(box_hint(t, "knob 0.5 @min").items.empty()); // already complete
+    REQUIRE(box_hint(t, "knob 0.5 x").items.empty());
+    REQUIRE(box_hint(t, "nosuch 1").signature.empty());
+    // no more than eight
+    std::vector<NodeDoc> many;
+    for (int i = 0; i < 20; ++i)
+        many.emplace_back("n" + std::to_string(i), "x", "d");
+    REQUIRE(box_hint(many, "n").items.size() == max_suggestions);
+    REQUIRE(doc_attributes(NodeDoc("w", "ui", "Say a@b @x @y @x")) == std::vector<std::string>{"@x", "@y"});
+}
+
 TEST_CASE("added objects step diagonally and wrap after eight", "[palette]")
 {
     REQUIRE(add_shift(0).dx == 0);

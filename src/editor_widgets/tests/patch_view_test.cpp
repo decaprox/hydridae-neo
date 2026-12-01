@@ -65,6 +65,63 @@ private Q_SLOTS:
         QVERIFY(paper.pixelColor(51, 51).lightness() > 200);
     }
 
+    void the_box_editor_completes_names_and_hints_attributes()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        QTest::mouseDClick(&r.view, Qt::LeftButton, {}, QPoint(200, 150));
+        QLineEdit *box = r.view.box_editor();
+        QVERIFY(box != nullptr);
+        QTest::keyClicks(box, "metr");
+        QVERIFY(r.view.box_suggestions()->isVisible());
+        QVERIFY(r.view.box_suggestions()->count() >= 1);
+        QVERIFY(r.view.box_suggestions()->item(0)->text().startsWith("metro"));
+        QTest::keyClick(box, Qt::Key_Tab); // accepts the first and adds a space
+        QCOMPARE(box->text(), QString("metro "));
+        QVERIFY(r.view.box_signature()->isVisible());
+        QVERIFY(r.view.box_signature()->text().startsWith("metro"));
+        // a slider hints its attributes, and `@` completes them
+        box->setText("slider 0 @m");
+        QVERIFY(r.view.box_signature()->text().contains("@min"));
+        QVERIFY(r.view.box_suggestions()->isVisible());
+        QCOMPARE(r.view.box_suggestions()->count(), 2); // @min @max
+        QTest::keyClick(box, Qt::Key_Down); // pick @max
+        QTest::keyClick(box, Qt::Key_Down);
+        QTest::keyClick(box, Qt::Key_Return); // accepts the pick instead of creating
+        QCOMPARE(box->text(), QString("slider 0 @max "));
+        QVERIFY(r.view.box_editor() != nullptr);
+        QTest::keyClick(box, Qt::Key_Escape); // cancels
+        QVERIFY(r.view.box_editor() == nullptr);
+        QVERIFY(!r.view.box_suggestions()->isVisible());
+        r.pump();
+        QCOMPARE(r.s.snapshot.nodes.size(), std::size_t{0});
+    }
+
+    void ports_catch_from_a_distance_show_a_cursor_and_a_tooltip()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        r.ed.add_object("metro 100", {0, 0});
+        r.pump();
+        const auto &n = r.s.snapshot.nodes[0];
+        const Rect box = node_rect(n, r.ed.view);
+        const Vec2 out = outlet_pos(box, 0, n.ports.outlets.size(), r.ed.view.zoom);
+        const QPointF near(out.x + 6, out.y + 6); // beside and below the mark
+        const auto move = [&](QPointF p) {
+            QMouseEvent e(QEvent::MouseMove, p, r.view.mapToGlobal(p), Qt::NoButton, Qt::NoButton,
+                          Qt::NoModifier);
+            QApplication::sendEvent(&r.view, &e);
+        };
+        move(near);
+        QCOMPARE(r.view.cursor().shape(), Qt::CrossCursor);
+        move(QPointF(400, 400));
+        QCOMPARE(r.view.cursor().shape(), Qt::ArrowCursor);
+        QVERIFY(r.view.tooltip_at(near).startsWith("outlet 0"));
+        const Vec2 in = inlet_pos(box, 0, n.ports.inlets.size(), r.ed.view.zoom);
+        QVERIFY(r.view.tooltip_at(QPointF(in.x, in.y - 5)).contains("inlet 0"));
+        // over the body: what the node is
+        QVERIFY(r.view.tooltip_at(QPointF(box.x + box.w / 2, box.y + box.h / 2)).startsWith("metro"));
+        QVERIFY(r.view.tooltip_at(QPointF(500, 400)).isEmpty());
+    }
+
     void double_click_creates_a_box_and_it_is_drawn()
     {
         Rig r(*this, protocol::Role::Editor);

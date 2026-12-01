@@ -35,10 +35,11 @@ struct Drag
     Kind kind = Kind::None;
     Vec2 start;       // screen
     Vec2 now;         // screen
-    PortRef from;     // Connect: the outlet
+    PortRef from;     // Connect: the port the wire was started from (an outlet, or an inlet)
     NodeId node;      // Resize
     Vec2 base_size;   // Resize: the size when the gesture began, patch units
     Vec2 view_offset; // Pan: the offset when the gesture began
+    bool from_inlet = false; // Connect: the wire is pulled from an inlet towards an outlet
 };
 
 class Canvas

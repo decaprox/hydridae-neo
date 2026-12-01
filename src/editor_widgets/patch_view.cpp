@@ -4,6 +4,8 @@
 #include <cmath>
 
 #include <QDragEnterEvent>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -368,8 +370,12 @@ void PatchView::draw_gestures(QPainter &p)
         if (!a)
             return;
         const Rect ra = node_rect(*a, ed_->view);
-        const Vec2 pa = outlet_pos(ra, d.from.port, a->ports.outlets.size(), ed_->view.zoom);
-        const auto path = route(pa, d.now, 0.5f, ra.x, ed_->view.zoom);
+        const auto path =
+            d.from_inlet
+                ? route(d.now, inlet_pos(ra, d.from.port, a->ports.inlets.size(), ed_->view.zoom),
+                        0.5f, ra.x, ed_->view.zoom)
+                : route(outlet_pos(ra, d.from.port, a->ports.outlets.size(), ed_->view.zoom),
+                        d.now, 0.5f, ra.x, ed_->view.zoom);
         QPainterPath pp(qp(path[0]));
         for (std::size_t i = 1; i < path.size(); ++i)
             pp.lineTo(qp(path[i]));
@@ -380,6 +386,39 @@ void PatchView::draw_gestures(QPainter &p)
 }
 
 // ------------------------------------------------------------------ events
+
+QString PatchView::tooltip_at(QPointF pos) const
+{
+    const auto &nodes = ed_->nodes();
+    if (const auto p = hit_port(nodes, ed_->view, v2(pos)))
+        return QString::fromStdString(port_tooltip(nodes[p->node_index], *p));
+    if (const auto i = hit_node(nodes, ed_->view, v2(pos))) {
+        const NodeView &n = nodes[*i];
+        if (n.error)
+            return QString::fromStdString(*n.error);
+        if (const NodeDoc *d = ed_->session().doc_for(n.ty)) {
+            QString t = QString::fromStdString(d->name + (d->args.empty() ? "" : " " + d->args));
+            if (!d->description.empty())
+                t += QLatin1Char('\n') + QString::fromStdString(d->description);
+            return t;
+        }
+    }
+    return {};
+}
+
+bool PatchView::event(QEvent *e)
+{
+    if (e->type() == QEvent::ToolTip) {
+        const auto *he = static_cast<QHelpEvent *>(e);
+        const QString tip = tooltip_at(he->pos());
+        if (tip.isEmpty())
+            QToolTip::hideText();
+        else
+            QToolTip::showText(he->globalPos(), tip, this);
+        return true;
+    }
+    return QWidget::event(e);
+}
 
 void PatchView::mousePressEvent(QMouseEvent *e)
 {
@@ -405,7 +444,28 @@ void PatchView::mouseMoveEvent(QMouseEvent *e)
 {
     cursor_ = e->position();
     canvas_.move(v2(e->position()));
+    update_cursor(e->position());
     update();
+}
+
+void PatchView::update_cursor(QPointF pos)
+{
+    // a port catches the pointer: a crosshair says that a wire can start (or end) here
+    Qt::CursorShape shape = Qt::ArrowCursor;
+    const Drag &d = canvas_.drag;
+    if (d.kind == Drag::Kind::Connect)
+        shape = Qt::CrossCursor;
+    else if (d.kind == Drag::Kind::Pan)
+        shape = Qt::ClosedHandCursor;
+    else if (d.kind == Drag::Kind::Resize)
+        shape = Qt::SizeFDiagCursor;
+    else if (d.kind == Drag::Kind::None && ed_->free()) {
+        if (const auto h = canvas_.resize_handle(); h && h->contains(v2(pos)))
+            shape = Qt::SizeFDiagCursor;
+        else if (hit_port(ed_->nodes(), ed_->view, v2(pos)))
+            shape = Qt::CrossCursor;
+    }
+    setCursor(shape);
 }
 
 void PatchView::mouseReleaseEvent(QMouseEvent *e)
@@ -414,6 +474,7 @@ void PatchView::mouseReleaseEvent(QMouseEvent *e)
                : e->button() == Qt::MiddleButton ? Button::Middle
                                                  : Button::Right;
     canvas_.release(v2(e->position()), b);
+    update_cursor(e->position());
     refresh();
 }
 
@@ -506,7 +567,118 @@ void PatchView::open_box_editor()
     box_->show();
     box_->setFocus();
     box_->selectAll();
+    box_->installEventFilter(this);
     connect(box_.get(), &QLineEdit::returnPressed, this, [this] { close_box_editor(true); });
+    connect(box_.get(), &QLineEdit::textChanged, this, [this] { update_suggestions(); });
+    if (!sugg_) { // created once, shared by all the editors
+        sig_ = new QLabel(this);
+        sig_->setObjectName(QStringLiteral("signature"));
+        sig_->setTextFormat(Qt::PlainText);
+        sig_->hide();
+        sugg_ = new QListWidget(this);
+        sugg_->setObjectName(QStringLiteral("suggestions"));
+        sugg_->setFocusPolicy(Qt::NoFocus);
+        sugg_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        sugg_->hide();
+        connect(sugg_, &QListWidget::itemClicked, this, [this](QListWidgetItem *) {
+            accept_suggestion();
+            if (box_)
+                box_->setFocus();
+        });
+    }
+    update_suggestions();
+}
+
+// The signature of the node typed and the suggestions under the box (06 §6).
+void PatchView::update_suggestions()
+{
+    if (!box_ || !sugg_)
+        return;
+    hint_ = box_hint(ed_->session().node_types, box_->text().toStdString());
+    const QRect g = box_->geometry();
+    int y = g.bottom() + 2;
+    if (hint_.signature.empty()) {
+        sig_->hide();
+    } else {
+        QString t = QString::fromStdString(hint_.signature);
+        if (!hint_.summary.empty())
+            t += QStringLiteral("  —  ") + QString::fromStdString(hint_.summary);
+        sig_->setText(sig_->fontMetrics().elidedText(t, Qt::ElideRight, g.width() * 2));
+        sig_->adjustSize();
+        sig_->move(g.left(), y);
+        sig_->raise();
+        sig_->show();
+        y += sig_->height() + 2;
+    }
+    sugg_->clear();
+    for (const editor::Suggestion &s : hint_.items) {
+        QString t = QString::fromStdString(s.label);
+        if (!s.description.empty())
+            t += QStringLiteral("  —  ") + QString::fromStdString(s.description);
+        auto *it = new QListWidgetItem(t, sugg_);
+        it->setData(Qt::UserRole, QString::fromStdString(s.insert));
+    }
+    if (hint_.items.empty()) {
+        sugg_->hide();
+        return;
+    }
+    const int rows = static_cast<int>(hint_.items.size());
+    sugg_->setGeometry(g.left(), y, std::max(g.width(), 260),
+                       rows * (sugg_->fontMetrics().height() + 10) + 6);
+    sugg_->raise();
+    sugg_->show();
+}
+
+// Tab (or a click): the chosen suggestion, else the first, replaces the word and adds a space.
+void PatchView::accept_suggestion()
+{
+    if (!box_ || !sugg_ || hint_.items.empty())
+        return;
+    const int row = std::max(sugg_->currentRow(), 0);
+    if (row >= static_cast<int>(hint_.items.size()))
+        return;
+    box_->setText(QString::fromStdString(hint_.head + hint_.items[static_cast<std::size_t>(row)].insert) +
+                  QLatin1Char(' '));
+    box_->setCursorPosition(static_cast<int>(box_->text().size()));
+}
+
+bool PatchView::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == box_.get() && e->type() == QEvent::KeyPress) {
+        auto *k = static_cast<QKeyEvent *>(e);
+        const bool open = sugg_ && sugg_->isVisible() && sugg_->count() > 0;
+        switch (k->key()) {
+        case Qt::Key_Down:
+        case Qt::Key_Up:
+            if (open) {
+                const int n = sugg_->count();
+                int r = sugg_->currentRow();
+                r = k->key() == Qt::Key_Down ? (r + 1) % n : (r <= 0 ? n - 1 : r - 1);
+                sugg_->setCurrentRow(r);
+                return true;
+            }
+            break;
+        case Qt::Key_Tab:
+            if (open) {
+                accept_suggestion();
+                return true;
+            }
+            break;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            if (open && sugg_->currentRow() >= 0) { // a row picked with the arrows
+                accept_suggestion();
+                return true;
+            }
+            break;
+        case Qt::Key_Escape:
+            close_box_editor(false);
+            return true;
+        default:
+            break;
+        }
+    }
+    return QWidget::eventFilter(o, e);
 }
 
 void PatchView::close_box_editor(bool accept)
@@ -520,6 +692,10 @@ void PatchView::close_box_editor(bool accept)
     QLineEdit *dying = box_.release();
     dying->hide();
     dying->deleteLater();
+    if (sugg_)
+        sugg_->hide();
+    if (sig_)
+        sig_->hide();
     if (accept)
         canvas_.commit_box_edit(text);
     else

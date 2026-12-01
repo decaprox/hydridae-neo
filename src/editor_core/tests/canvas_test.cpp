@@ -140,6 +140,33 @@ TEST_CASE("an outlet dragged to an inlet of another node connects", "[canvas]")
     REQUIRE(r.s.snapshot.connections.size() == 1);
 }
 
+TEST_CASE("a wire can start at an inlet and end near an outlet; ports catch from a distance",
+          "[canvas]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 0, 0);
+    const NodeId b = r.add("print", 0, 100);
+    const Rect ra = node_rect(*r.s.snapshot.node(a), r.ed.view);
+    const Rect rb = node_rect(*r.s.snapshot.node(b), r.ed.view);
+    const Vec2 out = outlet_pos(ra, 0, 1, 1.0f);
+    const Vec2 in = inlet_pos(rb, 0, 1, 1.0f);
+    // pressed 7 px above the inlet (outside the box) and 6 px beside it: still the inlet
+    r.cv.press({in.x + 6, in.y - 7}, Button::Left);
+    REQUIRE(r.cv.drag.kind == Drag::Kind::Connect);
+    REQUIRE(r.cv.drag.from_inlet);
+    // let go 8 px below the outlet: still the outlet
+    r.cv.move({out.x, out.y + 8});
+    r.cv.release({out.x - 5, out.y + 8}, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.connections.size() == 1);
+    const Connection &c = r.s.snapshot.connections[0];
+    REQUIRE(c.from.node == a);
+    REQUIRE(c.to.node == b);
+    // from an inlet to an inlet: nothing
+    r.drag({in.x, in.y - 2}, {in.x + 1, in.y - 3});
+    REQUIRE(r.s.snapshot.connections.size() == 1);
+}
+
 TEST_CASE("a rubber band selects what it touches and adds to the selection", "[canvas]")
 {
     Rig r;

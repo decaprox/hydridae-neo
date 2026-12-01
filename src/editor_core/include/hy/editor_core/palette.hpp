@@ -43,6 +43,33 @@ struct Section
 std::vector<Section> palette_sections(const std::vector<NodeDoc> &types,
                                       const std::vector<const NodeDoc *> &hits, bool empty_query);
 
+/// One line of the box editor's list.
+struct Suggestion
+{
+    std::string insert; // what replaces the word being typed
+    std::string label;  // what the list shows
+    std::string description;
+};
+
+/// What the box editor offers for the text typed so far (06 §6).
+struct BoxHint
+{
+    std::vector<Suggestion> items; // at most `max_suggestions`
+    std::string head;              // the text before the word that `insert` replaces
+    std::string signature;         // "metro <interval-ms>  @attr …" of the node typed, or ""
+    std::string summary;           // its description
+};
+inline constexpr std::size_t max_suggestions = 8;
+
+/// The `@attributes` a node type mentions in its description (`@min @max …`), in order, without
+/// duplicates.
+std::vector<std::string> doc_attributes(const NodeDoc &doc);
+
+/// Suggestions for the text of a box: while the first word is typed — names and aliases starting
+/// with it, by `(length, name)`; after it — the signature of the node, and for a word starting
+/// with `@` the attributes of the node that start with it.
+BoxHint box_hint(const std::vector<NodeDoc> &types, std::string_view text);
+
 /// The position of a click to add an object: the middle-ish of the visible area
 /// (`0.4 w, 0.35 h` in screen terms, converted by the caller) shifted by `(18 k, 26 k)` with
 /// `k = added % 8`.

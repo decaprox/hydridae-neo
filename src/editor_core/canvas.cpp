@@ -67,14 +67,16 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
         return;
     }
     if (ed_->free()) {
-        if (const auto port = hit_port(nodes, ed_->view, pos); port && port->is_outlet) {
+        if (const auto port = hit_port(nodes, ed_->view, pos)) {
+            // a wire can be pulled from an outlet to an inlet, or from an inlet to an outlet
             drag = {Drag::Kind::Connect,
                     pos,
                     pos,
                     PortRef{nodes[port->node_index].id, static_cast<std::uint16_t>(port->port)},
                     {},
                     {},
-                    {}};
+                    {},
+                    !port->is_outlet};
             return;
         }
     }
@@ -214,10 +216,11 @@ void Canvas::release(Vec2 pos, Button button)
     }
     case Drag::Kind::Connect: {
         const auto port = hit_port(ed_->nodes(), ed_->view, pos);
-        if (port && !port->is_outlet) {
-            const NodeView &to = ed_->nodes()[port->node_index];
-            if (to.id != d.from.node)
-                ed_->connect(d.from, PortRef{to.id, static_cast<std::uint16_t>(port->port)});
+        if (port && port->is_outlet == d.from_inlet) { // the other end must be of the other kind
+            const NodeView &other = ed_->nodes()[port->node_index];
+            const PortRef there{other.id, static_cast<std::uint16_t>(port->port)};
+            if (other.id != d.from.node)
+                d.from_inlet ? ed_->connect(there, d.from) : ed_->connect(d.from, there);
         }
         break;
     }

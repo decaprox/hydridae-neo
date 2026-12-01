@@ -159,6 +159,10 @@ TEST_CASE("hit testing goes from the top: ports first by distance, nodes by the 
     REQUIRE(out->node_index == 0);
     REQUIRE(out->is_outlet);
     REQUIRE_FALSE(hit_port(nodes, v, {14, 60}).has_value());
+    // the catching area is wider than the mark: 9 px beside, 8 px below an outlet
+    REQUIRE(hit_port(nodes, v, {14.5f + 9, 38}).has_value());
+    REQUIRE_FALSE(hit_port(nodes, v, {14.5f + 11, 30}).has_value());
+    REQUIRE_FALSE(hit_port(nodes, v, {14.5f, 40}).has_value());
     const auto in = hit_port(nodes, v, {16, 80});
     REQUIRE(in.has_value());
     REQUIRE(in->node_index == 1);
@@ -195,4 +199,16 @@ TEST_CASE("a note lies under every other object", "[geometry]")
     REQUIRE(hit_node(nodes, v, {30, 30}) == std::optional<std::size_t>(0)); // both: the slider
     REQUIRE(hit_node(nodes, v, {5, 5}) == std::optional<std::size_t>(1));   // only the note
     REQUIRE(widget_size(note).x > 0);
+}
+
+TEST_CASE("a port tooltip names the kind, the index, the name and the type", "[geometry]")
+{
+    NodeView n = node("metro 100", 2, 1);
+    n.ports.inlets[0] = PortSpec{"on", PortType::Bool, true, "start or stop"};
+    n.ports.inlets[1] = PortSpec{"interval", PortType::Float, false, ""};
+    n.ports.outlets[0] = PortSpec{"tick", PortType::Bang, false, "each beat"};
+    REQUIRE(port_tooltip(n, {0, false, 0}) == "hot inlet 0: on (bool)\nstart or stop");
+    REQUIRE(port_tooltip(n, {0, false, 1}) == "cold inlet 1: interval (float)");
+    REQUIRE(port_tooltip(n, {0, true, 0}) == "outlet 0: tick (bang)\neach beat");
+    REQUIRE(port_tooltip(n, {0, true, 5}).empty());
 }

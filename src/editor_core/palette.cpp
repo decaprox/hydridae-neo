@@ -139,6 +139,88 @@ std::vector<Section> palette_sections(const std::vector<NodeDoc> &types,
     return out;
 }
 
+std::vector<std::string> doc_attributes(const NodeDoc &doc)
+{
+    std::vector<std::string> out;
+    const std::string &d = doc.description;
+    for (std::size_t i = 0; i < d.size(); ++i) {
+        if (d[i] != '@' || (i > 0 && (std::isalnum(static_cast<unsigned char>(d[i - 1])) != 0)))
+            continue;
+        std::size_t j = i + 1;
+        while (j < d.size() && (std::isalnum(static_cast<unsigned char>(d[j])) != 0 || d[j] == '_'))
+            ++j;
+        if (j == i + 1)
+            continue;
+        std::string name = d.substr(i, j - i);
+        if (std::ranges::find(out, name) == out.end())
+            out.push_back(std::move(name));
+    }
+    return out;
+}
+
+namespace {
+
+const NodeDoc *find_type(const std::vector<NodeDoc> &types, std::string_view word)
+{
+    for (const NodeDoc &d : types)
+        if (d.name == word || std::ranges::find(d.aliases, word) != d.aliases.end())
+            return &d;
+    return nullptr;
+}
+
+} // namespace
+
+BoxHint box_hint(const std::vector<NodeDoc> &types, std::string_view text)
+{
+    BoxHint out;
+    const std::size_t sp = text.find(' ');
+    if (sp == std::string_view::npos) {
+        const std::string w = lower(text);
+        std::vector<std::pair<std::string, const NodeDoc *>> hits;
+        for (const NodeDoc &d : types) {
+            if (lower(d.name).starts_with(w))
+                hits.emplace_back(d.name, &d);
+            for (const std::string &a : d.aliases)
+                if (lower(a).starts_with(w))
+                    hits.emplace_back(a, &d);
+        }
+        std::ranges::sort(hits, [](const auto &a, const auto &b) {
+            return std::pair(a.first.size(), a.first) < std::pair(b.first.size(), b.first);
+        });
+        if (!w.empty())
+            for (const auto &[name, d] : hits) {
+                if (out.items.size() >= max_suggestions)
+                    break;
+                out.items.push_back({name, name == d->name ? name : name + " → " + d->name,
+                                     d->description});
+            }
+        if (const NodeDoc *d = find_type(types, text)) {
+            out.signature = d->name + (d->args.empty() ? "" : " " + d->args);
+            out.summary = d->description;
+        }
+        return out;
+    }
+    const NodeDoc *d = find_type(types, text.substr(0, sp));
+    if (!d)
+        return out;
+    out.signature = d->name + (d->args.empty() ? "" : " " + d->args);
+    for (const std::string &a : doc_attributes(*d))
+        out.signature += " " + a;
+    out.summary = d->description;
+    const std::size_t last = text.rfind(' ');
+    const std::string_view word = text.substr(last + 1);
+    out.head = std::string(text.substr(0, last + 1));
+    if (word.starts_with('@')) {
+        for (const std::string &a : doc_attributes(*d)) {
+            if (out.items.size() >= max_suggestions)
+                break;
+            if (lower(a).starts_with(lower(word)) && a != word)
+                out.items.push_back({a, a, ""});
+        }
+    }
+    return out;
+}
+
 Shift add_shift(std::size_t added) noexcept
 {
     const auto k = static_cast<float>(added % 8);

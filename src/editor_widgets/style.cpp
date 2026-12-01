@@ -78,6 +78,9 @@ QTabBar::tab { background: transparent; padding: 5px 12px; border-bottom: 2px so
 QTabBar::tab:selected { border-bottom-color: %3; }
 QSplitter::handle { background: %5; }
 QScrollArea { border: none; background: transparent; }
+QListWidget#suggestions { background: %6; border: 1px solid %5; border-radius: 4px; }
+QListWidget#suggestions::item:selected { background: %11; }
+QLabel#signature { background: %6; border: 1px solid %5; border-radius: 4px; padding: 2px 6px; color: %8; }
 
 QScrollBar:vertical { background: transparent; width: %13px; margin: 0; }
 QScrollBar:horizontal { background: transparent; height: %13px; margin: 0; }

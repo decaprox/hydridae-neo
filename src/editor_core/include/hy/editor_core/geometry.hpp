@@ -40,7 +40,11 @@ inline constexpr float port_w = 9;
 inline constexpr float port_h = 3;
 inline constexpr float port_spacing = 18;
 inline constexpr float font_size = 12;
-inline constexpr float port_hit = 7;   // radius, in screen pixels
+// The area that catches a port (screen pixels, owner's request 2026-12-01: no need to hit the
+// 9x3 mark exactly): half the width, and how far it reaches outside / inside the box edge.
+inline constexpr float port_hit_x = 10;
+inline constexpr float port_hit_outside = 9;
+inline constexpr float port_hit_inside = 6;
 inline constexpr float conn_hit = 4;   // distance to a connection, in screen pixels
 inline constexpr float route_min = 10; // patch units
 inline constexpr float min_zoom = 0.25f;
@@ -104,8 +108,9 @@ std::vector<float> fan_out_fractions(float ax, const std::vector<float> &bx);
 /// The distance from `p` to the nearest segment of the polyline.
 float distance_to_route(Vec2 p, const std::vector<Vec2> &route);
 
-/// The topmost port whose centre is within `port_hit` of the screen point `p`, among the ports of
-/// the given nodes (drawn in order: the last one is on top). `nodes` are the snapshot's nodes.
+/// The topmost port whose catching area (`port_hit_*` around the port's mark) holds the screen
+/// point `p`, the nearest one of the node; among the ports of the given nodes (drawn in order:
+/// the last one is on top). `nodes` are the snapshot's nodes.
 struct PortRef2
 {
     std::size_t node_index = 0; // into `nodes`
@@ -115,6 +120,10 @@ struct PortRef2
 };
 std::optional<PortRef2> hit_port(const std::vector<protocol::NodeView> &nodes, const View &v,
                                  Vec2 p);
+/// The tooltip of a port (06 §5): `inlet|hot inlet|cold inlet|outlet N: name (type)`, then the
+/// description of the port on the next line.
+std::string port_tooltip(const protocol::NodeView &n, const PortRef2 &p);
+
 /// The index of the topmost node whose box contains `p`.
 std::optional<std::size_t> hit_node(const std::vector<protocol::NodeView> &nodes, const View &v,
                                     Vec2 p);

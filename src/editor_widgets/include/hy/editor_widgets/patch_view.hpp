@@ -5,7 +5,9 @@
 
 #include <memory>
 
+#include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QWidget>
 
 #include "hy/editor_core/canvas.hpp"
@@ -27,11 +29,18 @@ public:
     void refresh();
     /// The box editor over the canvas, if it is open.
     QLineEdit *box_editor() const noexcept { return box_.get(); }
+    /// The list of suggestions under the box editor (06 §6), and the signature line over it.
+    QListWidget *box_suggestions() const noexcept { return sugg_; }
+    QLabel *box_signature() const noexcept { return sig_; }
+    /// What the tooltip over the canvas point `pos` would say ("" for none).
+    QString tooltip_at(QPointF pos) const;
     /// The palette entry being dragged over the canvas ("ghost"): its type and position, if any.
     const QString &ghost_type() const noexcept { return ghost_type_; }
     QPointF ghost_pos() const noexcept { return ghost_pos_; }
 
 protected:
+    bool event(QEvent *) override;
+    bool eventFilter(QObject *, QEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseDoubleClickEvent(QMouseEvent *) override;
@@ -46,6 +55,9 @@ protected:
 
 private:
     void open_box_editor();
+    void update_suggestions();
+    void accept_suggestion();
+    void update_cursor(QPointF pos);
     void close_box_editor(bool accept);
     void draw_grid(QPainter &p);
     void draw_connections(QPainter &p);
@@ -57,6 +69,9 @@ private:
     editor::Canvas canvas_;
     editor::Look look_ = editor::Look::graphite();
     std::unique_ptr<QLineEdit> box_;
+    QListWidget *sugg_ = nullptr;
+    QLabel *sig_ = nullptr;
+    editor::BoxHint hint_;
     QPointF cursor_;
     FlashTracker flash_;
     QString ghost_type_;

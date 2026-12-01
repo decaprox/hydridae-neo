@@ -192,18 +192,44 @@ std::optional<PortRef2> hit_port(const std::vector<NodeView> &nodes, const View 
             if (is_underlay(n) != under)
                 continue;
             const Rect r = node_rect(n, v);
+            std::optional<PortRef2> best;
+            float best_d = 1e30f;
             for (const bool outlet : {false, true}) {
                 const std::size_t count = outlet ? n.ports.outlets.size() : n.ports.inlets.size();
                 for (std::size_t k = 0; k < count; ++k) {
                     const Vec2 c = outlet ? outlet_pos(r, k, count, v.zoom)
                                           : inlet_pos(r, k, count, v.zoom);
-                    const float dx = c.x - p.x, dy = c.y - p.y;
-                    if (std::sqrt(dx * dx + dy * dy) <= port_hit)
-                        return PortRef2{i, outlet, k};
+                    const float dx = p.x - c.x, dy = p.y - c.y;
+                    // an inlet sits on the top edge (the box is below it), an outlet on the bottom
+                    const float up = outlet ? port_hit_inside : port_hit_outside;
+                    const float down = outlet ? port_hit_outside : port_hit_inside;
+                    if (std::fabs(dx) > port_hit_x || dy < -up || dy > down)
+                        continue;
+                    const float d = dx * dx + dy * dy;
+                    if (d < best_d) {
+                        best_d = d;
+                        best = PortRef2{i, outlet, k};
+                    }
                 }
             }
+            if (best)
+                return best;
         }
     return std::nullopt;
+}
+
+std::string port_tooltip(const NodeView &n, const PortRef2 &p)
+{
+    const auto &list = p.is_outlet ? n.ports.outlets : n.ports.inlets;
+    if (p.port >= list.size())
+        return {};
+    const PortSpec &spec = list[p.port];
+    std::string kind = p.is_outlet ? "outlet" : spec.hot ? "hot inlet" : "cold inlet";
+    std::string out = kind + " " + std::to_string(p.port) + ": " + spec.name + " (" +
+                      std::string(port_type_name(spec.ty)) + ")";
+    if (!spec.description.empty())
+        out += "\n" + spec.description;
+    return out;
 }
 
 std::optional<std::size_t> hit_node(const std::vector<NodeView> &nodes, const View &v, Vec2 p)
