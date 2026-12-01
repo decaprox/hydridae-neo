@@ -145,6 +145,220 @@ Ports keyed_ports(std::span<const Value> keys, std::string_view what)
     return p.outlet("else", PortType::Any, "unmatched input");
 }
 
+// -------------------------------------------------------------------------------------- route
+
+/// One value from the tail of a list (02 §2.2).
+Value rest_of(std::span<const Value> items)
+{
+    return Value::rest_of(items);
+}
+
+class Route final : public Node
+{
+public:
+    explicit Route(std::vector<Value> keys)
+        : keys_(std::move(keys))
+    {}
+    void on_input(Ctx &ctx, std::size_t, Value value) override
+    {
+        Value head = value;
+        Value rest = Value::bang();
+        if (const auto *l = value.get_if<ListPtr>(); l && !(*l)->empty()) {
+            head = (**l)[0];
+            rest = rest_of(std::span<const Value>(**l).subspan(1));
+        }
+        for (std::size_t i = 0; i < keys_.size(); ++i) {
+            if (loose_eq(keys_[i], head)) {
+                ctx.emit(i, std::move(rest));
+                return;
+            }
+        }
+        ctx.emit(keys_.size(), std::move(value));
+    }
+
+private:
+    std::vector<Value> keys_;
+};
+
+// --------------------------------------------------------------------------------------- gate
+
+/// Left (cold): 0 closes, k opens outlet k. Right (hot): data.
+class Gate final : public Node
+{
+public:
+    Gate(std::int64_t open, std::int64_t outlets)
+        : open_(open)
+        , outlets_(outlets)
+    {}
+    void on_input(Ctx &ctx, std::size_t inlet, Value value) override
+    {
+        if (inlet == 0) {
+            if (const auto k = to_i64(value))
+                open_ = std::clamp<std::int64_t>(*k, 0, outlets_);
+            else
+                ctx.error("gate control must be a number, got " + quoted(value));
+        } else if (open_ > 0) {
+            ctx.emit(static_cast<std::size_t>(open_ - 1), std::move(value));
+        }
+    }
+
+private:
+    std::int64_t open_, outlets_;
+};
+
+// ----------------------------------------------------------------------------- pack / unpack
+
+class Pack final : public Node
+{
+public:
+    explicit Pack(std::vector<Value> init)
+        : init_(std::move(init))
+    {}
+    void on_start(Ctx &ctx) override
+    {
+        for (std::size_t i = 0; i < init_.size(); ++i)
+            ctx.set_input(i, init_[i]);
+    }
+    void on_input(Ctx &ctx, std::size_t inlet, Value value) override
+    {
+        if (inlet == 0 && value == Value::bang())
+            fire(ctx, 0);
+        else if (ctx.accept(inlet, std::move(value)))
+            fire(ctx, inlet);
+    }
+    void fire(Ctx &ctx, std::size_t) override
+    {
+        std::vector<Value> items;
+        for (std::size_t i = 0; i < init_.size(); ++i) {
+            const Value *v = ctx.input(i);
+            items.push_back(v ? *v : Value::from(0));
+        }
+        ctx.emit(0, Value::list(std::move(items)));
+    }
+
+private:
+    std::vector<Value> init_;
+};
+
+class Unpack final : public Node
+{
+public:
+    explicit Unpack(std::size_t n)
+        : n_(n)
+    {}
+    void on_input(Ctx &ctx, std::size_t, Value value) override
+    {
+        if (const auto *l = value.get_if<ListPtr>()) {
+            const std::size_t count = std::min(n_, (*l)->size());
+            for (std::size_t i = count; i-- > 0;) // right to left
+                ctx.emit(i, (**l)[i]);
+        } else {
+            ctx.emit(0, std::move(value));
+        }
+    }
+
+private:
+    std::size_t n_;
+};
+
+// --------------------------------------------------------------------------------------- change
+
+class Change final : public Node
+{
+public:
+    explicit Change(std::optional<Value> initial)
+        : last_(std::move(initial))
+    {}
+    void on_input(Ctx &ctx, std::size_t, Value value) override
+    {
+        if (last_ && loose_eq(*last_, value))
+            return;
+        last_ = value;
+        ctx.emit(0, std::move(value));
+    }
+
+private:
+    std::optional<Value> last_;
+};
+
+// ------------------------------------------------------------------------------- get / join
+
+/// Takes a field of a dict (by key) or an element of a list (by index, negative from the end).
+class Get final : public Node
+{
+public:
+    explicit Get(Value key)
+        : key_(std::move(key))
+    {}
+    void on_input(Ctx &ctx, std::size_t inlet, Value value) override
+    {
+        if (inlet == 1) {
+            key_ = std::move(value);
+            return;
+        }
+        std::optional<Value> found;
+        if (const auto *d = value.get_if<DictPtr>()) {
+            const auto it = (*d)->find(Symbol::intern(to_string(key_)));
+            if (it != (*d)->end())
+                found = it->second;
+        } else if (const auto *l = value.get_if<ListPtr>()) {
+            if (auto i = key_.as_i64()) {
+                const auto len = static_cast<std::int64_t>((*l)->size());
+                if (*i < 0)
+                    *i += len;
+                if (*i >= 0 && *i < len)
+                    found = (**l)[static_cast<std::size_t>(*i)];
+            }
+        }
+        if (found)
+            ctx.emit(0, std::move(*found));
+        else
+            ctx.emit(1, std::move(value));
+    }
+
+private:
+    Value key_;
+};
+
+std::string text_of(const Value &v)
+{
+    if (const auto *s = v.get_if<StringPtr>())
+        return **s;
+    return to_string(v);
+}
+
+/// Joins a list into one string (`192.168.1.5 9000` -> `192.168.1.5:9000` with `join :`).
+class Join final : public Node
+{
+public:
+    explicit Join(std::string sep)
+        : sep_(std::move(sep))
+    {}
+    void on_input(Ctx &ctx, std::size_t inlet, Value value) override
+    {
+        if (inlet == 1) {
+            sep_ = to_string(value);
+            return;
+        }
+        std::string text;
+        if (const auto *l = value.get_if<ListPtr>()) {
+            bool first = true;
+            for (const Value &v : **l) {
+                if (!first)
+                    text += sep_;
+                first = false;
+                text += text_of(v);
+            }
+        } else {
+            text = text_of(value);
+        }
+        ctx.emit(0, Value::symbol(text));
+    }
+
+private:
+    std::string sep_;
+};
+
 // ----------------------------------------------------------------------------------- counter
 
 class Counter final : public Node
@@ -187,8 +401,11 @@ private:
 
 } // namespace
 
+void register_flow_rest(Registry &r);
+
 void register_flow(Registry &r)
 {
+    register_flow_rest(r);
     r.add(
         NodeDoc("trigger", "flow",
                 "Sends the input to all outlets right to left. Arguments: b (bang), f, i, s, l "
@@ -238,6 +455,97 @@ void register_flow(Registry &r)
                                                .outlet("wrap", PortType::Bang, "on wrap-around"),
                                            min, max);
         });
+}
+
+void register_flow_rest(Registry &r)
+{
+    r.add(NodeDoc(
+              "get", "flow",
+              "Field of a dict by key, or list element by index (negative from the end); not found "
+              "\xe2\x86\x92 right outlet.")
+              .with_args("<key or index>"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              if (args.empty())
+                  return std::unexpected("key or index expected");
+              return Instance::make<Get>(
+                  Ports()
+                      .hot("in", PortType::Any, "dict or list")
+                      .cold("key", PortType::Any, "")
+                      .outlet("value", PortType::Any, "")
+                      .outlet("missing", PortType::Any, "input when not found"),
+                  args[0]);
+          });
+    r.add(NodeDoc("join", "flow", "Joins a list into one symbol with a separator (default space).")
+              .with_args("[separator]"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              const std::string sep = args.empty() ? " " : text_of(args[0]);
+              return Instance::make<Join>(Ports()
+                                              .hot("list", PortType::Any, "")
+                                              .cold("separator", PortType::Any, "")
+                                              .outlet("text", PortType::Symbol, ""),
+                                          sep);
+          });
+    r.add(NodeDoc(
+              "route", "flow",
+              "Routes a list by its first element: matching outlet gets the rest, last outlet gets "
+              "the rest.")
+              .with_args("<key>\xe2\x80\xa6"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              if (args.empty())
+                  return std::unexpected("at least one key expected");
+              return Instance::make<Route>(keyed_ports(args, "rest of messages starting with"),
+                                           std::vector<Value>(args.begin(), args.end()));
+          });
+    r.add(NodeDoc("gate", "flow",
+                  "Passes the right input to the outlet selected by the left input (0 = closed). "
+                  "Used as a "
+                  "switch: the control picks the branch.")
+              .alias("switch")
+              .with_args("[outlets=1] [initial=0]"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              const std::int64_t n =
+                  std::max<std::int64_t>(args.size() > 0 ? args[0].as_i64().value_or(1) : 1, 1);
+              const std::int64_t open = std::clamp<std::int64_t>(
+                  args.size() > 1 ? args[1].as_i64().value_or(0) : 0, 0, n);
+              Ports p = Ports()
+                            .cold("control", PortType::Number, "0 closes, k opens outlet k")
+                            .hot("data", PortType::Any, "");
+              for (std::int64_t i = 1; i <= n; ++i)
+                  p = p.outlet(std::to_string(i), PortType::Any, "");
+              return Instance::make<Gate>(std::move(p), open, n);
+          });
+    r.add(NodeDoc("pack", "flow",
+                  "Combines inputs into a list. Left inlet outputs, others store; bang re-sends.")
+              .with_args("[initial\xe2\x80\xa6]"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              std::vector<Value> init(args.begin(), args.end());
+              if (init.empty())
+                  init = {Value::from(0), Value::from(0)};
+              Ports p = Ports().hot("0", PortType::Any, "element 0, outputs the list");
+              for (std::size_t i = 1; i < init.size(); ++i)
+                  p = p.cold(std::to_string(i), PortType::Any, "element " + std::to_string(i));
+              p = p.outlet("list", PortType::List, "");
+              return Instance::make<Pack>(std::move(p), std::move(init));
+          });
+    r.add(NodeDoc("unpack", "flow", "Splits a list to outlets, right to left.")
+              .with_args("[placeholder\xe2\x80\xa6] (one outlet per argument, default 2)"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              const std::size_t n = args.empty() ? 2 : args.size();
+              Ports p = Ports().hot("list", PortType::Any, "");
+              for (std::size_t i = 0; i < n; ++i)
+                  p = p.outlet(std::to_string(i), PortType::Any, "");
+              return Instance::make<Unpack>(std::move(p), n);
+          });
+    r.add(NodeDoc("change", "flow", "Passes the input only if it differs from the previous one.")
+              .with_args("[initial]"),
+          [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
+              std::optional<Value> initial;
+              if (!args.empty())
+                  initial = args[0];
+              return Instance::make<Change>(
+                  Ports().hot("in", PortType::Any, "").outlet("out", PortType::Any, ""),
+                  std::move(initial));
+          });
 }
 
 } // namespace hy::nodes_std

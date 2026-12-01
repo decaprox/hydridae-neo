@@ -36,7 +36,7 @@ using Times = std::vector<double>;
 TEST_CASE("every node has docs and can be created with defaults", "[nodes]")
 {
     const Registry reg = nodes_std::make_registry();
-    const std::vector<std::string> needs_args{"select", "value", "clone"};
+    const std::vector<std::string> needs_args{"route", "select", "get", "value", "clone"};
     std::size_t checked = 0;
     for (const NodeDoc *doc : reg.docs()) {
         REQUIRE_FALSE(doc->description.empty());
@@ -480,4 +480,161 @@ TEST_CASE("inlet and outlet pass their input on; a subpatch uses them as ports",
 
     // clone without arguments cannot be created
     REQUIRE(hh.engine.node_error(hh.add("clone")) != nullptr);
+}
+
+// --- M3-01: the rest of `flow` ----------------------------------------------------------------
+
+TEST_CASE("route: by the first element of a list", "[nodes][flow]")
+{
+    Harness hh = h();
+    const NodeId r = hh.add("route volt amp");
+    const auto v = hh.probe(r, 0);
+    const auto a = hh.probe(r, 1);
+    const auto other = hh.probe(r, 2);
+    hh.send(r, 0, Value::list({Value::symbol("volt"), F(1.2)}));
+    hh.send(r, 0, Value::symbol("amp"));
+    hh.send(r, 0, Value::list({Value::symbol("ohm"), I(3)}));
+    REQUIRE(v.take() == std::vector<Value>{F(1.2)});
+    REQUIRE(a.take() == std::vector<Value>{Value::bang()});
+    REQUIRE(other.take() == std::vector<Value>{Value::list({Value::symbol("ohm"), I(3)})});
+    // several elements after the key stay a list; an empty list is not a key
+    hh.send(r, 0, Value::list({Value::symbol("volt"), I(1), I(2)}));
+    REQUIRE(v.take() == std::vector<Value>{Value::list({I(1), I(2)})});
+    hh.send(r, 0, Value::list({}));
+    REQUIRE(other.take() == std::vector<Value>{Value::list({})});
+    REQUIRE(hh.engine.ports(r)->outlets[0].description == "rest of messages starting with `volt`");
+    REQUIRE(*hh.error(hh.add("route")) == "cannot create `route`: at least one key expected");
+}
+
+TEST_CASE("gate routes by control", "[nodes][flow]")
+{
+    Harness hh = h();
+    const NodeId g = hh.add("gate 2");
+    const auto o1 = hh.probe(g, 0);
+    const auto o2 = hh.probe(g, 1);
+    hh.send(g, 1, I(1)); // closed
+    hh.send(g, 0, I(2));
+    hh.send(g, 1, I(2));
+    hh.send(g, 0, Value::from(true));
+    hh.send(g, 1, I(3));
+    REQUIRE(o1.take() == ints({3}));
+    REQUIRE(o2.take() == ints({2}));
+    // out of range is clamped: 9 -> the last outlet, -4 -> closed
+    hh.send(g, 0, I(9));
+    hh.send(g, 1, I(4));
+    REQUIRE(o2.take() == ints({4}));
+    hh.send(g, 0, I(-4));
+    hh.send(g, 1, I(5));
+    REQUIRE(o1.values().empty());
+    REQUIRE(o2.values().empty());
+    // the initial state and the alias
+    const NodeId open = hh.add("switch 3 2");
+    REQUIRE(hh.engine.ports(open)->outlets.size() == 3);
+    const auto p = hh.probe(open, 1);
+    hh.send(open, 1, I(7));
+    REQUIRE(p.take() == ints({7}));
+    // `gate` alone has one outlet
+    REQUIRE(hh.engine.ports(hh.add("gate"))->outlets.size() == 1);
+}
+
+TEST_CASE("pack and unpack", "[nodes][flow]")
+{
+    Harness hh = h();
+    const NodeId p = hh.add("pack 0 0.5 x");
+    const auto out = hh.probe(p, 0);
+    hh.send(p, 2, Value::symbol("y"));
+    hh.send(p, 0, I(1));
+    hh.bang(p);
+    const Value expected = Value::list({I(1), F(0.5), Value::symbol("y")});
+    REQUIRE(out.take() == std::vector<Value>{expected, expected});
+    hh.journal(); // clear entries from the pack probe
+
+    const NodeId u = hh.add("unpack a b c");
+    hh.probe_labeled(u, 0, "0");
+    hh.probe_labeled(u, 1, "1");
+    hh.probe_labeled(u, 2, "2");
+    hh.send(u, 0, expected);
+    std::vector<std::string> order;
+    for (const auto &[label, v] : hh.journal())
+        order.push_back(label);
+    REQUIRE(order == Lines{"2", "1", "0"});
+
+    // extra elements are dropped, missing ones are not sent, a non-list goes to outlet 0
+    hh.send(u, 0, Value::list({I(1), I(2), I(3), I(4)}));
+    REQUIRE(hh.journal().size() == 3);
+    hh.send(u, 0, Value::list({I(1)}));
+    REQUIRE(hh.journal().size() == 1);
+    hh.send(u, 0, I(9));
+    const auto j = hh.journal();
+    REQUIRE(j.size() == 1);
+    REQUIRE(j[0].first == "0");
+    // defaults: pack has two slots (0 0), unpack two outlets
+    const NodeId pd = hh.add("pack");
+    const auto pdo = hh.probe(pd, 0);
+    hh.bang(pd);
+    REQUIRE(pdo.take() == std::vector<Value>{Value::list({I(0), I(0)})});
+    REQUIRE(hh.engine.ports(hh.add("unpack"))->outlets.size() == 2);
+    // only the left inlet is hot
+    REQUIRE(hh.engine.ports(pd)->inlets[0].hot);
+    REQUIRE_FALSE(hh.engine.ports(pd)->inlets[1].hot);
+}
+
+TEST_CASE("change filters repeats", "[nodes][flow]")
+{
+    Harness hh = h();
+    const NodeId c = hh.add("change");
+    const auto out = hh.probe(c, 0);
+    for (const int v : {1, 1, 2, 2, 1})
+        hh.send(c, 0, I(v));
+    hh.send(c, 0, F(1.0)); // equal to the int 1
+    REQUIRE(out.take() == ints({1, 2, 1}));
+    // with an initial value the first equal input is filtered too
+    const NodeId d = hh.add("change 5");
+    const auto dout = hh.probe(d, 0);
+    hh.send(d, 0, I(5));
+    hh.send(d, 0, I(6));
+    REQUIRE(dout.take() == ints({6}));
+}
+
+TEST_CASE("get and join", "[nodes][flow]")
+{
+    Harness hh = h();
+    const NodeId g = hh.add("get port");
+    const auto out = hh.probe(g, 0);
+    const auto miss = hh.probe(g, 1);
+    hh.send(g, 0, Value::dict({{Symbol::intern("port"), I(9000)}}));
+    hh.send(g, 0, I(1));
+    REQUIRE(out.take() == ints({9000}));
+    REQUIRE(miss.take() == ints({1}));
+    const NodeId l = hh.add("get -1");
+    const auto o = hh.probe(l, 0);
+    hh.send(l, 0, Value::list({I(1), I(2)}));
+    REQUIRE(o.take() == ints({2}));
+    // out of range, and the key on the right inlet
+    const auto lmiss = hh.probe(l, 1);
+    hh.send(l, 0, Value::list({}));
+    REQUIRE(lmiss.take() == std::vector<Value>{Value::list({})});
+    hh.send(l, 1, I(0));
+    hh.send(l, 0, Value::list({I(7), I(8)}));
+    REQUIRE(o.take() == ints({7}));
+    hh.send(l, 1, I(5));
+    hh.send(l, 0, Value::list({I(7)}));
+    REQUIRE(lmiss.take().size() == 1);
+    REQUIRE(*hh.error(hh.add("get")) == "cannot create `get`: key or index expected");
+
+    const NodeId j = hh.add("join :");
+    const auto jo = hh.probe(j, 0);
+    hh.send(j, 0, Value::list({Value::symbol("10.0.0.5"), I(9000)}));
+    REQUIRE(jo.take() == std::vector<Value>{Value::symbol("10.0.0.5:9000")});
+    hh.send(j, 0, Value::list({Value::string("a b"), F(1.5)})); // a String is not quoted
+    REQUIRE(jo.take() == std::vector<Value>{Value::symbol("a b:1.5")});
+    hh.send(j, 1, Value::symbol("-"));
+    hh.send(j, 0, Value::list({I(1), I(2), I(3)}));
+    REQUIRE(jo.take() == std::vector<Value>{Value::symbol("1-2-3")});
+    hh.send(j, 0, I(4)); // a non-list is its text
+    REQUIRE(jo.take() == std::vector<Value>{Value::symbol("4")});
+    const NodeId jd = hh.add("join");
+    const auto jdo = hh.probe(jd, 0);
+    hh.send(jd, 0, Value::list({I(1), I(2)}));
+    REQUIRE(jdo.take() == std::vector<Value>{Value::symbol("1 2")});
 }
