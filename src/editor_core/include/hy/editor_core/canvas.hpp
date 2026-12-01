@@ -22,7 +22,7 @@ struct Mods
     bool alt = false;
 };
 
-enum class Key { Delete, Backspace, Enter, Escape, N, M, B, T, A, C, D, E, G, S, V, X, Y, Z, Up, Down };
+enum class Key { Delete, Backspace, Enter, Escape, N, M, B, T, I, F, L, A, C, D, E, G, S, V, X, Y, Z, Up, Down };
 
 /// Ask the view to open the box editor (a line edit over the canvas): at a new place, or on an
 /// existing node.
@@ -46,6 +46,10 @@ struct Drag
     bool from_inlet = false; // Connect: the wire is pulled from an inlet towards an outlet
     PortRef bend_to = {};    // Bend: the inlet of the connection being reshaped (`from` is its outlet)
 };
+
+/// The object a Max-style key creates under the mouse (`b` bang, `t` toggle, `c` note,
+/// `i` integer box, `f` float box, `s` slider, `d` dial, `l` LED), or nullptr.
+const char *max_key_object(Key k) noexcept;
 
 /// One connection as it is drawn and hit: its route on the screen.
 struct ConnLayout

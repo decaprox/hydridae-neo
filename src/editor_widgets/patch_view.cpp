@@ -70,6 +70,12 @@ std::optional<Key> key_of(int k)
         return Key::B;
     case Qt::Key_T:
         return Key::T;
+    case Qt::Key_I:
+        return Key::I;
+    case Qt::Key_F:
+        return Key::F;
+    case Qt::Key_L:
+        return Key::L;
     case Qt::Key_A:
         return Key::A;
     case Qt::Key_C:

@@ -547,6 +547,18 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(nodes[1].ty), QString("button"));
         QCOMPARE(QString::fromStdString(nodes[2].ty), QString("toggle"));
         QCOMPARE(QString::fromStdString(nodes[3].ty), QString("note"));
+        // i f s d l: the number boxes, a slider, a dial, an LED
+        for (const char *id : {"edit.new_int", "edit.new_float", "edit.new_slider", "edit.new_dial",
+                               "edit.new_led"})
+            w->trigger(id);
+        w->poll();
+        QCOMPARE(nodes.size(), std::size_t{9});
+        QCOMPARE(QString::fromStdString(nodes[4].ty), QString("number"));
+        QVERIFY(nodes[4].attrs.contains("int")); // an integer box
+        QVERIFY(!nodes[5].attrs.contains("int"));
+        QCOMPARE(QString::fromStdString(nodes[6].ty), QString("slider"));
+        QCOMPARE(QString::fromStdString(nodes[7].ty), QString("knob"));
+        QCOMPARE(QString::fromStdString(nodes[8].ty), QString("led"));
     }
 
     void ctrl_e_locks_and_unlocks_the_panel()

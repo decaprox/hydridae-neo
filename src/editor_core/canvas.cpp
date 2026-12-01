@@ -31,6 +31,30 @@ Vec2 Canvas::move_offset() const
     return {(drag.now.x - drag.start.x) / z, (drag.now.y - drag.start.y) / z};
 }
 
+const char *max_key_object(Key k) noexcept
+{
+    switch (k) {
+    case Key::B:
+        return "button";
+    case Key::T:
+        return "toggle";
+    case Key::C:
+        return "note";
+    case Key::I:
+        return "number @int 1";
+    case Key::F:
+        return "number";
+    case Key::S:
+        return "slider";
+    case Key::D:
+        return "knob";
+    case Key::L:
+        return "led";
+    default:
+        return nullptr;
+    }
+}
+
 std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<NodeId> &moving,
                                            Vec2 shift)
 {
@@ -367,12 +391,19 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
         return true;
     case Key::B:
     case Key::T:
-    case Key::C: {
+    case Key::C:
+    case Key::I:
+    case Key::F:
+    case Key::S:
+    case Key::D:
+    case Key::L: {
         if (!free)
             return false;
+        const char *text = max_key_object(k);
+        if (!text)
+            return false;
         const Vec2 q = ed_->view.to_patch(cursor);
-        return ed_->add_object(k == Key::B ? "button" : k == Key::T ? "toggle" : "note",
-                               {std::round(q.x), std::round(q.y)});
+        return ed_->add_object(text, {std::round(q.x), std::round(q.y)});
     }
     case Key::Enter:
         if (!free || ed_->selection.size() != 1)
