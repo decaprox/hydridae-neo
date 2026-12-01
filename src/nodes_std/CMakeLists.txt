@@ -3,7 +3,7 @@
 # binary operators, trigger, select, send/receive/value, inlet/outlet/p/clone, float/int. The
 # rest comes with M3.
 hy_add_module(nodes_std
-  SOURCES io.cpp time.cpp store.cpp math.cpp expr.cpp flow.cpp control.cpp bus.cpp structure.cpp signal.cpp dsp.cpp array.cpp bin.cpp nodes_std.cpp
+  SOURCES io.cpp time.cpp store.cpp math.cpp expr.cpp flow.cpp control.cpp bus.cpp structure.cpp signal.cpp dsp.cpp array.cpp bin.cpp ui.cpp nodes_std.cpp
   DEPS engine expr
   EXTERNAL third_party::pocketfft)
 hy_add_test(nodes_std SOURCES tests/smoke_test.cpp LABELS core nodes)
@@ -15,3 +15,4 @@ hy_add_test(nodes_std NAME array SOURCES tests/array_test.cpp LABELS core nodes)
 target_include_directories(hy_nodes_std_array PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 hy_add_test(nodes_std NAME expr SOURCES tests/expr_test.cpp LABELS core nodes)
 target_include_directories(hy_nodes_std_expr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+hy_add_test(nodes_std NAME ui SOURCES tests/ui_test.cpp LABELS core nodes)

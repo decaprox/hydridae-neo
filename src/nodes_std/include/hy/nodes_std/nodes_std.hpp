@@ -14,9 +14,11 @@ void register_flow(Registry &r);    // trigger, select, counter (route, gate, pa
 void register_control(Registry &r); // iter, for, uzi, while, case
 void register_dsp(
     Registry &r); // scale clip mean rms std median minmax ema pid line random deriv integ
-void register_array(Registry &r);     // array.*, waveform, collect, ring
-void register_bin(Registry &r);       // pack.bin, unpack.bin
-void register_bus(Registry &r);       // send, receive, value
+void register_array(Registry &r); // array.*, waveform, collect, ring
+void register_bin(Registry &r);   // pack.bin, unpack.bin
+void register_ui(Registry &r);  // button toggle number slider knob textedit menu radio display led
+                                // gauge bar table logic chart plot xy histogram textlog
+void register_bus(Registry &r); // send, receive, value
 void register_structure(Registry &r); // inlet, outlet, p, clone
 void register_store(Registry &r);     // float, int
 
