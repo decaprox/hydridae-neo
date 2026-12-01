@@ -10,17 +10,20 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <variant>
 #include <vector>
 
 #include "hy/core/patch.hpp"
+#include "hy/core/subpatch.hpp"
 #include "hy/core/text.hpp"
 #include "hy/engine/ctx.hpp"
 #include "hy/engine/inbox.hpp"
@@ -62,6 +65,13 @@ struct LoadReport
     std::vector<std::string> problems;
     friend bool operator==(const LoadReport &, const LoadReport &) = default;
 };
+
+/// Engine id of the first hidden node (inside subpatches). Ids of the document stay below.
+inline constexpr std::uint32_t hidden_base = 0x8000'0000;
+inline bool is_hidden(NodeId id) noexcept
+{
+    return id.v >= hidden_base;
+}
 
 class Engine final : public LoopHost
 {
@@ -142,6 +152,20 @@ public:
     /// one, on_start of the new one. False if there is no such node.
     bool replace_instance(NodeId id, Instance instance);
 
+    /// Reinstalls every node (hidden ones too) that matches `pred`, e.g. after its type was
+    /// reloaded. Returns their ids.
+    std::vector<NodeId> recreate_nodes(const std::function<bool(const NodeDef &)> &pred);
+
+    // Scopes, for editors (03 §10.3) --------------------------------------------------------
+    /// Ids of the document that lead to `id`: `[id]` for a node of the document, `[p, inner]` for
+    /// a node inside subpatch `p` (first copy). Null for a copy but the first, or an unknown node.
+    std::optional<std::vector<NodeId>> local_path(NodeId id) const;
+    /// The engine id of node `local` of the graph held by `owner` (first copy); no owner = the
+    /// document level.
+    std::optional<NodeId> visible_id(std::optional<NodeId> owner, NodeId local) const;
+    /// The node that holds `id`; null for a node of the document.
+    std::optional<NodeId> owner_of(NodeId id) const;
+
     // Taps --------------------------------------------------------------------------------
     TapId tap(PortRef outlet);
     void untap(TapId id);
@@ -177,6 +201,15 @@ public:
     void flush_events() override;
 
 private:
+    /// How a proxy hands what it receives to its inside.
+    struct Links
+    {
+        std::vector<std::vector<NodeId>>
+            inlets; // per inlet after `target`: `inlet` nodes, one per copy
+        std::vector<std::vector<NodeId>> outlets; // per outlet: `outlet` nodes, one per copy
+        std::size_t offset = 0; // leading inlets that belong to the proxy (1 = target)
+        bool select = false;
+    };
     struct Slot
     {
         std::optional<std::string> widget;
@@ -188,6 +221,22 @@ private:
         std::optional<std::string> error;
         std::optional<std::string> status;
         std::vector<IoHandle> tasks;
+        std::optional<Links> proxy; // set when this node holds a graph (subpatch, abstraction)
+    };
+    using HiddenKey = std::tuple<NodeId, std::uint32_t, NodeId>; // (owner, copy, id in the graph)
+    /// Bookkeeping of hidden nodes (03 §10.1). Their ids are stable while the owner lives.
+    struct Hidden
+    {
+        std::map<HiddenKey, NodeId> ids;
+        std::unordered_map<NodeId, HiddenKey> info;
+        std::map<std::pair<NodeId, std::uint32_t>, std::int64_t> instances; // `#0`
+        std::unordered_map<NodeId, NodeDef> defs;
+        std::map<NodeId, std::vector<NodeId>> children;
+        std::map<NodeId, std::vector<Connection>> conns;
+        std::uint32_t next_id = 0;
+        std::int64_t next_instance = 0;
+        NodeId id(NodeId owner, std::uint32_t copy, NodeId local);
+        std::int64_t instance(NodeId owner, std::uint32_t copy);
     };
     struct PortDelivery
     {
@@ -211,6 +260,22 @@ private:
     void rebuild_routes();
     void rebuild_outlet(PortRef from);
     void handle_inbox(InboxMsg msg);
+    // engine_subpatch.cpp
+    std::optional<std::expected<Instance, std::string>> subpatch_instance(const NodeDef &def) const;
+    std::expected<Instance, std::string> clone_instance(const NodeDef &def) const;
+    std::optional<std::string> expand(const NodeDef &def, const Subpatch &subpatch);
+    Links links_for(NodeId owner, const Subpatch &subpatch) const;
+    std::vector<std::string> reconcile(NodeId owner, std::vector<NodeDef> desired,
+                                       std::vector<Connection> conns);
+    void drop_node(NodeId id);
+    void drop_children(NodeId owner);
+    void forget(NodeId owner);
+    std::optional<std::vector<PortRef>> redirect(PortRef to) const;
+    std::vector<PortRef> emission_ports(PortRef p) const;
+    std::size_t depth(NodeId id) const;
+    NodeId root_of(NodeId id) const;
+    std::vector<NodeId> recreate_hidden(const std::function<bool(const NodeDef &)> &pred);
+    std::vector<EngineEvent> propagate(std::vector<EngineEvent> events);
     std::vector<Connection> recreate(NodeId id);
     bool apply_attrs(NodeId id, const Attrs &old_attrs, const Attrs &new_attrs);
     std::vector<std::string> drop_invalid_connections();
@@ -238,6 +303,7 @@ private:
     std::vector<Delivery> stack_;
     Buses buses_;
     std::unordered_map<std::string, Value> vars_;
+    Hidden hidden_;
     std::vector<NodeId> pending_start_;
     std::unordered_map<PortRef, std::vector<TapId>> taps_;
     std::unordered_map<TapId, Value, std::function<std::size_t(TapId)>> tap_values_{

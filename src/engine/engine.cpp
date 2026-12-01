@@ -98,7 +98,7 @@ void Engine::log(std::string text)
 
 std::vector<EngineEvent> Engine::drain_events()
 {
-    return std::exchange(events_, {});
+    return propagate(std::exchange(events_, {}));
 }
 
 // -------------------------------------------------------------------------------- building
@@ -106,7 +106,10 @@ std::vector<EngineEvent> Engine::drain_events()
 Instance Engine::stub_for(NodeId id) const
 {
     std::size_t ins = 0, outs = 0;
-    for (const Connection &c : patch_.graph.connections()) {
+    std::vector<Connection> all = patch_.graph.connections();
+    for (const auto &[owner, conns] : hidden_.conns)
+        all.insert(all.end(), conns.begin(), conns.end());
+    for (const Connection &c : all) {
         if (c.to.node == id)
             ins = std::max<std::size_t>(ins, c.to.port + 1u);
         if (c.from.node == id)
@@ -119,14 +122,18 @@ std::optional<std::string> Engine::install(const NodeDef &def)
 {
     std::optional<Instance> instance;
     std::optional<std::string> problem;
-    if (const auto factory = registry_.get(def.ty)) {
-        auto created = factory->create(def.args, def.attrs);
-        if (created)
-            instance = std::move(*created);
+    auto created = subpatch_instance(def);
+    if (!created) {
+        if (const auto factory = registry_.get(def.ty))
+            created = factory->create(def.args, def.attrs);
         else
-            problem = "cannot create `" + def.text() + "`: " + created.error();
-    } else {
-        problem = "unknown node type `" + def.ty + "`";
+            problem = "unknown node type `" + def.ty + "`";
+    }
+    if (created) {
+        if (*created)
+            instance = std::move(**created);
+        else
+            problem = "cannot create `" + def.text() + "`: " + created->error();
     }
     if (!instance)
         instance = stub_for(def.id);
@@ -139,7 +146,16 @@ std::optional<std::string> Engine::install(const NodeDef &def)
         else
             problem = "invalid @policy `" + to_string(it->second) + "`";
     }
+    const std::optional<Subpatch> subpatch = instance->subpatch;
     install_instance(def.id, std::move(*instance), policy, problem);
+    if (subpatch) {
+        if (auto inner = expand(def, *subpatch)) {
+            problem = problem ? *problem + "; " + *inner : *inner;
+            set_error(def.id, *problem); // shown on the node, like any creation problem
+        }
+    } else {
+        drop_children(def.id);
+    }
     return problem;
 }
 
@@ -185,12 +201,25 @@ void Engine::unlisten_all(NodeId id)
 void Engine::rebuild_routes()
 {
     routes_.clear();
-    for (const Connection &c : patch_.graph.sorted_connections())
-        routes_[c.from].push_back(c.to);
+    std::vector<Connection> conns = patch_.graph.sorted_connections();
+    for (const auto &[owner, hidden] : hidden_.conns)
+        conns.insert(conns.end(), hidden.begin(), hidden.end());
+    std::ranges::stable_sort(conns, [](const Connection &a, const Connection &b) {
+        return std::tie(a.from, a.order, a.to) < std::tie(b.from, b.order, b.to);
+    });
+    for (const Connection &c : conns)
+        for (const PortRef &from :
+             emission_ports(c.from)) // what leaves a proxy starts at the outlet inside
+            routes_[from].push_back(c.to);
 }
 
 void Engine::rebuild_outlet(PortRef from)
 {
+    const auto src = slots_.find(from.node);
+    if (src != slots_.end() && src->second.proxy) {
+        rebuild_routes(); // a proxy's connections start at its `outlet` nodes inside
+        return;
+    }
     std::vector<PortRef> targets;
     for (const Connection &c : patch_.graph.outgoing(from))
         targets.push_back(c.to);
@@ -244,6 +273,7 @@ LoadReport Engine::load(Patch patch)
     slots_.clear();
     buses_.clear();
     vars_.clear();
+    hidden_ = Hidden{};
     pending_start_.clear();
     patch_ = std::move(patch);
 
@@ -522,6 +552,8 @@ std::expected<NodeDef, EngineError> Engine::remove_node(NodeId id)
     auto def = patch_.graph.remove_node(id);
     if (!def)
         return std::unexpected(from_graph(def.error()));
+    drop_children(id);
+    forget(id);
     if (const auto it = slots_.find(id); it != slots_.end()) {
         Slot slot = std::move(it->second);
         slots_.erase(it);
@@ -583,7 +615,8 @@ std::expected<void, EngineError> Engine::reorder(PortRef from, PortRef to, std::
 TapId Engine::tap(PortRef outlet)
 {
     const TapId id{++next_tap_};
-    taps_[outlet].push_back(id);
+    for (const PortRef &port : emission_ports(outlet))
+        taps_[port].push_back(id);
     return id;
 }
 
@@ -721,6 +754,14 @@ void Engine::run_stack(std::vector<Delivery> stack)
                                 "): feedback loop?");
             stack.clear();
             break;
+        }
+        if (const auto *pd = std::get_if<PortDelivery>(&d)) {
+            if (auto targets = redirect(pd->to)) {
+                // an inlet of a subpatch: on to the `inlet` nodes inside (first copy first)
+                for (auto it = targets->rbegin(); it != targets->rend(); ++it)
+                    stack.emplace_back(PortDelivery{*it, pd->value});
+                continue;
+            }
         }
         NodeId node;
         std::vector<Emit> emits;
