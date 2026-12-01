@@ -23,6 +23,7 @@
 
 class QLineEdit;
 class QDockWidget;
+class QToolBar;
 class QCheckBox;
 class QMenu;
 class QAction;
@@ -58,6 +59,8 @@ public:
     /// Polls the session once (the timer does this every 16 ms).
     void poll();
     InspectorView *inspector() noexcept { return inspector_; }
+    /// The breadcrumb buttons of the open subpatches ("main" first), for tests and the status.
+    QStringList crumbs() const;
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
@@ -77,6 +80,8 @@ private:
     void add_from_palette(const QString &type);
     void show_connect_page(const QString &error);
     void apply_theme();
+    void update_crumbs();
+    void apply_scale();
 
     editor::Settings settings_;
     bool persist_;
@@ -89,6 +94,9 @@ private:
     InspectorView *inspector_ = nullptr;
     QDockWidget *inspector_dock_ = nullptr;
     std::unique_ptr<DevicesWindow> devices_;
+    QToolBar *crumb_bar_ = nullptr;
+    QByteArray default_layout_;
+    std::vector<NodeId> shown_scope_;
     QLineEdit *palette_search_ = nullptr;
     QListWidget *palette_list_ = nullptr;
     QPlainTextEdit *console_ = nullptr;

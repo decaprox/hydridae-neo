@@ -1,5 +1,7 @@
 #include "hy/editor_widgets/main_window.hpp"
 
+#include <cmath>
+
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -12,6 +14,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QToolBar>
 #include <QVBoxLayout>
 
 #include "hy/client_qt/websocket_transport.hpp"
@@ -33,9 +36,15 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     build_connect_page();
     build_docks();
     build_menus();
+    crumb_bar_ = addToolBar(QStringLiteral("Subpatches"));
+    crumb_bar_->setObjectName(QStringLiteral("crumbs"));
+    crumb_bar_->setMovable(false);
+    crumb_bar_->hide();
     status_ = new QLabel(this);
     statusBar()->addPermanentWidget(status_);
     show_connect_page({});
+    default_layout_ = saveState();
+    apply_scale();
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start();
@@ -305,6 +314,15 @@ void MainWindow::build_menus()
         }
         connect(m, &QMenu::aboutToShow, this, [this] { update_menus(); });
     }
+    // View -> Scale
+    QMenu *scale = menus_[Menu::View]->addMenu(QStringLiteral("Scale"));
+    for (const char *sc : {"75", "100", "125", "150", "175", "200"}) {
+        auto *a = scale->addAction(QString::fromLatin1(sc) + QStringLiteral(" %"));
+        const QString id = QStringLiteral("view.scale.") + QString::fromLatin1(sc);
+        a->setCheckable(true);
+        actions_[id] = a;
+        connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
+    }
     // View -> Theme
     QMenu *theme = menus_[Menu::View]->addMenu(QStringLiteral("Theme"));
     for (const char *t : {"Dark", "Light", "System"}) {
@@ -337,6 +355,10 @@ void MainWindow::update_menus()
     for (const char *t : {"Dark", "Light", "System"})
         if (QAction *a = action(QStringLiteral("view.theme.") + QString::fromLatin1(t)))
             a->setChecked(settings_.theme == t);
+    for (const char *sc : {"75", "100", "125", "150", "175", "200"})
+        if (QAction *a = action(QStringLiteral("view.scale.") + QString::fromLatin1(sc)))
+            a->setChecked(std::fabs(settings_.scale * 100 - QString::fromLatin1(sc).toDouble()) <
+                          1);
 }
 
 void MainWindow::trigger(const QString &id)
@@ -359,6 +381,14 @@ void MainWindow::trigger(const QString &id)
             devices_->show();
             devices_->raise();
         }
+        update_menus();
+        return;
+    }
+    if (id.startsWith(QStringLiteral("view.scale."))) {
+        settings_.scale = id.mid(11).toDouble() / 100.0;
+        apply_scale();
+        if (persist_)
+            settings_.save(Settings::default_path());
         update_menus();
         return;
     }
@@ -442,11 +472,60 @@ void MainWindow::trigger(const QString &id)
     } else if (id == QStringLiteral("view.reset_zoom")) {
         e.reset_zoom();
     } else if (id == QStringLiteral("view.reset_layout")) {
-        restoreState({});
+        restoreState(default_layout_);
     }
     if (view_)
         view_->refresh();
     update_menus();
+}
+
+// ------------------------------------------------------------------ scale, breadcrumbs
+
+void MainWindow::apply_scale()
+{
+    // one factor for the interface font; the canvas follows through its own zoom
+    static const double base =
+        QApplication::font().pointSizeF() > 0 ? QApplication::font().pointSizeF() : 9.0;
+    QFont f = QApplication::font();
+    f.setPointSizeF(base * settings_.scale);
+    QApplication::setFont(f);
+    update_menus();
+}
+
+QStringList MainWindow::crumbs() const
+{
+    QStringList out;
+    if (!session_)
+        return out;
+    out << QStringLiteral("main");
+    for (const auto &s : session_->snapshot.scope)
+        out << QString::fromStdString(s.name);
+    return out;
+}
+
+void MainWindow::update_crumbs()
+{
+    std::vector<NodeId> scope;
+    if (session_)
+        for (const auto &s : session_->snapshot.scope)
+            scope.push_back(s.node);
+    if (scope == shown_scope_ && crumb_bar_->isVisible() == !scope.empty())
+        return;
+    shown_scope_ = scope;
+    crumb_bar_->clear();
+    crumb_bar_->setVisible(!scope.empty());
+    const QStringList names = crumbs();
+    for (int i = 0; i < names.size(); ++i) {
+        // a click on level i leaves the subpatches below it
+        auto *a = crumb_bar_->addAction(names[i]);
+        const int up = static_cast<int>(names.size()) - 1 - i;
+        connect(a, &QAction::triggered, this, [this, up] {
+            for (int k = 0; k < up && editor_; ++k)
+                editor_->close_subpatch();
+        });
+        if (i + 1 < names.size())
+            crumb_bar_->addAction(QStringLiteral("\u203a"))->setEnabled(false);
+    }
 }
 
 // ------------------------------------------------------------------ polling
@@ -480,6 +559,7 @@ void MainWindow::poll()
         update_palette();
     }
     update_console();
+    update_crumbs();
     update_status();
     update_menus();
 }

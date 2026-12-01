@@ -6,6 +6,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QLineEdit>
+#include <QTextBlock>
+#include <QTextLayout>
+#include <QToolBar>
 #include <QtTest/QtTest>
 
 #include "hy/editor_widgets/main_window.hpp"
@@ -306,6 +309,79 @@ private Q_SLOTS:
         MainWindow fresh(Settings{}, false);
         fresh.show();
         check(&fresh, "connect");
+    }
+
+    void breadcrumbs_follow_the_open_subpatches_and_lead_back()
+    {
+        auto w = window();
+        QCOMPARE(w->crumbs(), QStringList{"main"});
+        w->editor()->add_object("p outer", {0, 0});
+        w->poll();
+        w->trigger("edit.open_sub");
+        w->poll();
+        w->editor()->add_object("p inner", {0, 0});
+        w->poll();
+        w->trigger("edit.open_sub");
+        w->poll();
+        QCOMPARE(w->crumbs(), (QStringList{"main", "outer", "inner"}));
+        // the toolbar buttons: main, a separator, outer, a separator, inner
+        auto *bar = w->findChild<QToolBar *>("crumbs");
+        QVERIFY(bar != nullptr);
+        QVERIFY(bar->isVisible());
+        QList<QAction *> buttons;
+        for (QAction *a : bar->actions())
+            if (a->isEnabled())
+                buttons << a;
+        QCOMPARE(buttons.size(), 3);
+        buttons.first()->trigger(); // "main": out of both
+        w->poll();
+        w->poll();
+        QVERIFY(w->session()->snapshot.scope.empty());
+        QVERIFY(!bar->isVisible());
+    }
+
+    void scale_and_layout_actions()
+    {
+        auto w = window();
+        w->trigger("view.scale.125");
+        QCOMPARE(w->settings().scale, 1.25);
+        QVERIFY(w->action("view.scale.125")->isChecked());
+        QVERIFY(!w->action("view.scale.100")->isChecked());
+        w->trigger("view.scale.100");
+        w->trigger("view.reset_layout"); // does not crash, keeps the docks
+        QVERIFY(w->inspector() != nullptr);
+    }
+
+    void python_code_is_highlighted()
+    {
+        auto w = window();
+        w->editor()->add_object("py", {0, 0});
+        w->poll();
+        auto *code = w->inspector()->code_edit();
+        QVERIFY(code != nullptr);
+        code->setPlainText("@node\ndef f(x):  # twice\n    return x * 2.5 + 'a#b'");
+        const auto block = [&](int i) { return code->document()->findBlockByNumber(i); };
+        const auto has = [&](int blk, int pos, const QColor &want) {
+            for (const auto &r : block(blk).layout()->formats())
+                if (pos >= r.start && pos < r.start + r.length &&
+                    r.format.foreground().color() == want)
+                    return true;
+            return false;
+        };
+        const auto colour = [&](int blk, int pos) {
+            for (const auto &r : block(blk).layout()->formats())
+                if (pos >= r.start && pos < r.start + r.length)
+                    return r.format.foreground().color();
+            return QColor();
+        };
+        QVERIFY(colour(1, 0).isValid());         // def: a keyword
+        QVERIFY(colour(0, 0).isValid());         // @node: a decorator
+        QVERIFY(colour(1, 12).isValid());        // the comment
+        QVERIFY(colour(1, 12) == colour(1, 16)); // one colour over the whole comment
+        QVERIFY(colour(1, 0) != colour(1, 12));  // keyword and comment differ
+        QVERIFY(colour(2, 15).isValid());        // 2.5: a number
+        QVERIFY(colour(2, 22) == colour(2, 24)); // the # inside the string is string-coloured
+        Q_UNUSED(has);
     }
 
     void theme_switch_repaints_with_the_other_look()

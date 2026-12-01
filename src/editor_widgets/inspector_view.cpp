@@ -5,6 +5,7 @@
 #include <QVBoxLayout>
 
 #include "hy/editor_core/inspector_model.hpp"
+#include "hy/editor_widgets/python_highlighter.hpp"
 
 namespace hy::editor_widgets {
 
@@ -192,6 +193,9 @@ void InspectorView::build()
         code_->setFont(mono);
         code_->setEnabled(edit);
         code_->setMinimumHeight(90);
+        if (n->ty == "py")
+            new PythonHighlighter(code_->document(),
+                                  code_->palette().color(QPalette::Base).lightness() < 128);
         lay->addWidget(code_);
         auto *row = new QWidget(body_);
         auto *rl = new QHBoxLayout(row);
