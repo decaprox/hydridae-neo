@@ -90,7 +90,8 @@ void InspectorView::build()
 {
     if (body_) {
         root_->removeWidget(body_);
-        delete body_;
+        body_->setParent(nullptr); // a handler of one of its widgets may be running: delete later
+        body_->deleteLater();
     }
     body_ = new QWidget(this);
     auto *lay = new QVBoxLayout(body_);

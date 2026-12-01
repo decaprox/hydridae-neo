@@ -514,7 +514,12 @@ void PatchView::close_box_editor(bool accept)
     if (!box_)
         return;
     const std::string text = box_->text().toStdString();
-    box_.reset();
+    // Not `box_.reset()`: this runs inside the box's own `returnPressed`, and QLineEdit goes on
+    // using itself (it emits `editingFinished` next); deleting it here is a use-after-free that
+    // sanitizers do not see (Qt is not instrumented) but that crashes release builds.
+    QLineEdit *dying = box_.release();
+    dying->hide();
+    dying->deleteLater();
     if (accept)
         canvas_.commit_box_edit(text);
     else

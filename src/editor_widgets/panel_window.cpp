@@ -78,7 +78,9 @@ void PanelView::paintEvent(QPaintEvent *)
 void PanelView::mousePressEvent(QMouseEvent *e)
 {
     if (number_) {
-        number_.reset();
+        QLineEdit *dying = number_.release();
+        dying->hide();
+        dying->deleteLater();
         pc_->number_edit.reset();
     }
     pc_->press(v2(e->position()), e->button() == Qt::LeftButton);
@@ -119,7 +121,9 @@ void PanelView::open_number_editor()
     number_->selectAll();
     connect(number_.get(), &QLineEdit::returnPressed, this, [this] {
         const std::string text = number_->text().toStdString();
-        number_.reset();
+        QLineEdit *dying = number_.release(); // not deleted inside its own signal
+        dying->hide();
+        dying->deleteLater();
         pc_->commit_number_edit(text);
         update();
     });

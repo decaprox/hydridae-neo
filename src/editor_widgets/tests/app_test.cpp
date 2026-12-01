@@ -1,5 +1,8 @@
 // The `hy-editor` binary against the `hyd serve` binary (offscreen).
 #include <QProcess>
+
+#include "hy/editor_core/settings.hpp"
+#include "hy/editor_widgets/main_window.hpp"
 #include <QRegularExpression>
 #include <QtTest/QtTest>
 
@@ -42,6 +45,44 @@ private Q_SLOTS:
         QVERIFY(lost.waitForFinished(15000));
         QCOMPARE(lost.exitCode(), 3);
 
+        hyd.terminate();
+        hyd.waitForFinished(3000);
+    }
+
+    void boxes_typed_into_the_canvas_reach_a_real_daemon()
+    {
+        // the real WebSocket path: replies come later, from the event loop, not at once
+        QProcess hyd;
+        hyd.setProcessChannelMode(QProcess::MergedChannels);
+        hyd.start(QString::fromUtf8(HYD_BIN),
+                  {"serve", "--root", QString::fromUtf8(HY_SOURCE_DIR), "--listen", "127.0.0.1:0"});
+        QVERIFY(hyd.waitForStarted(5000));
+        QString log;
+        quint16 port = 0;
+        for (int i = 0; i < 100 && port == 0; ++i) {
+            hyd.waitForReadyRead(100);
+            log += QString::fromLocal8Bit(hyd.readAll());
+            const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+            if (m.hasMatch())
+                port = static_cast<quint16>(m.captured(1).toUInt());
+        }
+        QVERIFY2(port != 0, qPrintable(log));
+        hy::editor_widgets::MainWindow w(hy::editor::Settings{}, false);
+        w.show();
+        w.connect_to(QStringLiteral("127.0.0.1:%1").arg(port));
+        QTRY_VERIFY_WITH_TIMEOUT(w.session() && w.session()->welcomed, 5000);
+        const auto count = [&] { return w.session()->snapshot.nodes.size(); };
+        const std::size_t before = count();
+        int y = 100;
+        for (const char *text : {"metro 100", "note @text \"unterminated", "note @text \"# ok\"",
+                                 "nosuchnode 1 2", "note @@@ \\", "slider @min"}) {
+            QTest::mouseDClick(w.view(), Qt::LeftButton, {}, QPoint(150, y += 60));
+            QTRY_VERIFY_WITH_TIMEOUT(w.view()->box_editor() != nullptr, 2000);
+            QTest::keyClicks(w.view()->box_editor(), text);
+            QTest::keyClick(w.view()->box_editor(), Qt::Key_Return);
+            QTest::qWait(150); // replies, repaints, timers
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(count() > before, 3000);
         hyd.terminate();
         hyd.waitForFinished(3000);
     }
@@ -91,5 +132,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(AppTest)
+QTEST_MAIN(AppTest)
 #include "app_test.moc"
