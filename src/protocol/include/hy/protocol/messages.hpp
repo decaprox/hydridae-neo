@@ -1,0 +1,402 @@
+// Session protocol between the engine (`hyd`) and clients (04-protocol-server §3;
+// rust:crates/hy-protocol/src/lib.rs). The order of variants and of fields is the wire format:
+// DO NOT CHANGE without a new protocol version and an ADR.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "hy/core/graph.hpp"
+#include "hy/core/ports.hpp"
+#include "hy/core/value.hpp"
+
+namespace hy::protocol {
+
+/// Client and engine refuse to talk if the versions differ.
+inline constexpr std::uint32_t protocol_version = 5;
+/// Default TCP port of the engine's session server.
+inline constexpr std::uint16_t default_port = 7477;
+
+using ReqId = std::uint64_t;
+using SubId = std::uint32_t;
+
+enum class Role : std::uint8_t {
+    Editor, // holds the edit lock
+    Viewer, // read-only
+};
+
+// ------------------------------------------------------------------ client -> engine
+
+struct Hello
+{
+    std::uint32_t protocol = protocol_version;
+    std::string client;
+    std::optional<std::string> token;
+    Role role = Role::Editor; // the engine grants Editor only if the lock is free
+    friend bool operator==(const Hello &, const Hello &) = default;
+};
+
+namespace req {
+
+// edits (editor only)
+struct CreateNode
+{
+    std::string text;
+    std::array<float, 2> pos{};
+    friend bool operator==(const CreateNode &, const CreateNode &) = default;
+};
+/// Retype / change arguments: the node keeps its id and compatible connections.
+struct SetText
+{
+    NodeId node;
+    std::string text;
+    friend bool operator==(const SetText &, const SetText &) = default;
+};
+struct DeleteNodes
+{
+    std::vector<NodeId> nodes;
+    friend bool operator==(const DeleteNodes &, const DeleteNodes &) = default;
+};
+struct MoveNodes
+{
+    std::vector<std::pair<NodeId, std::array<float, 2>>> moves;
+    friend bool operator==(const MoveNodes &, const MoveNodes &) = default;
+};
+struct Connect
+{
+    PortRef from, to;
+    friend bool operator==(const Connect &, const Connect &) = default;
+};
+struct Disconnect
+{
+    PortRef from, to;
+    friend bool operator==(const Disconnect &, const Disconnect &) = default;
+};
+struct Reorder
+{
+    PortRef from, to;
+    std::uint32_t index = 0;
+    friend bool operator==(const Reorder &, const Reorder &) = default;
+};
+/// Sets (value) or removes (nullopt) an attribute.
+struct SetAttr
+{
+    NodeId node;
+    std::string name;
+    std::optional<Value> value;
+    friend bool operator==(const SetAttr &, const SetAttr &) = default;
+};
+/// Places a node on the front panel (nullopt removes it from the panel).
+struct SetPanel
+{
+    NodeId node;
+    std::optional<PanelPlacement> panel;
+    friend bool operator==(const SetPanel &, const SetPanel &) = default;
+};
+/// Inserts a fragment from `res::Fragment`, shifted by `offset`.
+struct Paste
+{
+    std::string fragment;
+    std::array<float, 2> offset{};
+    friend bool operator==(const Paste &, const Paste &) = default;
+};
+/// Moves the nodes into a new embedded subpatch (`p`); answers `res::Created` with it.
+struct Encapsulate
+{
+    std::vector<NodeId> nodes;
+    friend bool operator==(const Encapsulate &, const Encapsulate &) = default;
+};
+struct Undo
+{
+    friend bool operator==(const Undo &, const Undo &) = default;
+};
+struct Redo
+{
+    friend bool operator==(const Redo &, const Redo &) = default;
+};
+struct New
+{
+    friend bool operator==(const New &, const New &) = default;
+};
+struct Open
+{
+    std::string path;
+    friend bool operator==(const Open &, const Open &) = default;
+};
+// editor only, not undoable
+/// Opens the embedded subpatch `node`: the session shows its graph (for every client).
+struct EnterSub
+{
+    NodeId node;
+    friend bool operator==(const EnterSub &, const EnterSub &) = default;
+};
+/// Back to the graph that holds the open subpatch.
+struct ExitSub
+{
+    friend bool operator==(const ExitSub &, const ExitSub &) = default;
+};
+struct Save
+{
+    std::optional<std::string> path;
+    friend bool operator==(const Save &, const Save &) = default;
+};
+struct SendValue
+{
+    PortRef to;
+    Value value;
+    friend bool operator==(const SendValue &, const SendValue &) = default;
+};
+// anyone (viewers only with `--viewers-control`)
+/// The user operated a widget.
+struct WidgetInput
+{
+    NodeId node;
+    Value value;
+    friend bool operator==(const WidgetInput &, const WidgetInput &) = default;
+};
+// anyone
+struct Copy
+{
+    std::vector<NodeId> nodes;
+    friend bool operator==(const Copy &, const Copy &) = default;
+};
+struct ListFiles
+{
+    std::string dir;
+    friend bool operator==(const ListFiles &, const ListFiles &) = default;
+};
+struct TakeLock
+{
+    friend bool operator==(const TakeLock &, const TakeLock &) = default;
+};
+
+} // namespace req
+
+/// The wire variant number is the position here.
+using Request =
+    std::variant<req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect,
+                 req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
+                 req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
+                 req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
+                 req::ListFiles, req::TakeLock>;
+
+/// Whether the request needs the edit lock.
+bool needs_editor(const Request &r) noexcept;
+
+struct ClientRequest
+{
+    ReqId id = 0;
+    Request req;
+    friend bool operator==(const ClientRequest &, const ClientRequest &) = default;
+};
+/// Observe values leaving an outlet, at most `max_rate_hz` updates per second (latest wins).
+struct Subscribe
+{
+    SubId sub = 0;
+    PortRef outlet;
+    float max_rate_hz = 0;
+    friend bool operator==(const Subscribe &, const Subscribe &) = default;
+};
+struct Unsubscribe
+{
+    SubId sub = 0;
+    friend bool operator==(const Unsubscribe &, const Unsubscribe &) = default;
+};
+
+using ClientMsg = std::variant<Hello, ClientRequest, Subscribe, Unsubscribe>;
+
+// ------------------------------------------------------------------ responses
+
+struct FileEntry
+{
+    std::string name;
+    bool is_dir = false;
+    friend bool operator==(const FileEntry &, const FileEntry &) = default;
+};
+
+namespace res {
+
+struct Ok
+{
+    friend bool operator==(const Ok &, const Ok &) = default;
+};
+struct Error
+{
+    std::string message;
+    friend bool operator==(const Error &, const Error &) = default;
+};
+struct Created
+{
+    NodeId node;
+    friend bool operator==(const Created &, const Created &) = default;
+};
+struct Pasted
+{
+    std::vector<NodeId> nodes;
+    friend bool operator==(const Pasted &, const Pasted &) = default;
+};
+/// Patch JSON of the copied nodes (also usable as clipboard text).
+struct Fragment
+{
+    std::string json;
+    friend bool operator==(const Fragment &, const Fragment &) = default;
+};
+struct Files
+{
+    std::string dir;
+    std::vector<FileEntry> entries;
+    friend bool operator==(const Files &, const Files &) = default;
+};
+
+} // namespace res
+
+using Response =
+    std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment, res::Files>;
+
+// ------------------------------------------------------------------ engine -> client
+
+struct DocInfo
+{
+    std::optional<std::string> path; // relative to the engine's patch root
+    std::string name;
+    bool dirty = false;
+    bool can_undo = false;
+    bool can_redo = false;
+    friend bool operator==(const DocInfo &, const DocInfo &) = default;
+};
+
+struct NodeView
+{
+    NodeId id;
+    std::string ty;
+    std::string text; // box text: type, args and attrs
+    std::array<float, 2> pos{};
+    Ports ports;
+    std::optional<std::string> error;
+    std::optional<std::string> status; // `connected`, `listening on :9000`…
+    std::vector<Value> args;
+    std::map<std::string, Value> attrs;
+    std::optional<std::string> widget; // widget kind for UI nodes
+    std::optional<PanelPlacement> panel;
+    friend bool operator==(const NodeView &, const NodeView &) = default;
+};
+
+/// One level of the path to the graph a snapshot shows: a subpatch that is open.
+struct ScopeStep
+{
+    NodeId node; // the subpatch node, as the snapshot one level up knows it
+    std::string name;
+    friend bool operator==(const ScopeStep &, const ScopeStep &) = default;
+};
+
+struct Diff;
+
+struct Snapshot
+{
+    std::uint64_t revision = 0;
+    DocInfo doc;
+    std::vector<ScopeStep> scope; // open subpatches, outermost first
+    std::vector<NodeView> nodes;
+    std::vector<Connection> connections;
+
+    /// Changes from `*this` to `next`; nullopt if nothing changed.
+    std::optional<Diff> diff(const Snapshot &next) const;
+    void apply(Diff d);
+    const NodeView *node(NodeId id) const noexcept;
+    friend bool operator==(const Snapshot &, const Snapshot &) = default;
+};
+
+struct Diff
+{
+    std::uint64_t revision = 0;
+    std::optional<DocInfo> doc;
+    std::vector<NodeView> upserted;
+    std::vector<NodeId> removed;
+    std::optional<std::vector<Connection>> connections; // the full list, if it changed
+
+    bool is_empty() const noexcept
+    {
+        return !doc && upserted.empty() && removed.empty() && !connections;
+    }
+    friend bool operator==(const Diff &, const Diff &) = default;
+};
+
+struct Welcome
+{
+    std::string engine_version;
+    std::uint64_t session = 0;
+    Role role = Role::Viewer;
+    std::optional<std::string> editor;
+    std::vector<NodeDoc> node_types;
+    Snapshot snapshot;
+    std::vector<std::pair<NodeId, Value>> ui_states;
+    bool viewers_control = false; // whether viewers may operate widgets
+    friend bool operator==(const Welcome &, const Welcome &) = default;
+};
+
+struct Rejected
+{
+    std::string reason;
+    friend bool operator==(const Rejected &, const Rejected &) = default;
+};
+struct Reply
+{
+    ReqId id = 0;
+    Response result;
+    friend bool operator==(const Reply &, const Reply &) = default;
+};
+struct Values
+{
+    std::vector<std::pair<SubId, Value>> items;
+    friend bool operator==(const Values &, const Values &) = default;
+};
+struct Log
+{
+    std::optional<NodeId> node;
+    std::string text;
+    friend bool operator==(const Log &, const Log &) = default;
+};
+/// A node's error (nullopt: cleared).
+struct NodeStatus
+{
+    NodeId node;
+    std::optional<std::string> error;
+    friend bool operator==(const NodeStatus &, const NodeStatus &) = default;
+};
+/// A short state text of a node (device connection etc.).
+struct NodeInfo
+{
+    NodeId node;
+    std::optional<std::string> status;
+    friend bool operator==(const NodeInfo &, const NodeInfo &) = default;
+};
+/// Widget states that changed (rate-limited).
+struct UiStates
+{
+    std::vector<std::pair<NodeId, Value>> items;
+    friend bool operator==(const UiStates &, const UiStates &) = default;
+};
+/// The set of node types changed (library reload).
+struct NodeTypes
+{
+    std::vector<NodeDoc> items;
+    friend bool operator==(const NodeTypes &, const NodeTypes &) = default;
+};
+/// The edit lock changed.
+struct Lock
+{
+    std::optional<std::string> editor;
+    Role you = Role::Viewer;
+    friend bool operator==(const Lock &, const Lock &) = default;
+};
+
+using ServerMsg = std::variant<Welcome, Rejected, Reply, Snapshot, Diff, Values, Log, NodeStatus,
+                               NodeInfo, UiStates, NodeTypes, Lock>;
+
+} // namespace hy::protocol
