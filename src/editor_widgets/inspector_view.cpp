@@ -1,9 +1,11 @@
 #include "hy/editor_widgets/inspector_view.hpp"
 
+#include <QCheckBox>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QVBoxLayout>
 
+#include "hy/editor_core/geometry.hpp"
 #include "hy/editor_core/inspector_model.hpp"
 #include "hy/editor_widgets/python_highlighter.hpp"
 
@@ -56,6 +58,7 @@ void InspectorView::refresh()
                       shown_connection_ == ed_->selected_connection &&
                       (!n || (shown_text_ == n->text &&
                               shown_ports_ == n->ports.inlets.size() + n->ports.outlets.size() &&
+                              shown_on_panel_ == n->panel.has_value() &&
                               shown_code_ == (has_code(n->ty) ? code_text(*n) : std::string())));
     // the text field keeps what the user typed while the node did not change
     if (!same)
@@ -176,6 +179,25 @@ void InspectorView::build()
     text_ = new QLineEdit(q(n->text), body_);
     text_->setEnabled(edit);
     lay->addWidget(text_);
+    shown_on_panel_ = n->panel.has_value();
+    on_panel_ = nullptr;
+    if (n->widget && *n->widget != "note" && snap.scope.empty()) {
+        // a widget property: is it on the front panel?
+        on_panel_ = new QCheckBox(QStringLiteral("on panel"), body_);
+        on_panel_->setChecked(n->panel.has_value());
+        on_panel_->setEnabled(edit || ed_->session().can_edit());
+        lay->addWidget(on_panel_);
+        const NodeId id = n->id;
+        const Vec2 size = widget_size(*n);
+        connect(on_panel_, &QCheckBox::clicked, this, [this, id, size](bool on) {
+            if (!ed_->session().can_edit())
+                return;
+            if (on)
+                ed_->session().place_on_panel(id, {size.x, size.y});
+            else
+                ed_->session().req(protocol::req::SetPanel{id, std::nullopt});
+        });
+    }
     connect(text_, &QLineEdit::returnPressed, this, [this] { apply_text(); });
     if (n->error) {
         auto *e = new QLabel(q(*n->error), body_);

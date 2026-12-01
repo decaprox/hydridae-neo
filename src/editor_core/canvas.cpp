@@ -110,10 +110,10 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
                 note_edit = n.id;
             } else {
                 ed_->select_only(n.id);
-                box_edit = BoxEdit{n.id, ed_->view.to_patch(pos)};
+                box_edit = BoxEdit{n.id, ed_->view.to_patch(pos), {}};
             }
         } else {
-            box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(pos)};
+            box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(pos), {}};
         }
         return;
     }
@@ -358,12 +358,26 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
     case Key::N:
         if (!free)
             return false;
-        box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(cursor)};
+        box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(cursor), {}};
         return true;
+    case Key::M: // Max: `m` is a message box (typed in place), `b` a bang, `t` a toggle, `c` a note
+        if (!free)
+            return false;
+        box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(cursor), "message "};
+        return true;
+    case Key::B:
+    case Key::T:
+    case Key::C: {
+        if (!free)
+            return false;
+        const Vec2 q = ed_->view.to_patch(cursor);
+        return ed_->add_object(k == Key::B ? "button" : k == Key::T ? "toggle" : "note",
+                               {std::round(q.x), std::round(q.y)});
+    }
     case Key::Enter:
         if (!free || ed_->selection.size() != 1)
             return false;
-        box_edit = BoxEdit{*ed_->selection.begin(), {}};
+        box_edit = BoxEdit{*ed_->selection.begin(), {}, {}};
         return true;
     case Key::Escape:
         if (box_edit) {

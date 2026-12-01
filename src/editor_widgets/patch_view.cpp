@@ -64,6 +64,12 @@ std::optional<Key> key_of(int k)
         return Key::Escape;
     case Qt::Key_N:
         return Key::N;
+    case Qt::Key_M:
+        return Key::M;
+    case Qt::Key_B:
+        return Key::B;
+    case Qt::Key_T:
+        return Key::T;
     case Qt::Key_A:
         return Key::A;
     case Qt::Key_C:
@@ -619,13 +625,17 @@ void PatchView::open_box_editor()
             box_->setText(QString::fromStdString(n->text));
         }
     } else {
+        box_->setText(QString::fromStdString(be.initial));
         const Vec2 s = ed_->view.to_screen(be.patch_pos);
         x = s.x, y = s.y, w = 160 * ed_->view.zoom;
     }
     box_->setGeometry(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), 24);
     box_->show();
     box_->setFocus();
-    box_->selectAll();
+    if (!be.node && !be.initial.empty())
+        box_->setCursorPosition(static_cast<int>(box_->text().size())); // "message |"
+    else
+        box_->selectAll();
     box_->installEventFilter(this);
     connect(box_.get(), &QLineEdit::returnPressed, this, [this] { close_box_editor(true); });
     connect(box_.get(), &QLineEdit::textChanged, this, [this] { update_suggestions(); });

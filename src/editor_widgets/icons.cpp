@@ -50,18 +50,21 @@ void box(Pen &k, QRectF r = {3, 7, 22, 14})
     k.p.drawRoundedRect(r, 3, 3);
 }
 
+// bang and toggle look like the widgets themselves (Max): a square, a ring / a cross
 void icon_button(Pen &k)
 {
-    box(k);
-    k.fill(k.accent);
-    k.p.drawRoundedRect(QRectF(7, 11, 14, 6), 2, 2);
+    k.stroke(1.6);
+    k.p.drawRoundedRect(QRectF(4, 4, 20, 20), 2, 2);
+    k.p.setPen(QPen(k.accent, 1.8));
+    k.p.drawEllipse(QPointF(14, 14), 6, 6);
 }
 void icon_toggle(Pen &k)
 {
-    k.stroke();
-    k.p.drawRoundedRect(QRectF(3, 8, 22, 12), 6, 6);
-    k.fill(k.accent);
-    k.p.drawEllipse(QPointF(19, 14), 4, 4);
+    k.stroke(1.6);
+    k.p.drawRoundedRect(QRectF(4, 4, 20, 20), 2, 2);
+    k.p.setPen(QPen(k.accent, 2, Qt::SolidLine, Qt::SquareCap));
+    k.p.drawLine(QPointF(8.5, 8.5), QPointF(19.5, 19.5));
+    k.p.drawLine(QPointF(19.5, 8.5), QPointF(8.5, 19.5));
 }
 void icon_number(Pen &k)
 {

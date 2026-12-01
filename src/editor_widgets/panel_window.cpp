@@ -3,6 +3,9 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QShortcut>
 #include <QPainter>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -55,6 +58,14 @@ void PanelView::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(rect(), QColor(look_.bg.r, look_.bg.g, look_.bg.b));
+    if (pc_->arrange) { // arranging: a grid under the widgets, like the patch canvas
+        const QColor g(look_.grid_major.r, look_.grid_major.g, look_.grid_major.b, look_.grid_major.a);
+        p.setPen(QPen(g, 1));
+        for (int x = static_cast<int>(panel_margin) % 20; x < width(); x += 20)
+            p.drawLine(x, 0, x, height());
+        for (int y = static_cast<int>(panel_margin) % 20; y < height(); y += 20)
+            p.drawLine(0, y, width(), y);
+    }
     flash_.reset_round();
     for (const NodeView *n : pc_->panel_nodes()) {
         Rect r = pc_->rect_of(*n);
@@ -64,6 +75,11 @@ void PanelView::paintEvent(QPaintEvent *)
         const Value *st = ed_->session().widget_state(n->id);
         draw_widget(p, *n, qr(r), st, look_, 1.0, sel,
                     n->widget && (*n->widget == "button" || *n->widget == "message") ? flash_.level(n->id.v, st) : 0.0);
+        if (pc_->arrange && !sel) { // every widget shows its frame, so that it can be grabbed
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(look_.accent.r, look_.accent.g, look_.accent.b, 120), 1, Qt::DashLine));
+            p.drawRect(qr(r).adjusted(-2, -2, 2, 2));
+        }
         if (sel) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(look_.accent.r, look_.accent.g, look_.accent.b));
@@ -71,8 +87,35 @@ void PanelView::paintEvent(QPaintEvent *)
                               7, 7));
         }
     }
+    if (hint_) { // which mode: the same words as the patch canvas
+        QFont f = font();
+        f.setPointSizeF(8);
+        p.setFont(f);
+        p.setPen(QColor(look_.weak.r, look_.weak.g, look_.weak.b, look_.weak.a));
+        p.drawText(rect().adjusted(8, 4, -8, 0), Qt::AlignTop | Qt::AlignRight,
+                   pc_->arrange ? QStringLiteral("arrange  (Ctrl+E to lock)")
+                                : QStringLiteral("locked  (Ctrl+E to arrange)"));
+    }
     if (flash_.active())
         QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
+}
+
+void PanelView::contextMenuEvent(QContextMenuEvent *e)
+{
+    if (!pc_->arrange || !ed_->session().can_edit())
+        return;
+    QMenu menu(this);
+    QMenu *add = menu.addMenu(QStringLiteral("New widget"));
+    for (const char *k : {"button", "message", "toggle", "number", "slider", "knob", "textedit",
+                          "menu", "radio", "display", "led", "gauge", "bar", "chart", "plot", "xy",
+                          "histogram", "scope", "table", "textlog", "logic"})
+        add->addAction(QString::fromLatin1(k), this, [this, k] { pc_->new_widget(k); });
+    if (const auto *n = pc_->widget_at(v2(e->pos()))) {
+        const NodeId id = n->id;
+        menu.addAction(QStringLiteral("Remove from panel"), this,
+                       [this, id] { pc_->remove_from_panel(id); });
+    }
+    menu.exec(e->globalPos());
 }
 
 void PanelView::mousePressEvent(QMouseEvent *e)
@@ -137,7 +180,7 @@ PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
     , canvas_(editor)
     , view_(new PanelView(editor, canvas_, this))
     , controls_(new QWidget(this))
-    , arrange_(new QCheckBox(QStringLiteral("Arrange"), controls_))
+    , arrange_(new QCheckBox(QStringLiteral("Arrange  Ctrl+E"), controls_))
     , list_(new QListWidget(controls_))
     , kinds_(new QComboBox(controls_))
     , new_(new QPushButton(QStringLiteral("New widget"), controls_))
@@ -155,9 +198,9 @@ PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
     row->addWidget(list_, 1);
     row->addWidget(toggle_);
     list_->setMaximumHeight(70);
-    for (const char *k :
-         {"button", "toggle", "number", "slider", "knob", "textedit", "menu", "radio", "display",
-          "led", "gauge", "bar", "chart", "plot", "xy", "histogram", "table", "textlog", "logic"})
+    for (const char *k : {"button", "message", "toggle", "number", "slider", "knob", "textedit",
+                          "menu", "radio", "display", "led", "gauge", "bar", "chart", "plot", "xy",
+                          "histogram", "scope", "table", "textlog", "logic"})
         kinds_->addItem(QString::fromLatin1(k));
     root->addWidget(controls_);
     root->addWidget(view_, 1);
@@ -170,6 +213,10 @@ PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
         toggle_->setEnabled(canvas_.arrange);
         view_->update();
     });
+    // Ctrl+E locks and unlocks the panel, wherever the focus is in this window
+    auto *sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+E")), this);
+    sc->setContext(Qt::WindowShortcut);
+    connect(sc, &QShortcut::activated, this, [this] { toggle_arrange(); });
     connect(new_, &QPushButton::clicked, this,
             [this] { canvas_.new_widget(kinds_->currentText().toStdString()); });
     connect(toggle_, &QPushButton::clicked, this, [this] {
@@ -184,6 +231,13 @@ PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
             canvas_.put_on_panel(id);
     });
     refresh();
+}
+
+void PanelWindow::toggle_arrange()
+{
+    if (present_ || !arrange_->isEnabled())
+        return;
+    arrange_->setChecked(!arrange_->isChecked());
 }
 
 void PanelWindow::set_look(const Look &look)
@@ -221,6 +275,7 @@ void PanelWindow::set_present(bool on)
 {
     present_ = on;
     controls_->setVisible(!on);
+    view_->set_mode_hint(!on);
     if (on) {
         canvas_.arrange = false;
         arrange_->setChecked(false);

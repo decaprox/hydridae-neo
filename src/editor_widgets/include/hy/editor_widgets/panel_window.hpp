@@ -7,6 +7,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
@@ -26,8 +27,11 @@ public:
     void set_look(const editor::Look &look);
     QLineEdit *number_editor() const noexcept { return number_.get(); }
     void refresh();
+    /// Whether the corner of the view says which mode it is in (not while presenting).
+    void set_mode_hint(bool on) { hint_ = on; update(); }
 
 protected:
+    void contextMenuEvent(QContextMenuEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseDoubleClickEvent(QMouseEvent *) override;
@@ -42,6 +46,7 @@ private:
     editor::PanelCanvas *pc_;
     editor::Look look_ = editor::Look::graphite();
     std::unique_ptr<QLineEdit> number_;
+    bool hint_ = true;
 };
 
 class PanelWindow : public QWidget
@@ -64,6 +69,8 @@ public:
     QPushButton *new_button() noexcept { return new_; }
     QPushButton *toggle_button() noexcept { return toggle_; }
     QWidget *controls() noexcept { return controls_; }
+    /// Ctrl+E: lock the panel / arrange it (the editor's own lock, for the panel).
+    void toggle_arrange();
 
 protected:
     void keyPressEvent(QKeyEvent *) override;

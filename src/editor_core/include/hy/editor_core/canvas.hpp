@@ -4,6 +4,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <set>
 #include <vector>
 
@@ -21,7 +22,7 @@ struct Mods
     bool alt = false;
 };
 
-enum class Key { Delete, Backspace, Enter, Escape, N, A, C, D, E, G, S, V, X, Y, Z, Up, Down };
+enum class Key { Delete, Backspace, Enter, Escape, N, M, B, T, A, C, D, E, G, S, V, X, Y, Z, Up, Down };
 
 /// Ask the view to open the box editor (a line edit over the canvas): at a new place, or on an
 /// existing node.
@@ -29,6 +30,7 @@ struct BoxEdit
 {
     std::optional<NodeId> node; // nullopt: a new box at `patch_pos`
     Vec2 patch_pos;
+    std::string initial; // the text the editor starts with ("message " for a new message box)
 };
 
 struct Drag

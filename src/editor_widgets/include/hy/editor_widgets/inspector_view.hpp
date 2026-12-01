@@ -2,6 +2,7 @@
 // status, code), the selected connection (fan-out order), or the document.
 #pragma once
 
+#include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -28,6 +29,7 @@ public:
 
     QLineEdit *text_edit() const noexcept { return text_; }
     QPlainTextEdit *code_edit() const noexcept { return code_; }
+    QCheckBox *on_panel_box() const noexcept { return on_panel_; }
     QPushButton *apply_button() const noexcept { return apply_; }
     QPushButton *revert_button() const noexcept { return revert_; }
     QLabel *summary() const noexcept { return summary_; }
@@ -49,6 +51,7 @@ private:
     QWidget *body_ = nullptr;
     QLabel *summary_ = nullptr;
     QLineEdit *text_ = nullptr;
+    QCheckBox *on_panel_ = nullptr;
     QPlainTextEdit *code_ = nullptr;
     QPushButton *apply_ = nullptr, *revert_ = nullptr, *earlier_ = nullptr, *later_ = nullptr;
     std::vector<QLineEdit *> sends_;
@@ -60,6 +63,7 @@ private:
     std::string shown_text_;
     std::size_t shown_ports_ = 0;
     std::string shown_code_;
+    bool shown_on_panel_ = false;
 };
 
 } // namespace hy::editor_widgets

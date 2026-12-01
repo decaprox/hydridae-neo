@@ -4,6 +4,8 @@
 #include <fstream>
 
 #include <QAction>
+#include <QShortcut>
+#include <QCheckBox>
 #include <QDragEnterEvent>
 #include <QTimer>
 #include <QWindow>
@@ -494,6 +496,77 @@ private Q_SLOTS:
         QVERIFY(colour(2, 15).isValid());        // 2.5: a number
         QVERIFY(colour(2, 22) == colour(2, 24)); // the # inside the string is string-coloured
         Q_UNUSED(has);
+    }
+
+    void a_widget_has_an_on_panel_property_in_the_inspector()
+    {
+        auto w = window();
+        auto &e = *w->editor();
+        e.add_object("slider", {0, 0});
+        w->poll();
+        const NodeId id = *e.selection.begin();
+        w->poll();
+        QCheckBox *box = w->inspector()->on_panel_box();
+        QVERIFY(box != nullptr);
+        QVERIFY(!box->isChecked());
+        box->click();
+        w->poll();
+        w->poll();
+        QVERIFY(w->session()->snapshot.node(id)->panel.has_value());
+        QVERIFY(w->inspector()->on_panel_box()->isChecked()); // the inspector follows
+        w->inspector()->on_panel_box()->click();
+        w->poll();
+        w->poll();
+        QVERIFY(!w->session()->snapshot.node(id)->panel.has_value());
+        // a plain object has no such property
+        e.add_object("metro 100", {100, 100});
+        w->poll();
+        w->poll();
+        QVERIFY(w->inspector()->on_panel_box() == nullptr);
+    }
+
+    void m_b_t_c_create_a_message_a_bang_a_toggle_and_a_note()
+    {
+        auto w = window();
+        // `m`: a box editor with "message " in it, the cursor at the end
+        w->trigger("edit.new_message");
+        QTRY_VERIFY(w->view()->box_editor() != nullptr);
+        QCOMPARE(w->view()->box_editor()->text(), QString("message "));
+        QCOMPARE(w->view()->box_editor()->cursorPosition(), 8);
+        QTest::keyClicks(w->view()->box_editor(), "hello 42");
+        QTest::keyClick(w->view()->box_editor(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes.back().text), QString("message hello 42"));
+        QVERIFY(*w->session()->snapshot.nodes.back().widget == "message");
+        // b, t, c: the objects at once
+        for (const char *id : {"edit.new_button", "edit.new_toggle", "edit.new_note"})
+            w->trigger(id);
+        w->poll();
+        const auto &nodes = w->session()->snapshot.nodes;
+        QCOMPARE(nodes.size(), std::size_t{4});
+        QCOMPARE(QString::fromStdString(nodes[1].ty), QString("button"));
+        QCOMPARE(QString::fromStdString(nodes[2].ty), QString("toggle"));
+        QCOMPARE(QString::fromStdString(nodes[3].ty), QString("note"));
+    }
+
+    void ctrl_e_locks_and_unlocks_the_panel()
+    {
+        auto w = window();
+        w->trigger("view.panel");
+        PanelWindow *pw = w->panel_window();
+        QVERIFY(!pw->canvas().arrange);
+        pw->toggle_arrange();
+        QVERIFY(pw->canvas().arrange);
+        QVERIFY(pw->arrange_box()->isChecked());
+        pw->toggle_arrange();
+        QVERIFY(!pw->canvas().arrange);
+        // the shortcut Ctrl+E of the panel window (the offscreen platform does not route keys to
+        // inactive windows: fire it as the key would)
+        const auto shortcuts = pw->findChildren<QShortcut *>();
+        QVERIFY(!shortcuts.isEmpty());
+        QCOMPARE(shortcuts.front()->key(), QKeySequence("Ctrl+E"));
+        shortcuts.front()->activated();
+        QVERIFY(pw->canvas().arrange);
     }
 
     void the_panel_window_operates_and_arranges_widgets()

@@ -28,6 +28,8 @@ public:
 
     /// The nodes that are on the panel, in id order.
     std::vector<const protocol::NodeView *> panel_nodes() const;
+    /// The widget under the point (the topmost), or nullptr.
+    const protocol::NodeView *widget_at(Vec2 pos) const { return hit(pos); }
     /// A widget's rectangle on the window (the panel's own coordinates plus margin and pan).
     Rect rect_of(const protocol::NodeView &n) const;
     /// The size the panel window needs to show everything (06 §11: `panel.size` of the document,

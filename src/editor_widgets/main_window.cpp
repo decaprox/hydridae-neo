@@ -488,6 +488,18 @@ void MainWindow::trigger(const QString &id)
                                 view_->mouse_over().value_or(
                                     Vec2{static_cast<float>(view_->width()) / 2,
                                          static_cast<float>(view_->height()) / 2})); // under the mouse
+    } else if (id == QStringLiteral("edit.new_message") || id == QStringLiteral("edit.new_button") ||
+               id == QStringLiteral("edit.new_toggle") || id == QStringLiteral("edit.new_note")) {
+        if (view_) {
+            const Key k = id == QStringLiteral("edit.new_message")  ? Key::M
+                          : id == QStringLiteral("edit.new_button") ? Key::B
+                          : id == QStringLiteral("edit.new_toggle") ? Key::T
+                                                                    : Key::C;
+            view_->canvas().key(k, {},
+                                view_->mouse_over().value_or(
+                                    Vec2{static_cast<float>(view_->width()) / 2,
+                                         static_cast<float>(view_->height()) / 2}));
+        }
     } else if (id == QStringLiteral("edit.edit_text")) {
         if (view_)
             view_->canvas().key(Key::Enter, {}, {});
