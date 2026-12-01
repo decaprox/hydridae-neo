@@ -1,8 +1,8 @@
 # hy::core: Symbol, Value, Graph, Patch, box text, subpatches.
-# So far (card M1-01, M1-02): Symbol, Value, number formatters, JSON <-> Value, ports;
-# the rest comes with M1-03...M1-05.
+# So far (card M1-01...M1-03): Symbol, Value, number formatters, JSON <-> Value, ports, box text,
+# Graph; the rest comes with M1-04, M1-05.
 hy_add_module(core
-  SOURCES symbol.cpp timestamp.cpp array.cpp number_format.cpp value.cpp json.cpp ports.cpp
+  SOURCES symbol.cpp timestamp.cpp array.cpp number_format.cpp value.cpp json.cpp ports.cpp text.cpp graph.cpp
   DEPS sys
   EXTERNAL third_party::nlohmann_json)
 hy_add_test(core SOURCES tests/smoke_test.cpp LABELS core)
@@ -13,3 +13,5 @@ target_compile_definitions(hy_core_number_format PRIVATE
   HY_VECTORS_DIR="${CMAKE_SOURCE_DIR}/docs/qt-rewrite/vectors")
 hy_add_test(core NAME json SOURCES tests/json_test.cpp LABELS core)
 hy_add_test(core NAME ports SOURCES tests/ports_test.cpp LABELS core)
+hy_add_test(core NAME text SOURCES tests/text_test.cpp LABELS core)
+hy_add_test(core NAME graph SOURCES tests/graph_test.cpp LABELS core)
