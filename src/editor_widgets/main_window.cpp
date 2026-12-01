@@ -19,6 +19,7 @@
 
 #include "hy/client_qt/websocket_transport.hpp"
 #include "hy/editor_core/palette.hpp"
+#include "hy/editor_widgets/palette_view.hpp"
 
 namespace hy::editor_widgets {
 
@@ -210,6 +211,7 @@ void MainWindow::apply_theme()
     if (!view_)
         return;
     view_->set_theme(settings_.theme == "Light" ? Theme::Paper : Theme::Graphite);
+    palette_->set_look(view_->look());
     if (panel_)
         panel_->set_look(view_->look());
 }
@@ -220,23 +222,10 @@ void MainWindow::build_docks()
 {
     auto *pal = new QDockWidget(QStringLiteral("Palette"), this);
     pal->setObjectName(QStringLiteral("palette"));
-    auto *box = new QWidget(pal);
-    auto *lay = new QVBoxLayout(box);
-    lay->setContentsMargins(4, 4, 4, 4);
-    palette_search_ = new QLineEdit(box);
-    palette_search_->setPlaceholderText(QStringLiteral("search objects"));
-    palette_list_ = new QListWidget(box);
-    lay->addWidget(palette_search_);
-    lay->addWidget(palette_list_);
-    pal->setWidget(box);
+    palette_ = new PaletteView(pal);
+    pal->setWidget(palette_);
     addDockWidget(Qt::LeftDockWidgetArea, pal);
-    connect(palette_search_, &QLineEdit::textChanged, this, [this] { update_palette(); });
-    connect(palette_search_, &QLineEdit::returnPressed, this, [this] {
-        if (palette_list_->count() > 0)
-            add_from_palette(palette_list_->item(0)->data(Qt::UserRole).toString());
-    });
-    connect(palette_list_, &QListWidget::itemClicked, this,
-            [this](QListWidgetItem *i) { add_from_palette(i->data(Qt::UserRole).toString()); });
+    connect(palette_, &PaletteView::chosen, this, [this](const QString &t) { add_from_palette(t); });
 
     inspector_dock_ = new QDockWidget(QStringLiteral("Inspector"), this);
     inspector_dock_->setObjectName(QStringLiteral("inspector"));
@@ -260,16 +249,8 @@ void MainWindow::build_docks()
 
 void MainWindow::update_palette()
 {
-    palette_list_->clear();
-    if (!session_)
-        return;
-    const auto hits = search(session_->node_types, palette_search_->text().toStdString());
-    for (const NodeDoc *d : hits) {
-        auto *item =
-            new QListWidgetItem(QString::fromStdString(d->name + "  —  " + d->description));
-        item->setData(Qt::UserRole, QString::fromStdString(d->name));
-        palette_list_->addItem(item);
-    }
+    palette_->set_types(session_ ? session_->node_types : std::vector<NodeDoc>{});
+    palette_->set_read_only(!session_ || !session_->can_edit());
 }
 
 void MainWindow::add_from_palette(const QString &type)

@@ -102,6 +102,43 @@ std::vector<std::string> category_order(const std::vector<NodeDoc> &types)
     return out;
 }
 
+const std::vector<std::string_view> &widget_order() noexcept
+{
+    static const std::vector<std::string_view> order = {
+        "button", "toggle", "number", "slider",    "knob",  "textedit", "menu",
+        "radio",  "display", "led",   "gauge",     "bar",   "chart",    "plot",
+        "xy",     "histogram", "table", "textlog", "logic", "video"};
+    return order;
+}
+
+std::size_t widget_rank(std::string_view kind) noexcept
+{
+    const auto &o = widget_order();
+    const auto it = std::ranges::find(o, kind);
+    return static_cast<std::size_t>(it - o.begin());
+}
+
+std::vector<Section> palette_sections(const std::vector<NodeDoc> &types,
+                                      const std::vector<const NodeDoc *> &hits, bool empty_query)
+{
+    std::vector<Section> out;
+    for (const std::string &cat : category_order(types)) {
+        Section s{cat, {}};
+        for (const NodeDoc *d : hits)
+            if (d->category == cat)
+                s.items.push_back(d);
+        if (s.items.empty())
+            continue;
+        if (empty_query && cat == "ui")
+            std::ranges::stable_sort(s.items, [](const NodeDoc *a, const NodeDoc *b) {
+                return std::pair(widget_rank(a->name), a->name) <
+                       std::pair(widget_rank(b->name), b->name);
+            });
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
 Shift add_shift(std::size_t added) noexcept
 {
     const auto k = static_cast<float>(added % 8);

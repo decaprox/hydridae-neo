@@ -69,6 +69,29 @@ TEST_CASE("categories: the known ones first", "[palette]")
             std::vector<std::string>{"ui", "flow", "time", "store", "array", "io", "midi"});
 }
 
+TEST_CASE("sections: widgets in icon order, unknown ones last", "[palette]")
+{
+    std::vector<NodeDoc> t = types();
+    t.emplace_back("knob", "ui", "A knob");
+    t.emplace_back("zzz", "ui", "Unknown widget");
+    t.emplace_back("button", "ui", "A button");
+    REQUIRE(widget_rank("button") == 0);
+    REQUIRE(widget_rank("video") == widget_order().size() - 1);
+    REQUIRE(widget_rank("mystery") == widget_order().size());
+    const auto secs = palette_sections(t, search(t, ""), true);
+    REQUIRE(secs.front().category == "ui");
+    std::vector<std::string> ui;
+    for (const NodeDoc *d : secs.front().items)
+        ui.push_back(d->name);
+    REQUIRE(ui == std::vector<std::string>{"button", "slider", "knob", "zzz"});
+    REQUIRE(secs[1].category == "flow");
+    // a query keeps the order of the hits and drops the empty categories
+    const auto hit = palette_sections(t, search(t, "metro"), false);
+    REQUIRE(hit.size() == 1);
+    REQUIRE(hit[0].category == "time");
+    REQUIRE(hit[0].items.front()->name == "metro");
+}
+
 TEST_CASE("added objects step diagonally and wrap after eight", "[palette]")
 {
     REQUIRE(add_shift(0).dx == 0);

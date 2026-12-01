@@ -3,12 +3,18 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QWheelEvent>
 
+#include "hy/editor_widgets/palette_view.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
@@ -92,6 +98,7 @@ PatchView::PatchView(Editor &editor, QWidget *parent)
     , canvas_(editor)
 {
     setMouseTracking(true);
+    setAcceptDrops(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(200, 150);
 }
@@ -121,6 +128,16 @@ void PatchView::paintEvent(QPaintEvent *)
     draw_connections(p);
     draw_nodes(p);
     draw_gestures(p);
+    if (!ghost_type_.isEmpty()) { // a palette entry on its way: where it would land
+        const QRectF g(ghost_pos_, QSizeF(std::max(60.0, 9.0 * static_cast<double>(ghost_type_.size()) + 12), 22));
+        p.setOpacity(0.6);
+        p.setBrush(qc(look_.node));
+        p.setPen(QPen(qc(look_.accent), 1.5, Qt::DashLine));
+        p.drawRect(g);
+        p.setPen(qc(look_.text));
+        p.drawText(g, Qt::AlignCenter, ghost_type_);
+        p.setOpacity(1);
+    }
     QFont f = font();
     f.setPointSizeF(8);
     p.setFont(f);
@@ -412,6 +429,43 @@ void PatchView::keyPressEvent(QKeyEvent *e)
 }
 
 // ------------------------------------------------------------------ the box editor
+
+void PatchView::dragEnterEvent(QDragEnterEvent *e)
+{
+    if (e->mimeData()->hasFormat(QString::fromLatin1(node_mime)) && ed_->free()) {
+        ghost_type_ = QString::fromUtf8(e->mimeData()->data(QString::fromLatin1(node_mime)));
+        ghost_pos_ = e->position();
+        e->acceptProposedAction();
+        update();
+    }
+}
+
+void PatchView::dragMoveEvent(QDragMoveEvent *e)
+{
+    if (ghost_type_.isEmpty())
+        return;
+    ghost_pos_ = e->position();
+    e->acceptProposedAction();
+    update();
+}
+
+void PatchView::dragLeaveEvent(QDragLeaveEvent *)
+{
+    ghost_type_.clear(); // released outside the canvas: nothing is added
+    update();
+}
+
+void PatchView::dropEvent(QDropEvent *e)
+{
+    const QString type = ghost_type_;
+    ghost_type_.clear();
+    if (type.isEmpty())
+        return;
+    const Vec2 p = ed_->view.to_patch(v2(e->position()));
+    ed_->add_object(type.toStdString(), {std::round(p.x), std::round(p.y)});
+    e->acceptProposedAction();
+    refresh();
+}
 
 void PatchView::open_box_editor()
 {

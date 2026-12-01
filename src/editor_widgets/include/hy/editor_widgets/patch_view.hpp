@@ -26,6 +26,9 @@ public:
     void refresh();
     /// The box editor over the canvas, if it is open.
     QLineEdit *box_editor() const noexcept { return box_.get(); }
+    /// The palette entry being dragged over the canvas ("ghost"): its type and position, if any.
+    const QString &ghost_type() const noexcept { return ghost_type_; }
+    QPointF ghost_pos() const noexcept { return ghost_pos_; }
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -35,6 +38,10 @@ protected:
     void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dragMoveEvent(QDragMoveEvent *) override;
+    void dragLeaveEvent(QDragLeaveEvent *) override;
+    void dropEvent(QDropEvent *) override;
 
 private:
     void open_box_editor();
@@ -49,6 +56,8 @@ private:
     editor::Look look_ = editor::Look::graphite();
     std::unique_ptr<QLineEdit> box_;
     QPointF cursor_;
+    QString ghost_type_;
+    QPointF ghost_pos_;
 };
 
 } // namespace hy::editor_widgets

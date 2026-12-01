@@ -19,6 +19,7 @@
 #include "hy/editor_core/settings.hpp"
 #include "hy/editor_widgets/dialogs.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
+#include "hy/editor_widgets/palette_view.hpp"
 #include "hy/editor_widgets/panel_window.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 
@@ -68,8 +69,7 @@ public:
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
-    QListWidget *palette_list() noexcept { return palette_list_; }
-    QLineEdit *palette_search() noexcept { return palette_search_; }
+    PaletteView *palette() noexcept { return palette_; }
     QPlainTextEdit *console() noexcept { return console_; }
     QAction *action(const QString &id) const;
 
@@ -102,8 +102,7 @@ private:
     QToolBar *crumb_bar_ = nullptr;
     QByteArray default_layout_;
     std::vector<NodeId> shown_scope_;
-    QLineEdit *palette_search_ = nullptr;
-    QListWidget *palette_list_ = nullptr;
+    PaletteView *palette_ = nullptr;
     QPlainTextEdit *console_ = nullptr;
     QLabel *status_ = nullptr;
     QTimer timer_;

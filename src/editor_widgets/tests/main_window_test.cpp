@@ -4,6 +4,11 @@
 #include <fstream>
 
 #include <QAction>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QApplication>
 #include <QLineEdit>
 #include <QTextBlock>
@@ -90,21 +95,90 @@ private Q_SLOTS:
     void the_palette_searches_and_adds()
     {
         auto w = window();
-        QTRY_VERIFY(w->palette_list()->count() > 10); // every node type
-        w->palette_search()->setText("metro");
-        QVERIFY(w->palette_list()->count() >= 1);
-        QVERIFY(w->palette_list()->item(0)->text().startsWith("metro"));
-        QTest::keyClick(w->palette_search(), Qt::Key_Return); // the best hit
+        PaletteView *pal = w->palette();
+        QTRY_VERIFY(pal->visible_types().size() > 10); // every node type
+        // groups: the widgets first, as a grid of icons
+        QCOMPARE(pal->categories().front(), QString("ui"));
+        QVERIFY(!pal->item("slider")->icon().isNull());
+        QVERIFY(pal->item("slider")->text().isEmpty());
+        QVERIFY(pal->item("slider")->toolTip().contains("Slider"));
+        QVERIFY(pal->item("metro")->text().startsWith("metro"));
+        QVERIFY(pal->visible_types().indexOf("button") < pal->visible_types().indexOf("slider"));
+        pal->search_field()->setText("metro");
+        QVERIFY(pal->visible_types().size() >= 1);
+        QCOMPARE(pal->visible_types().front(), QString("metro"));
+        QTest::keyClick(pal->search_field(), Qt::Key_Return); // the best hit
         w->poll();
         QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
         QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text), QString("metro"));
         // a click adds another one, a step away
-        QTest::mouseClick(w->palette_list()->viewport(), Qt::LeftButton, {},
-                          w->palette_list()->visualItemRect(w->palette_list()->item(0)).center());
+        QListWidgetItem *it = pal->item("metro");
+        QTest::mouseClick(it->listWidget()->viewport(), Qt::LeftButton, {},
+                          it->listWidget()->visualItemRect(it).center());
         w->poll();
         QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{2});
-        w->palette_search()->setText("zzzzzz");
-        QCOMPARE(w->palette_list()->count(), 0);
+        pal->search_field()->setText("zzzzzz");
+        QCOMPARE(pal->visible_types().size(), 0);
+    }
+
+    void the_palette_collapses_a_category()
+    {
+        auto w = window();
+        PaletteView *pal = w->palette();
+        QTRY_VERIFY(pal->item("metro") != nullptr);
+        QVERIFY(pal->item("metro")->listWidget()->isVisibleTo(pal));
+        pal->set_collapsed("time", true);
+        QVERIFY(!pal->item("metro")->listWidget()->isVisibleTo(pal));
+        QVERIFY(pal->collapsed("time"));
+    }
+
+    void a_dragged_entry_lands_where_it_is_dropped_and_is_cancelled_outside()
+    {
+        auto w = window();
+        PatchView *v = w->view();
+        QTRY_VERIFY(w->palette()->item("slider") != nullptr);
+        std::unique_ptr<QMimeData> mime(PaletteView::mime_of("slider"));
+        const QPointF at(120, 90);
+        QDragEnterEvent enter(at.toPoint(), Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+        QApplication::sendEvent(v, &enter);
+        QVERIFY(enter.isAccepted());
+        QDragMoveEvent move(QPoint(130, 95), Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+        QApplication::sendEvent(v, &move);
+        QCOMPARE(v->ghost_type(), QString("slider")); // the ghost follows
+        QCOMPARE(v->ghost_pos(), QPointF(130, 95));
+        // released outside the canvas: leaves, nothing is added
+        QDragLeaveEvent leave;
+        QApplication::sendEvent(v, &leave);
+        QVERIFY(v->ghost_type().isEmpty());
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{0});
+        // released on the canvas
+        QApplication::sendEvent(v, &enter);
+        QDropEvent drop(at, Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+        QApplication::sendEvent(v, &drop);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
+        const auto &n = w->session()->snapshot.nodes[0];
+        QCOMPARE(QString::fromStdString(n.text), QString("slider"));
+        const Vec2 want = w->editor()->view.to_patch({120, 90});
+        QCOMPARE(n.pos[0], std::round(want.x));
+        QCOMPARE(n.pos[1], std::round(want.y));
+        QVERIFY(v->ghost_type().isEmpty());
+    }
+
+    void a_viewer_only_looks_at_the_palette()
+    {
+        auto w = window(protocol::Role::Viewer);
+        QTRY_VERIFY(w->palette()->item("metro") != nullptr);
+        const auto before = w->session()->snapshot.nodes.size(); // a viewer cannot start anew
+        w->palette()->search_field()->setText("metro");
+        QTest::keyClick(w->palette()->search_field(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), before);
+        std::unique_ptr<QMimeData> mime(PaletteView::mime_of("metro"));
+        QDragEnterEvent enter(QPoint(50, 50), Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+        QApplication::sendEvent(w->view(), &enter);
+        QVERIFY(w->view()->ghost_type().isEmpty());
     }
 
     void the_console_shows_logs_and_errors()

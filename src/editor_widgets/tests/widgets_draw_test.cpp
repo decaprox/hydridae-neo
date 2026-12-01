@@ -3,7 +3,10 @@
 #include <QPainter>
 #include <QtTest/QtTest>
 
+#include "hy/editor_core/palette.hpp"
+#include "hy/editor_widgets/icons.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
+#include "hy/nodes_std/nodes_std.hpp"
 
 using namespace hy;
 using namespace hy::editor;
@@ -85,6 +88,38 @@ private Q_SLOTS:
                 paint(widget(c.kind, {}, {Value::symbol("a"), Value::symbol("b")}), c.state);
             QVERIFY2(distinct(img) > 2, c.kind);
         }
+    }
+
+    void every_widget_the_engine_offers_has_an_icon()
+    {
+        // 06 §7: a new widget without an icon fails here
+        const auto reg = nodes_std::make_registry();
+        int widgets = 0;
+        for (const NodeDoc *d : reg.docs())
+            if (d->category == "ui") {
+                ++widgets;
+                QVERIFY2(has_icon(d->name), d->name.c_str());
+            }
+        QVERIFY(widgets >= 18);
+    }
+
+    void icons_are_drawn_and_differ()
+    {
+        const Look look = Look::graphite();
+        std::vector<QImage> imgs;
+        for (const std::string_view k : widget_order()) {
+            QImage img = widget_icon(k, 28, look).pixmap(28).toImage();
+            QVERIFY2(distinct(img) > 2, std::string(k).c_str()); // not blank
+            for (const QImage &o : imgs)
+                QVERIFY2(lit(img, o) > 10, std::string(k).c_str()); // no two alike
+            imgs.push_back(img);
+        }
+        QVERIFY(!has_icon("mystery"));
+        QImage q = widget_icon("mystery", 28, look).pixmap(28).toImage();
+        QVERIFY(distinct(q) > 2); // a "?" is drawn
+        // the colours come from the look: another theme paints other pixels
+        QVERIFY(lit(widget_icon("slider", 28, look).pixmap(28).toImage(),
+                    widget_icon("slider", 28, Look::paper()).pixmap(28).toImage()) > 10);
     }
 
     void the_state_shows_in_the_pixels()
