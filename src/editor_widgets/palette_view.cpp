@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include <QEvent>
 #include <QMimeData>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -15,15 +16,36 @@ using namespace hy::editor;
 
 namespace {
 
-constexpr int cell = 40, icon_px = 28;
+constexpr int cell = 48, icon_px = 36; // a cell of the grid and its icon (06 §8)
 
 /// A list whose entries are dragged as palette entries.
 class EntryList : public QListWidget
 {
 public:
     using QListWidget::QListWidget;
+    bool grid = false;
+
+    /// Tall enough for all its entries at the current width (the palette scrolls as a whole).
+    void fit_height()
+    {
+        const int n = count();
+        int h;
+        if (grid) {
+            const int cols = std::max(1, viewport()->width() / cell);
+            h = (n + cols - 1) / cols * cell + 4;
+        } else {
+            h = n * (fontMetrics().height() + 12) + 4;
+        }
+        if (h != height())
+            setFixedHeight(h);
+    }
 
 protected:
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QListWidget::resizeEvent(e);
+        fit_height();
+    }
     QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override
     {
         return items.isEmpty() ? nullptr
@@ -54,6 +76,7 @@ PaletteView::PaletteView(QWidget *parent)
     scroll_->setFrameShape(QFrame::NoFrame);
     lay->addWidget(search_);
     lay->addWidget(scroll_);
+    scroll_->viewport()->installEventFilter(this);
     connect(search_, &QLineEdit::textChanged, this, [this] { rebuild(); });
     connect(search_, &QLineEdit::returnPressed, this, [this] {
         if (!read_only_ && !best_.isEmpty())
@@ -102,6 +125,7 @@ void PaletteView::rebuild()
         head->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         head->setArrowType(collapsed_.contains(cat) ? Qt::RightArrow : Qt::DownArrow);
         auto *list = new EntryList(body_);
+        list->grid = grid;
         list->setFrameShape(QFrame::NoFrame);
         list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -128,7 +152,7 @@ void PaletteView::rebuild()
                 it->setIcon(widget_icon(d->name, icon_px, look_));
                 it->setSizeHint({cell, cell});
             } else {
-                it->setText(tip);
+                it->setText(name);
             }
         }
         const QString c = cat;
@@ -149,18 +173,15 @@ void PaletteView::rebuild()
 
 void PaletteView::fit()
 {
-    const int w = scroll_->viewport()->width() - 4;
-    for (const Block &b : blocks_) {
-        const int n = b.list->count();
-        int h;
-        if (b.grid) {
-            const int cols = std::max(1, w / cell);
-            h = (n + cols - 1) / cols * cell + 4;
-        } else {
-            h = n * std::max(b.list->sizeHintForRow(0), 18) + 4;
-        }
-        b.list->setFixedHeight(h);
-    }
+    for (const Block &b : blocks_)
+        static_cast<EntryList *>(b.list)->fit_height();
+}
+
+bool PaletteView::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == scroll_->viewport() && e->type() == QEvent::Resize)
+        fit();
+    return QWidget::eventFilter(o, e);
 }
 
 void PaletteView::resizeEvent(QResizeEvent *e)

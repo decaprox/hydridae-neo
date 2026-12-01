@@ -107,7 +107,7 @@ const std::vector<std::string_view> &widget_order() noexcept
     static const std::vector<std::string_view> order = {
         "button", "toggle", "number", "slider",    "knob",  "textedit", "menu",
         "radio",  "display", "led",   "gauge",     "bar",   "chart",    "plot",
-        "xy",     "histogram", "table", "textlog", "logic", "video"};
+        "xy",     "histogram", "table", "textlog", "logic", "video", "note"};
     return order;
 }
 

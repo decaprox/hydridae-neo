@@ -179,3 +179,20 @@ TEST_CASE("port colours follow the table", "[geometry]")
     REQUIRE(port_color(PortType::Error) == std::array<std::uint8_t, 3>{220, 60, 60});
     REQUIRE(port_color(PortType::Any) == port_color(PortType::Timestamp));
 }
+
+TEST_CASE("a note lies under every other object", "[geometry]")
+{
+    View v;
+    v.offset = {0, 0};
+    NodeView note = node("note", 0, 0, 0, 0);
+    note.widget = "note";
+    NodeView slider = node("slider", 0, 0, 20, 20);
+    slider.widget = "slider";
+    // the note comes later in the list (it would be on top), and still loses to the slider
+    const std::vector<NodeView> nodes = {slider, note};
+    REQUIRE(is_underlay(note));
+    REQUIRE_FALSE(is_underlay(slider));
+    REQUIRE(hit_node(nodes, v, {30, 30}) == std::optional<std::size_t>(0)); // both: the slider
+    REQUIRE(hit_node(nodes, v, {5, 5}) == std::optional<std::size_t>(1));   // only the note
+    REQUIRE(widget_size(note).x > 0);
+}

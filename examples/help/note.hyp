@@ -1,0 +1,20 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "note help",
+    "description": "Text note in Markdown: @text \"# Title\\nbody\" (or the arguments). Drawn under the other objects. @size w h",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    }
+  ],
+  "connections": []
+}

@@ -20,6 +20,7 @@
 #include "hy/client_qt/websocket_transport.hpp"
 #include "hy/editor_core/palette.hpp"
 #include "hy/editor_widgets/palette_view.hpp"
+#include "hy/editor_widgets/style.hpp"
 
 namespace hy::editor_widgets {
 
@@ -46,6 +47,7 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     show_connect_page({});
     default_layout_ = saveState();
     apply_scale();
+    apply_theme();
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start();
@@ -88,7 +90,7 @@ void MainWindow::build_connect_page()
     auto *form_box = new QWidget(connect_page_);
     auto *form = new QFormLayout(form_box);
     error_label_ = new QLabel(form_box);
-    error_label_->setStyleSheet(QStringLiteral("color: #dc3c3c"));
+    error_label_->setObjectName(QStringLiteral("error"));
     form->addRow(error_label_);
     addr_edit_ = new QLineEdit(QString::fromStdString(settings_.addr), form_box);
     name_edit_ = new QLineEdit(QString::fromStdString(settings_.client_name()), form_box);
@@ -208,12 +210,15 @@ void MainWindow::disconnect()
 
 void MainWindow::apply_theme()
 {
-    if (!view_)
-        return;
-    view_->set_theme(settings_.theme == "Light" ? Theme::Paper : Theme::Graphite);
-    palette_->set_look(view_->look());
+    const Theme t = settings_.theme == "Light" ? Theme::Paper : Theme::Graphite;
+    const Look look = Look::of(t);
+    qApp->setStyleSheet(app_stylesheet(look, settings_.scale));
+    if (palette_)
+        palette_->set_look(look);
+    if (view_)
+        view_->set_theme(t);
     if (panel_)
-        panel_->set_look(view_->look());
+        panel_->set_look(look);
 }
 
 // ------------------------------------------------------------------ docks
@@ -495,6 +500,7 @@ void MainWindow::apply_scale()
     QFont f = QApplication::font();
     f.setPointSizeF(base * settings_.scale);
     QApplication::setFont(f);
+    apply_theme(); // paddings follow the scale
     update_menus();
 }
 

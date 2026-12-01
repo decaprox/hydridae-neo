@@ -3,6 +3,10 @@
 // not.
 #pragma once
 
+#include <cstdint>
+#include <unordered_map>
+
+#include <QElapsedTimer>
 #include <QPainter>
 #include <QRectF>
 
@@ -12,9 +16,33 @@
 namespace hy::editor_widgets {
 
 /// Draws the widget `n` into `rect`. `state` is the engine's value for it (nullptr: none yet);
-/// `zoom` scales text and strokes; `selected` and `failing` set the frame.
+/// `zoom` scales text and strokes; `selected` sets the frame; `flash` (0..1) lights a button that
+/// has just fired (see `FlashTracker`).
 void draw_widget(QPainter &p, const protocol::NodeView &n, const QRectF &rect, const Value *state,
-                 const editor::Look &look, double zoom, bool selected = false);
+                 const editor::Look &look, double zoom, bool selected = false, double flash = 0);
+
+/// Remembers the last state of buttons and tells how bright each one flashes now: a press (the
+/// state, a counter, changes) lights it and the light fades in 250 ms.
+class FlashTracker
+{
+public:
+    /// The flash level of node `id` (0..1) for its current `state`; call it while drawing.
+    double level(std::uint64_t id, const Value *state);
+    /// Whether anything still flashes after the last calls: repaint again soon.
+    bool active() const noexcept { return active_; }
+    void reset_round() noexcept { active_ = false; }
+
+private:
+    struct Entry
+    {
+        std::int64_t last = 0;
+        bool seen = false;
+        QElapsedTimer since;
+        bool lit = false;
+    };
+    std::unordered_map<std::uint64_t, Entry> entries_;
+    bool active_ = false;
+};
 
 /// Series colours of the charts (06 §5).
 extern const QColor series_colors[6];

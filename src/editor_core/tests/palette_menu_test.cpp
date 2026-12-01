@@ -76,7 +76,8 @@ TEST_CASE("sections: widgets in icon order, unknown ones last", "[palette]")
     t.emplace_back("zzz", "ui", "Unknown widget");
     t.emplace_back("button", "ui", "A button");
     REQUIRE(widget_rank("button") == 0);
-    REQUIRE(widget_rank("video") == widget_order().size() - 1);
+    REQUIRE(widget_rank("video") == widget_order().size() - 2);
+    REQUIRE(widget_rank("note") == widget_order().size() - 1);
     REQUIRE(widget_rank("mystery") == widget_order().size());
     const auto secs = palette_sections(t, search(t, ""), true);
     REQUIRE(secs.front().category == "ui");

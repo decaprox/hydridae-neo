@@ -361,9 +361,20 @@ private Q_SLOTS:
     {
         auto w = window();
         w->editor()->add_object("metro 100", {0, 0});
+        if (!qEnvironmentVariable("HY_SCREENSHOTS").isEmpty()) { // a fuller patch for the pictures
+            int x = 0;
+            for (const char *k : {"button", "toggle", "number", "slider", "knob", "display", "led",
+                                  "gauge", "bar", "radio a b c", "menu a b c", "textedit"})
+                w->editor()->add_object(k, {static_cast<float>(x += 70), 60});
+            w->editor()->add_object("chart", {70, 200});
+            w->editor()->add_object("xy", {400, 200});
+            w->editor()->add_object("histogram", {70, 400});
+            w->editor()->add_object("table", {330, 400});
+        }
         w->poll();
         w->trigger("view.devices");
         const QString dir = qEnvironmentVariable("HY_SCREENSHOTS");
+        QTest::qWait(100); // the layouts settle
         const auto check = [&](QWidget *widget, const char *name) {
             const QImage img = widget->grab().toImage();
             QVERIFY2(!img.isNull() && img.width() > 50 && img.height() > 50, name);

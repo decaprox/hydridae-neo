@@ -232,6 +232,16 @@ void icon_video(Pen &k)
     k.fill(k.accent);
     k.p.drawPolygon(QPolygonF({{11, 10}, {11, 18}, {18, 14}}));
 }
+void icon_note(Pen &k)
+{
+    k.stroke(1.4);
+    k.p.drawRoundedRect(QRectF(4, 3, 20, 22), 2, 2);
+    k.p.setPen(QPen(k.accent, 2, Qt::SolidLine, Qt::RoundCap)); // a heading, then the text
+    k.p.drawLine(QPointF(8, 8), QPointF(15, 8));
+    k.faint(1.6);
+    for (int i = 0; i < 3; ++i)
+        k.p.drawLine(QPointF(8, 13 + i * 4), QPointF(i == 2 ? 15 : 20, 13 + i * 4));
+}
 void icon_unknown(Pen &k)
 {
     k.faint(1.4);
@@ -264,8 +274,8 @@ void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const Loo
     static const Fn fns[] = {icon_button, icon_toggle, icon_number,  icon_slider,  icon_knob,
                              icon_textedit, icon_menu, icon_radio,   icon_display, icon_led,
                              icon_gauge,  icon_bar,   icon_chart,    icon_plot,    icon_xy,
-                             icon_histogram, icon_table, icon_textlog, icon_logic,  icon_video};
-    static_assert(std::size(fns) == 20, "one drawing per kind of widget_order()");
+                             icon_histogram, icon_table, icon_textlog, icon_logic,  icon_video,   icon_note};
+    static_assert(std::size(fns) == 21, "one drawing per kind of widget_order()");
     const std::size_t i = editor::widget_rank(kind);
     (i < std::size(fns) ? fns[i] : icon_unknown)(k);
     p.restore();

@@ -73,6 +73,8 @@ Vec2 widget_default_size(std::string_view kind, const std::map<std::string, Valu
         size = {320, 240};
     else if (kind == "chart" || kind == "plot")
         size = {300, 150};
+    else if (kind == "note")
+        size = {240, 100};
     return size;
 }
 
@@ -177,30 +179,39 @@ float distance_to_route(Vec2 p, const std::vector<Vec2> &route)
     return best;
 }
 
+bool is_underlay(const NodeView &n) noexcept
+{
+    return n.widget && *n.widget == "note";
+}
+
 std::optional<PortRef2> hit_port(const std::vector<NodeView> &nodes, const View &v, Vec2 p)
 {
-    for (std::size_t i = nodes.size(); i-- > 0;) {
-        const NodeView &n = nodes[i];
-        const Rect r = node_rect(n, v);
-        for (const bool outlet : {false, true}) {
-            const std::size_t count = outlet ? n.ports.outlets.size() : n.ports.inlets.size();
-            for (std::size_t k = 0; k < count; ++k) {
-                const Vec2 c =
-                    outlet ? outlet_pos(r, k, count, v.zoom) : inlet_pos(r, k, count, v.zoom);
-                const float dx = c.x - p.x, dy = c.y - p.y;
-                if (std::sqrt(dx * dx + dy * dy) <= port_hit)
-                    return PortRef2{i, outlet, k};
+    for (const bool under : {false, true}) // notes lie under everything: they come last
+        for (std::size_t i = nodes.size(); i-- > 0;) {
+            const NodeView &n = nodes[i];
+            if (is_underlay(n) != under)
+                continue;
+            const Rect r = node_rect(n, v);
+            for (const bool outlet : {false, true}) {
+                const std::size_t count = outlet ? n.ports.outlets.size() : n.ports.inlets.size();
+                for (std::size_t k = 0; k < count; ++k) {
+                    const Vec2 c = outlet ? outlet_pos(r, k, count, v.zoom)
+                                          : inlet_pos(r, k, count, v.zoom);
+                    const float dx = c.x - p.x, dy = c.y - p.y;
+                    if (std::sqrt(dx * dx + dy * dy) <= port_hit)
+                        return PortRef2{i, outlet, k};
+                }
             }
         }
-    }
     return std::nullopt;
 }
 
 std::optional<std::size_t> hit_node(const std::vector<NodeView> &nodes, const View &v, Vec2 p)
 {
-    for (std::size_t i = nodes.size(); i-- > 0;)
-        if (node_rect(nodes[i], v).contains(p))
-            return i;
+    for (const bool under : {false, true})
+        for (std::size_t i = nodes.size(); i-- > 0;)
+            if (is_underlay(nodes[i]) == under && node_rect(nodes[i], v).contains(p))
+                return i;
     return std::nullopt;
 }
 

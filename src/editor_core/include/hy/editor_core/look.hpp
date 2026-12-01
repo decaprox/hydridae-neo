@@ -1,6 +1,6 @@
-// The colours of the canvas (06-editor §13, §13.1): two blueprint themes, "graphite" (light lines
-// on dark grey) and "paper" (dark lines on a light sheet). Every colour of the canvas comes from
-// here. Qt-free: plain RGBA.
+// The colours of the editor (06-editor §13, §13.1): two themes after Gruvbox, "graphite" (dark) and
+// "paper" (light). Every colour of the canvas and of the application style comes from here.
+// Qt-free: plain RGBA.
 #pragma once
 
 #include <array>
@@ -21,6 +21,7 @@ enum class Theme { Graphite, Paper };
 struct Look
 {
     Rgba bg, grid, grid_major, node, frame, text, weak, accent, error;
+    Rgba panel, border, hover; // the chrome around the canvas (docks, menus, fields)
     float grid_step = 20;     // patch units
     int grid_major_every = 5; // a thicker line every N cells
     Theme theme = Theme::Graphite;

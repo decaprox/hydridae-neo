@@ -2309,6 +2309,14 @@ Drop-down menu of the arguments. Outputs index (left) and item (right).
 | 0 | `index` | int |  |
 | 1 | `item` | any |  |
 
+### `note`
+
+`note`
+
+Text note in Markdown: @text "# Title\nbody" (or the arguments). Drawn under the other objects. @size w h
+
+No inlets or outlets.
+
 ### `number`
 
 `number [initial]`

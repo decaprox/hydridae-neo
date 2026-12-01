@@ -11,6 +11,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTimer>
 #include <QPainterPath>
 #include <QWheelEvent>
 
@@ -127,6 +128,7 @@ void PatchView::paintEvent(QPaintEvent *)
     draw_grid(p);
     draw_connections(p);
     draw_nodes(p);
+    draw_flash_timer();
     draw_gestures(p);
     if (!ghost_type_.isEmpty()) { // a palette entry on its way: where it would land
         const QRectF g(ghost_pos_, QSizeF(std::max(60.0, 9.0 * static_cast<double>(ghost_type_.size()) + 12), 22));
@@ -260,7 +262,12 @@ void PatchView::draw_nodes(QPainter &p)
     const Vec2 shift = canvas_.drag.kind == Drag::Kind::Move ? canvas_.move_offset() : Vec2{};
     QFont mono(QStringLiteral("monospace"));
     mono.setStyleHint(QFont::Monospace);
+    flash_.reset_round();
+    // notes lie under everything else (06 §7): they are drawn first
+    for (const bool under : {true, false})
     for (const NodeView &n : ed_->nodes()) {
+        if (is_underlay(n) != under)
+            continue;
         Rect r = node_rect(n, v);
         if (shift.x != 0 || shift.y != 0) {
             if (ed_->selection.contains(n.id)) {
@@ -270,21 +277,25 @@ void PatchView::draw_nodes(QPainter &p)
         }
         const bool selected = ed_->selection.contains(n.id);
         const bool failing = n.error.has_value();
-        p.setBrush(qc(look_.node));
-        p.setPen(QPen(selected  ? qc(look_.accent)
-                      : failing ? qc(look_.error)
-                                : qc(look_.frame),
-                      selected  ? 2.0
-                      : failing ? 1.5
-                                : 1.0));
-        p.drawRect(qr(r));
         if (n.widget) {
-            // widgets are drawn in M6; here a labelled box
-            p.setPen(qc(look_.weak));
-            mono.setPixelSize(std::max(6, static_cast<int>(10 * v.zoom)));
-            p.setFont(mono);
-            p.drawText(qr(r), Qt::AlignCenter, QString::fromStdString(*n.widget));
+            // a widget shows its state in edit mode too (the reference look, 06 §7)
+            const Value *st = ed_->session().widget_state(n.id);
+            draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom), selected,
+                        *n.widget == "button" ? flash_.level(n.id.v, st) : 0.0);
+            if (failing) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(qc(look_.error), 1.5));
+                p.drawRect(qr(r));
+            }
         } else {
+            p.setBrush(qc(look_.node));
+            p.setPen(QPen(selected  ? qc(look_.accent)
+                          : failing ? qc(look_.error)
+                                    : qc(look_.frame),
+                          selected  ? 2.0
+                          : failing ? 1.5
+                                    : 1.0));
+            p.drawRect(qr(r));
             p.setPen(qc(look_.text));
             mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
             p.setFont(mono);
@@ -334,6 +345,12 @@ void PatchView::draw_nodes(QPainter &p)
                 status);
         }
     }
+}
+
+void PatchView::draw_flash_timer()
+{
+    if (flash_.active())
+        QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
 }
 
 void PatchView::draw_gestures(QPainter &p)

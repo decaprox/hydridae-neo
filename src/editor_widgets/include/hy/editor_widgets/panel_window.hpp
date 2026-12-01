@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QWidget>
 
+#include "hy/editor_widgets/widgets_draw.hpp"
 #include "hy/editor_core/look.hpp"
 #include "hy/editor_core/panel_canvas.hpp"
 
@@ -37,6 +38,7 @@ private:
     void open_number_editor();
 
     editor::Editor *ed_;
+    FlashTracker flash_;
     editor::PanelCanvas *pc_;
     editor::Look look_ = editor::Look::graphite();
     std::unique_ptr<QLineEdit> number_;

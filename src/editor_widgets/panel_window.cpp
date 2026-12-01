@@ -4,6 +4,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "hy/editor_widgets/widgets_draw.hpp"
@@ -54,12 +55,15 @@ void PanelView::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(rect(), QColor(look_.bg.r, look_.bg.g, look_.bg.b));
+    flash_.reset_round();
     for (const NodeView *n : pc_->panel_nodes()) {
         Rect r = pc_->rect_of(*n);
         if (const auto live = pc_->live_rect(*n))
             r = *live;
         const bool sel = pc_->arrange && pc_->selected == n->id;
-        draw_widget(p, *n, qr(r), ed_->session().widget_state(n->id), look_, 1.0, sel);
+        const Value *st = ed_->session().widget_state(n->id);
+        draw_widget(p, *n, qr(r), st, look_, 1.0, sel,
+                    n->widget && *n->widget == "button" ? flash_.level(n->id.v, st) : 0.0);
         if (sel) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(look_.accent.r, look_.accent.g, look_.accent.b));
@@ -67,6 +71,8 @@ void PanelView::paintEvent(QPaintEvent *)
                               7, 7));
         }
     }
+    if (flash_.active())
+        QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
 }
 
 void PanelView::mousePressEvent(QMouseEvent *e)

@@ -10,6 +10,7 @@
 
 #include "hy/editor_core/canvas.hpp"
 #include "hy/editor_core/look.hpp"
+#include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
 
@@ -50,12 +51,14 @@ private:
     void draw_connections(QPainter &p);
     void draw_nodes(QPainter &p);
     void draw_gestures(QPainter &p);
+    void draw_flash_timer();
 
     editor::Editor *ed_;
     editor::Canvas canvas_;
     editor::Look look_ = editor::Look::graphite();
     std::unique_ptr<QLineEdit> box_;
     QPointF cursor_;
+    FlashTracker flash_;
     QString ghost_type_;
     QPointF ghost_pos_;
 };

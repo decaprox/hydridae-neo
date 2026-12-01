@@ -2,8 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <tuple>
 
+#include <QAbstractTextDocumentLayout>
 #include <QPainterPath>
+#include <QTextDocument>
 
 #include "hy/editor_core/widgets_model.hpp"
 
@@ -49,6 +54,7 @@ struct Ctx
     const Value *state;
     const Look &look;
     double z;
+    double flash = 0; // 0..1: a button that has just been pressed
     double num(double dflt = 0) const { return state ? state->as_f64().value_or(dflt) : dflt; }
     QFont font(double px) const
     {
@@ -85,21 +91,27 @@ QString display_text(const Ctx &c)
     return QString::fromStdString(to_string(*c.state));
 }
 
+// Max's bang: a square frame with a ring; the ring fills for a moment when the button fires.
 void draw_button(Ctx &c)
 {
     frame(c);
-    c.p.setBrush(Qt::NoBrush);
-    c.p.setPen(QPen(qc(c.look.frame), 1));
-    c.p.drawEllipse(c.r.center(), c.r.width() * 0.28, c.r.height() * 0.28);
+    const double side = std::min(c.r.width(), c.r.height());
+    const double rad = side * 0.32;
+    QColor fill = c.accent();
+    fill.setAlphaF(static_cast<float>(std::clamp(c.flash, 0.0, 1.0)));
+    c.p.setBrush(c.flash > 0 ? QBrush(fill) : QBrush(Qt::NoBrush));
+    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, 1.4 * c.z)));
+    c.p.drawEllipse(c.r.center(), rad, rad);
 }
 
+// Max's toggle: a square frame; when on, a cross from corner to corner.
 void draw_toggle(Ctx &c)
 {
     frame(c);
     if (c.state && c.state->is_truthy()) {
-        c.p.setPen(QPen(c.accent(), 2 * c.z));
-        const QRectF in = c.r.adjusted(c.r.width() * 0.22, c.r.height() * 0.22, -c.r.width() * 0.22,
-                                       -c.r.height() * 0.22);
+        c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::SquareCap));
+        const QRectF in = c.r.adjusted(c.r.width() * 0.16, c.r.height() * 0.16,
+                                       -c.r.width() * 0.16, -c.r.height() * 0.16);
         c.p.drawLine(in.topLeft(), in.bottomRight());
         c.p.drawLine(in.topRight(), in.bottomLeft());
     }
@@ -108,6 +120,12 @@ void draw_toggle(Ctx &c)
 void draw_number(Ctx &c)
 {
     frame(c);
+    c.p.setBrush(qc(c.look.weak));
+    c.p.setPen(Qt::NoPen);
+    const double h = c.r.height() * 0.5;
+    c.p.drawPolygon(QPolygonF{QPointF(c.r.left() + 4 * c.z, c.r.center().y()),
+                              QPointF(c.r.left() + 4 * c.z + h * 0.6, c.r.center().y() - h / 2),
+                              QPointF(c.r.left() + 4 * c.z + h * 0.6, c.r.center().y() + h / 2)});
     c.text(c.r.adjusted(4 * c.z, 0, -4 * c.z, 0), display_text(c),
            Qt::AlignVCenter | Qt::AlignRight, 12);
 }
@@ -117,36 +135,59 @@ void draw_slider(Ctx &c)
     frame(c);
     const auto [lo, hi] = widget_range(c.n.attrs, 0, 1);
     const double t = std::clamp((c.num(lo) - lo) / (hi - lo), 0.0, 1.0);
-    const double in = 2 * c.z;
-    const QRectF inner = c.r.adjusted(in, in, -in, -in);
     bool vertical = c.r.height() > c.r.width();
     if (const auto it = c.n.attrs.find("orient"); it != c.n.attrs.end())
         if (const auto *s = it->second.get_if<Symbol>())
             vertical = s->view() == "vertical"     ? true
                        : s->view() == "horizontal" ? false
                                                    : vertical;
+    const double m = 6 * c.z, th = std::max(2.0, 3 * c.z); // margin and track thickness
+    const QRectF in = c.r.adjusted(m, m, -m, -m);
     c.p.setPen(Qt::NoPen);
+    QRectF track, fill, handle;
+    const double hs = std::max(6.0, 8 * c.z);
+    if (vertical) {
+        track = QRectF(in.center().x() - th / 2, in.top(), th, in.height());
+        const double y = in.bottom() - in.height() * t;
+        fill = QRectF(track.left(), y, th, in.bottom() - y);
+        handle = QRectF(in.center().x() - in.width() / 2, y - hs / 4, in.width(), hs / 2);
+    } else {
+        track = QRectF(in.left(), in.center().y() - th / 2, in.width(), th);
+        const double x = in.left() + in.width() * t;
+        fill = QRectF(in.left(), track.top(), x - in.left(), th);
+        handle = QRectF(x - hs / 4, in.center().y() - in.height() / 2, hs / 2, in.height());
+    }
+    c.p.setBrush(qc(c.look.border));
+    c.p.drawRect(track);
     c.p.setBrush(c.accent());
-    if (vertical)
-        c.p.drawRect(QRectF(inner.left(), inner.bottom() - inner.height() * t, inner.width(),
-                            inner.height() * t));
-    else
-        c.p.drawRect(QRectF(inner.left(), inner.top(), inner.width() * t, inner.height()));
+    c.p.drawRect(fill);
+    c.p.setBrush(qc(c.look.node));
+    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.drawRect(handle);
 }
 
 void draw_knob(Ctx &c)
 {
+    frame(c);
     const auto [lo, hi] = widget_range(c.n.attrs, 0, 1);
     const double t = std::clamp((c.num(lo) - lo) / (hi - lo), 0.0, 1.0);
     const QPointF m = c.r.center();
-    const double rad = std::min(c.r.width(), c.r.height()) * 0.4;
+    const double side = std::min(c.r.width(), c.r.height());
+    const double rad = side * 0.32;
+    // a 270 degree scale from 7:30 to 4:30, clockwise: ticks, the ring and the pointer
+    c.p.setPen(QPen(qc(c.look.weak), 1));
+    for (int i = 0; i <= 10; ++i) {
+        const double ta = (225 - 270 * i / 10.0) * M_PI / 180;
+        c.p.drawLine(QPointF(m.x() + std::cos(ta) * rad * 1.22, m.y() - std::sin(ta) * rad * 1.22),
+                     QPointF(m.x() + std::cos(ta) * rad * 1.4, m.y() - std::sin(ta) * rad * 1.4));
+    }
     c.p.setBrush(qc(c.look.node));
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, 1.4 * c.z)));
     c.p.drawEllipse(m, rad, rad);
-    // a 270 degree scale from 7:30 to 4:30, clockwise
     const double a = (225 - 270 * t) * M_PI / 180;
-    c.p.setPen(QPen(c.accent(), 2 * c.z));
-    c.p.drawLine(m, QPointF(m.x() + std::cos(a) * rad, m.y() - std::sin(a) * rad));
+    c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::RoundCap));
+    c.p.drawLine(QPointF(m.x() + std::cos(a) * rad * 0.2, m.y() - std::sin(a) * rad * 0.2),
+                 QPointF(m.x() + std::cos(a) * rad, m.y() - std::sin(a) * rad));
 }
 
 void draw_field(Ctx &c, const QString &s)
@@ -209,10 +250,26 @@ void draw_gauge(Ctx &c)
     c.p.setPen(QPen(qc(c.look.frame), 1));
     c.p.setBrush(Qt::NoBrush);
     c.p.drawArc(QRectF(m.x() - rad, m.y() - rad, 2 * rad, 2 * rad), 30 * 16, 120 * 16);
+    c.p.setPen(QPen(qc(c.look.weak), 1));
+    for (int i = 0; i <= 8; ++i) {
+        const double ta = (150 - 120 * i / 8.0) * M_PI / 180;
+        const double r2 = rad * (i % 4 == 0 ? 0.82 : 0.9);
+        c.p.drawLine(QPointF(m.x() + std::cos(ta) * rad, m.y() - std::sin(ta) * rad),
+                     QPointF(m.x() + std::cos(ta) * r2, m.y() - std::sin(ta) * r2));
+    }
     const double a = (150 - 120 * t) * M_PI / 180;
-    c.p.setPen(QPen(c.accent(), 2 * c.z));
-    c.p.drawLine(m, QPointF(m.x() + std::cos(a) * rad, m.y() - std::sin(a) * rad));
-    c.text(QRectF(c.r.left(), c.r.bottom() - 18 * c.z, c.r.width(), 18 * c.z), display_text(c));
+    c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::RoundCap));
+    c.p.drawLine(m, QPointF(m.x() + std::cos(a) * rad * 0.95, m.y() - std::sin(a) * rad * 0.95));
+    c.p.setBrush(qc(c.look.frame));
+    c.p.setPen(Qt::NoPen);
+    c.p.drawEllipse(m, 3 * c.z, 3 * c.z);
+    c.p.setFont(c.font(9));
+    c.p.setPen(qc(c.look.weak));
+    c.p.drawText(QRectF(c.r.left() + 4 * c.z, c.r.bottom() - 16 * c.z, 40 * c.z, 14 * c.z),
+                 Qt::AlignLeft | Qt::AlignVCenter, QString::number(lo, 'g', 4));
+    c.p.drawText(QRectF(c.r.right() - 44 * c.z, c.r.bottom() - 16 * c.z, 40 * c.z, 14 * c.z),
+                 Qt::AlignRight | Qt::AlignVCenter, QString::number(hi, 'g', 4));
+    c.text(QRectF(c.r.left(), c.r.bottom() - 22 * c.z, c.r.width(), 18 * c.z), display_text(c));
 }
 
 void draw_bar(Ctx &c)
@@ -236,8 +293,15 @@ void draw_bar(Ctx &c)
                             inner.height() * t));
 }
 
+QString tick(double v)
+{
+    return QString::number(v, 'g', 4);
+}
+
+// Axes with value labels, a grid, and the series; `time_axis`: the x axis counts seconds back
+// from now (a strip chart), else it shows the x range.
 void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>> &series,
-                std::optional<double> lo, std::optional<double> hi)
+                std::optional<double> lo, std::optional<double> hi, bool time_axis = false)
 {
     frame(c);
     double x0 = 1e300, x1 = -1e300, y0 = lo.value_or(1e300), y1 = hi.value_or(-1e300);
@@ -249,21 +313,49 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             if (!hi)
                 y1 = std::max(y1, y);
         }
-    if (x1 <= x0) {
+    if (x1 < x0)
+        x0 = 0, x1 = 1;
+    if (x1 <= x0)
         x1 = x0 + 1;
-    }
+    if (y1 < y0)
+        y0 = 0, y1 = 1;
     if (y1 <= y0)
         y1 = y0 + 1;
-    const QRectF plot = c.r.adjusted(6 * c.z, 6 * c.z, -6 * c.z, -6 * c.z);
-    // axes and a light grid
+    // room for the labels: wider for the numbers on the left, a line under the axis
+    const double fs = 10;
+    QFontMetricsF fm(c.font(fs));
+    const double lw = std::max(fm.horizontalAdvance(tick(y1)), fm.horizontalAdvance(tick(y0))) +
+                      10 * c.z;
+    const QRectF plot(c.r.left() + lw, c.r.top() + 8 * c.z,
+                      std::max(1.0, c.r.width() - lw - 8 * c.z),
+                      std::max(1.0, c.r.height() - 16 * c.z - fm.height()));
+    // a grid: three lines across, as many down; the frame of the axes over it
     c.p.setPen(QPen(qc(c.look.grid_major), 1));
     for (int i = 1; i < 4; ++i) {
         const double y = plot.top() + plot.height() * i / 4;
         c.p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+        const double x = plot.left() + plot.width() * i / 4;
+        c.p.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
     }
     c.p.setPen(QPen(qc(c.look.frame), 1));
     c.p.drawLine(plot.bottomLeft(), plot.bottomRight());
     c.p.drawLine(plot.bottomLeft(), plot.topLeft());
+    // labels: y at the top, middle and bottom; x at the ends
+    c.p.setFont(c.font(fs));
+    c.p.setPen(qc(c.look.weak));
+    const double ly = fm.height();
+    for (const double f : {0.0, 0.5, 1.0})
+        c.p.drawText(QRectF(c.r.left() + 2 * c.z, plot.bottom() - f * plot.height() - ly / 2,
+                            lw - 8 * c.z, ly),
+                     Qt::AlignRight | Qt::AlignVCenter, tick(y0 + (y1 - y0) * f));
+    const QRectF xl(plot.left(), plot.bottom() + 3 * c.z, plot.width() / 2, ly);
+    const QRectF xr(plot.center().x(), plot.bottom() + 3 * c.z, plot.width() / 2, ly);
+    c.p.drawText(xl, Qt::AlignLeft | Qt::AlignVCenter,
+                 time_axis ? QString::fromUtf8("\u2212") + tick(x1 - x0) + QStringLiteral(" s")
+                           : tick(x0));
+    c.p.drawText(xr, Qt::AlignRight | Qt::AlignVCenter, time_axis ? QStringLiteral("0") : tick(x1));
+    c.p.save();
+    c.p.setClipRect(plot.adjusted(-1, -1, 1, 1));
     std::size_t k = 0;
     for (const auto &s : series) {
         if (s.empty()) {
@@ -280,9 +372,26 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             first = false;
         }
         c.p.setBrush(Qt::NoBrush);
-        c.p.setPen(QPen(series_colors[k % 6], 1.5));
+        c.p.setPen(QPen(series_colors[k % 6], std::max(1.2, 1.6 * c.z), Qt::SolidLine,
+                        Qt::RoundCap, Qt::RoundJoin));
         c.p.drawPath(path);
         ++k;
+    }
+    c.p.restore();
+    // a legend for more than one series: a short line and its number, top right
+    if (series.size() > 1) {
+        double x = plot.right() - 6 * c.z;
+        for (std::size_t i = series.size(); i-- > 0;) {
+            const QString n = QString::number(i + 1);
+            x -= fm.horizontalAdvance(n);
+            c.p.setPen(qc(c.look.weak));
+            c.p.drawText(QPointF(x, plot.top() + fm.ascent() + 2 * c.z), n);
+            x -= 16 * c.z;
+            c.p.setPen(QPen(series_colors[i % 6], 2));
+            c.p.drawLine(QPointF(x, plot.top() + fm.ascent() / 2 + 2 * c.z),
+                         QPointF(x + 12 * c.z, plot.top() + fm.ascent() / 2 + 2 * c.z));
+            x -= 8 * c.z;
+        }
     }
 }
 
@@ -304,7 +413,7 @@ void draw_chart(Ctx &c)
                 series.push_back(pairs((**p)[0], (**p)[1]));
     const auto lo = c.n.attrs.contains("min") ? c.n.attrs.at("min").as_f64() : std::nullopt;
     const auto hi = c.n.attrs.contains("max") ? c.n.attrs.at("max").as_f64() : std::nullopt;
-    draw_lines(c, series, lo, hi);
+    draw_lines(c, series, lo, hi, c.n.widget && *c.n.widget == "chart");
 }
 
 void draw_xy(Ctx &c)
@@ -324,8 +433,12 @@ void draw_histogram(Ctx &c)
     const auto counts = numbers((*l)[2]);
     if (counts.empty())
         return;
+    const double lo = (*l)[0].as_f64().value_or(0), hi = (*l)[1].as_f64().value_or(1);
     const double mx = std::max(*std::max_element(counts.begin(), counts.end()), 1.0);
-    const QRectF plot = c.r.adjusted(6 * c.z, 6 * c.z, -6 * c.z, -6 * c.z);
+    QFontMetricsF fm(c.font(10));
+    const double lw = fm.horizontalAdvance(tick(mx)) + 10 * c.z;
+    const QRectF plot(c.r.left() + lw, c.r.top() + 8 * c.z, std::max(1.0, c.r.width() - lw - 8 * c.z),
+                      std::max(1.0, c.r.height() - 16 * c.z - fm.height()));
     const double w = plot.width() / static_cast<double>(counts.size());
     c.p.setPen(Qt::NoPen);
     c.p.setBrush(series_colors[0]);
@@ -334,6 +447,20 @@ void draw_histogram(Ctx &c)
         c.p.drawRect(
             QRectF(plot.left() + w * static_cast<double>(i) + 1, plot.bottom() - h, w - 2, h));
     }
+    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.drawLine(plot.bottomLeft(), plot.bottomRight());
+    c.p.drawLine(plot.bottomLeft(), plot.topLeft());
+    c.p.setFont(c.font(10));
+    c.p.setPen(qc(c.look.weak));
+    c.p.drawText(QRectF(c.r.left() + 2 * c.z, plot.top() - fm.height() / 2, lw - 8 * c.z, fm.height()),
+                 Qt::AlignRight | Qt::AlignVCenter, tick(mx));
+    c.p.drawText(QRectF(c.r.left() + 2 * c.z, plot.bottom() - fm.height() / 2, lw - 8 * c.z,
+                        fm.height()),
+                 Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("0"));
+    c.p.drawText(QRectF(plot.left(), plot.bottom() + 3 * c.z, plot.width() / 2, fm.height()),
+                 Qt::AlignLeft | Qt::AlignVCenter, tick(lo));
+    c.p.drawText(QRectF(plot.center().x(), plot.bottom() + 3 * c.z, plot.width() / 2, fm.height()),
+                 Qt::AlignRight | Qt::AlignVCenter, tick(hi));
 }
 
 void draw_lines_of_text(Ctx &c, const std::vector<QString> &lines, bool from_bottom)
@@ -373,6 +500,67 @@ void draw_textlog(Ctx &c)
         for (const Value &v : *l)
             rows.push_back(QString::fromStdString(to_string(v)));
     draw_lines_of_text(c, rows, true);
+}
+
+/// The text of a note: `@text`, else the arguments joined by spaces.
+QString note_text(const NodeView &n)
+{
+    const auto str = [](const Value &v) {
+        if (const auto *s = v.get_if<StringPtr>())
+            return QString::fromStdString(**s);
+        if (const auto *y = v.get_if<Symbol>())
+            return QString::fromStdString(std::string(y->view()));
+        return QString::fromStdString(to_string(v));
+    };
+    if (const auto it = n.attrs.find("text"); it != n.attrs.end())
+        return str(it->second);
+    QStringList parts;
+    for (const Value &a : n.args)
+        parts << str(a);
+    return parts.join(QLatin1Char(' '));
+}
+
+/// A Markdown note: a faint dashed frame and the rendered text, clipped to the frame (it never
+/// spills over the neighbours; the canvas also draws notes before every other object).
+void draw_note(Ctx &c)
+{
+    QColor fill = qc(c.look.node);
+    fill.setAlpha(110);
+    c.p.setBrush(fill);
+    c.p.setPen(QPen(qc(c.look.weak), 1, Qt::DashLine));
+    c.p.drawRect(c.r);
+    const QString text = note_text(c.n);
+    if (text.isEmpty())
+        return;
+    const QRectF in = c.r.adjusted(8 * c.z, 6 * c.z, -8 * c.z, -6 * c.z);
+    if (in.width() < 4 || in.height() < 4)
+        return;
+    // a small cache: parsing Markdown on every repaint would be wasteful
+    static std::map<std::tuple<QString, int, int>, std::unique_ptr<QTextDocument>> cache;
+    const int w = static_cast<int>(in.width()), px = std::max(6, static_cast<int>(12 * c.z));
+    const auto key = std::make_tuple(text, w, px);
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        if (cache.size() > 64)
+            cache.clear();
+        auto doc = std::make_unique<QTextDocument>();
+        QFont f = QFont();
+        f.setPixelSize(px);
+        doc->setDefaultFont(f);
+        doc->setMarkdown(text);
+        doc->setTextWidth(w);
+        doc->setDocumentMargin(0);
+        it = cache.emplace(key, std::move(doc)).first;
+    }
+    c.p.save();
+    c.p.setClipRect(in);
+    c.p.translate(in.topLeft());
+    QAbstractTextDocumentLayout::PaintContext ctx;
+    ctx.palette.setColor(QPalette::Text, qc(c.look.text));
+    ctx.palette.setColor(QPalette::Link, qc(c.look.accent));
+    ctx.clip = QRectF(0, 0, in.width(), in.height());
+    it->second->documentLayout()->draw(&c.p, ctx);
+    c.p.restore();
 }
 
 void draw_logic(Ctx &c)
@@ -421,9 +609,9 @@ void draw_logic(Ctx &c)
 } // namespace
 
 void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value *state,
-                 const Look &look, double zoom, bool selected)
+                 const Look &look, double zoom, bool selected, double flash)
 {
-    Ctx c{p, n, rect, state, look, zoom};
+    Ctx c{p, n, rect, state, look, zoom, flash};
     p.save();
     const std::string &k = n.widget.value_or("");
     if (k == "button")
@@ -466,6 +654,8 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
         draw_textlog(c);
     else if (k == "logic")
         draw_logic(c);
+    else if (k == "note")
+        draw_note(c);
     else {
         frame(c); // video and unknown kinds: a frame with the name
         c.text(c.r, QString::fromStdString(k));
@@ -482,6 +672,33 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
                    QString::fromStdString(to_string(it->second)));
     }
     p.restore();
+}
+
+} // namespace hy::editor_widgets
+
+namespace hy::editor_widgets {
+
+double FlashTracker::level(std::uint64_t id, const Value *state)
+{
+    const auto v = state ? state->as_i64() : std::nullopt;
+    if (!v)
+        return 0;
+    Entry &e = entries_[id];
+    if (e.seen && *v != e.last) {
+        e.since.start();
+        e.lit = true;
+    }
+    e.seen = true;
+    e.last = *v;
+    if (!e.lit)
+        return 0;
+    const double t = 1.0 - static_cast<double>(e.since.elapsed()) / 250.0;
+    if (t <= 0) {
+        e.lit = false;
+        return 0;
+    }
+    active_ = true;
+    return t;
 }
 
 } // namespace hy::editor_widgets

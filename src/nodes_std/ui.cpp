@@ -79,6 +79,17 @@ private:
     std::int64_t presses_ = 0;
 };
 
+/// A text note in Markdown (an editor-only addition, no Rust counterpart): no ports, nothing runs.
+/// The clients draw `@text` (else the arguments) under the other objects.
+class Note final : public Node
+{
+public:
+    bool on_attr(Ctx &, std::string_view name, const Value &) override
+    {
+        return name == "text" || is_presentation(name);
+    }
+};
+
 class Toggle final : public Node
 {
 public:
@@ -750,6 +761,11 @@ void register_ui(Registry &r)
                                                 .hot("in", PortType::Any, "flash and output bang")
                                                 .outlet("bang", PortType::Bang, ""))
                   .with_widget("button");
+          });
+    r.add(doc("note", "Text note in Markdown: @text \"# Title\\nbody\" (or the arguments). Drawn "
+                      "under the other objects. @size w h"),
+          [](std::span<const Value>, const Attrs &) -> Created {
+              return Instance::make<Note>(Ports()).with_widget("note");
           });
     r.add(doc("toggle", "On/off switch. Bang flips, numbers set (non-zero = on).").alias("tgl"),
           [](std::span<const Value> args, const Attrs &) -> Created {

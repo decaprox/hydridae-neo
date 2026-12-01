@@ -74,6 +74,9 @@ float mono_width(std::string_view text, float size) noexcept;
 Vec2 widget_default_size(std::string_view kind, const std::map<std::string, Value> &attrs,
                          const std::vector<Value> &args);
 
+/// Whether the node is drawn under all others and is hit last (a note, 06 §7).
+bool is_underlay(const protocol::NodeView &n) noexcept;
+
 /// The size of a widget node in patch units: `@size` or the default, then at least what its ports
 /// need.
 Vec2 widget_size(const protocol::NodeView &n);

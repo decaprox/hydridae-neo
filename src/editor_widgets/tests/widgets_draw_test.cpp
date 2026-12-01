@@ -122,6 +122,75 @@ private Q_SLOTS:
                     widget_icon("slider", 28, Look::paper()).pixmap(28).toImage()) > 10);
     }
 
+    void gallery_for_the_eyes()
+    {
+        const QString dir = qEnvironmentVariable("HY_SCREENSHOTS");
+        if (dir.isEmpty())
+            QSKIP("set HY_SCREENSHOTS to write the picture");
+        const Value one = Value::from(0.6), on = Value::from(true), n3 = Value::from(std::int64_t{1});
+        const Value s1 = Value::list({Value::list({Value::array(Array::f64({-10, -8, -6, -4, -2, 0})),
+                                                   Value::array(Array::f64({0.2, 0.9, 0.3, 0.7, 0.4, 0.8}))}),
+                                      Value::list({Value::array(Array::f64({-10, -5, 0})),
+                                                   Value::array(Array::f64({0.1, 0.5, 0.3}))})});
+        const Value xy = Value::list({Value::array(Array::f64({0, 1, 2, 3})),
+                                      Value::array(Array::f64({0, 2, 1, 3}))});
+        const Value hist = Value::list({Value::from(0.0), Value::from(1.0),
+                                        Value::array(Array::f64({1, 4, 7, 3, 2}))});
+        const Value rows = Value::list({Value::string("12"), Value::string("34")});
+        struct Item { const char *k; const Value *st; QSizeF size; double flash; Attrs attrs; };
+        Attrs lbl; lbl["label"] = Value::symbol("hi");
+        Attrs note; note["text"] = Value::string("# Notes\n\nA **note** in *Markdown*:\n\n- never over other objects\n- `code` too");
+        const std::vector<Item> items = {
+            {"button", nullptr, {30, 30}, 0, {}}, {"button", nullptr, {30, 30}, 1, {}},
+            {"toggle", nullptr, {24, 24}, 0, {}}, {"toggle", &on, {24, 24}, 0, {}},
+            {"number", &one, {80, 22}, 0, {}}, {"slider", &one, {140, 22}, 0, {}},
+            {"slider", &one, {24, 90}, 0, {}}, {"knob", &one, {50, 50}, 0, lbl},
+            {"display", &one, {110, 36}, 0, {}}, {"led", &on, {24, 24}, 0, {}},
+            {"gauge", &one, {130, 100}, 0, {}}, {"bar", &one, {22, 100}, 0, {}},
+            {"radio", &n3, {110, 58}, 0, {}}, {"menu", &n3, {130, 22}, 0, {}},
+            {"chart", &s1, {300, 150}, 0, {}}, {"xy", &xy, {200, 150}, 0, {}},
+            {"histogram", &hist, {240, 140}, 0, {}}, {"table", &rows, {240, 80}, 0, {}},
+            {"note", nullptr, {240, 100}, 0, note}};
+        QImage sheet(900, 520, QImage::Format_ARGB32);
+        const Look look = Look::graphite();
+        sheet.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
+        QPainter p(&sheet);
+        p.setRenderHint(QPainter::Antialiasing);
+        double x = 10, y = 24, row = 0;
+        for (const Item &it : items) {
+            if (x + it.size.width() > 890) { x = 10; y += row + 30; row = 0; }
+            draw_widget(p, widget(it.k, it.attrs, {Value::symbol("a"), Value::symbol("b"), Value::symbol("c")}),
+                        QRectF(x, y, it.size.width(), it.size.height()), it.st, look, 1.0, false, it.flash);
+            x += it.size.width() + 16;
+            row = std::max(row, it.size.height());
+        }
+        p.end();
+        sheet.save(dir + "/widgets.png");
+    }
+
+    void a_note_renders_markdown_inside_its_frame()
+    {
+        Attrs a;
+        a["text"] = Value::string("# Title\n\nsome **bold** text and a list:\n\n- one\n- two");
+        const auto n = widget("note", a);
+        const QImage img = paint(n, nullptr, {160, 100});
+        QVERIFY(distinct(img) > 4);
+        // nothing is drawn outside the frame: the margin of 10 px keeps the background
+        const QRgb bg = img.pixel(2, 2);
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                if (x < 9 || x > 171 || y < 9 || y > 111)
+                    QCOMPARE(img.pixel(x, y), bg);
+        // other text, other pixels; empty text: just the frame
+        a["text"] = Value::string("plain");
+        QVERIFY(lit(img, paint(widget("note", a), nullptr, {160, 100})) > 50);
+        // a long text is clipped, not spilled
+        a["text"] = Value::string(std::string(2000, 'x') + "\n\n" + std::string(2000, 'y'));
+        const QImage big = paint(widget("note", a), nullptr, {160, 100});
+        QCOMPARE(big.pixel(2, 2), bg);
+        QCOMPARE(big.pixel(175, 115), bg);
+    }
+
     void the_state_shows_in_the_pixels()
     {
         // a lit LED differs from an unlit one, and from another colour
