@@ -3,8 +3,10 @@
 # binary operators, trigger, select, send/receive/value, inlet/outlet/p/clone, float/int. The
 # rest comes with M3.
 hy_add_module(nodes_std
-  SOURCES io.cpp time.cpp store.cpp math.cpp flow.cpp control.cpp bus.cpp structure.cpp nodes_std.cpp
+  SOURCES io.cpp time.cpp store.cpp math.cpp flow.cpp control.cpp bus.cpp structure.cpp signal.cpp dsp.cpp nodes_std.cpp
   DEPS engine expr)
 hy_add_test(nodes_std SOURCES tests/smoke_test.cpp LABELS core nodes)
 hy_add_test(nodes_std NAME nodes SOURCES tests/nodes_test.cpp LABELS core nodes)
 hy_add_test(nodes_std NAME language SOURCES tests/language_test.cpp LABELS core nodes)
+hy_add_test(nodes_std NAME dsp SOURCES tests/dsp_test.cpp LABELS core nodes)
+target_include_directories(hy_nodes_std_dsp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

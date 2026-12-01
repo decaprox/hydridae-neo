@@ -1,6 +1,6 @@
 # M3-03 Сигналы и DSP: `signal`, `scale`, `clip`, `mean`, `rms`, `std`, `median`, `minmax`, `ema`, `pid`, `line`, `random`, `deriv`, `integ`
 
-Статус: todo · Этап: M3 · После: M3-02
+Статус: done · Этап: M3 · После: M3-02
 Jira: не заведена (Atlassian-коннектор не авторизован в сессии; завести в эпике M3 и вписать ключ)
 
 **Цель.** Общие хелперы `signal.rs` и узлы `dsp.rs`.

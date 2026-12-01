@@ -12,6 +12,7 @@ void register_all(Registry &r)
     register_bus(r);
     register_structure(r);
     register_store(r);
+    register_dsp(r);
 }
 
 Registry make_registry()
