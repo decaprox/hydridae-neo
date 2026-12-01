@@ -36,7 +36,7 @@ using Times = std::vector<double>;
 TEST_CASE("every node has docs and can be created with defaults", "[nodes]")
 {
     const Registry reg = nodes_std::make_registry();
-    const std::vector<std::string> needs_args{"route", "select", "get", "value", "clone"};
+    const std::vector<std::string> needs_args{"route", "select", "get", "value", "case", "clone"};
     std::size_t checked = 0;
     for (const NodeDoc *doc : reg.docs()) {
         REQUIRE_FALSE(doc->description.empty());

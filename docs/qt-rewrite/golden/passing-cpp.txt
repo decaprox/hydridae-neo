@@ -1,16 +1,20 @@
 examples/abstraction
 examples/hello
+examples/language
 help/-
 help/__
 help/bang
+help/case
 help/change
 help/counter
 help/delay
 help/float
+help/for
 help/gate
 help/get
 help/inlet
 help/int
+help/iter
 help/join
 help/loadbang
 help/max
@@ -38,4 +42,6 @@ help/select
 help/send
 help/trigger
 help/unpack
+help/uzi
 help/value
+help/while

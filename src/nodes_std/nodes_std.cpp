@@ -8,6 +8,7 @@ void register_all(Registry &r)
     register_time(r);
     register_math(r);
     register_flow(r);
+    register_control(r);
     register_bus(r);
     register_structure(r);
     register_store(r);
