@@ -76,7 +76,6 @@ bool NoteEditor::markdown_shortcut()
         c.setBlockFormat(bf);
         QTextCharFormat cf;
         static const double scale[] = {1.0, 1.6, 1.35, 1.15};
-        cf.setFontPointSize(0);
         cf.setProperty(QTextFormat::FontPixelSize, static_cast<int>(base_px_ * scale[level]));
         cf.setFontWeight(QFont::Bold);
         c.setBlockCharFormat(cf);
