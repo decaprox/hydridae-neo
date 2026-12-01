@@ -221,6 +221,262 @@ void Engine::start_nodes(std::span<const NodeId> ids)
         cascade(id, std::move(emits));
 }
 
+std::vector<std::string> Engine::drop_invalid_connections()
+{
+    std::vector<std::string> problems;
+    std::vector<Connection> invalid;
+    for (const Connection &c : patch_.graph.connections())
+        if (!check_ports(c.from, c.to))
+            invalid.push_back(c);
+    for (const Connection &c : invalid) {
+        (void)patch_.graph.disconnect(c.from, c.to);
+        problems.push_back("dropped connection " + node_label(c.from.node) + ":" +
+                           std::to_string(c.from.port) + " \xe2\x86\x92 " + node_label(c.to.node) +
+                           ":" + std::to_string(c.to.port) + " (no such port)");
+    }
+    return problems;
+}
+
+LoadReport Engine::load(Patch patch)
+{
+    for (auto &[id, slot] : slots_)
+        stop_slot(slot);
+    slots_.clear();
+    buses_.clear();
+    vars_.clear();
+    pending_start_.clear();
+    patch_ = std::move(patch);
+
+    LoadReport report;
+    std::vector<NodeDef> defs;
+    for (const auto &[id, def] : patch_.graph.nodes())
+        defs.push_back(def);
+    for (const NodeDef &def : defs)
+        if (auto problem = install(def))
+            report.problems.push_back(node_label(def.id) + ": " + *problem);
+    for (std::string &p : drop_invalid_connections())
+        report.problems.push_back(std::move(p));
+    rebuild_routes();
+    std::vector<NodeId> ids;
+    for (const NodeDef &def : defs)
+        ids.push_back(def.id);
+    start_nodes(ids);
+    return report;
+}
+
+std::vector<Connection> Engine::recreate(NodeId id)
+{
+    const NodeDef *cur = patch_.graph.node(id);
+    if (!cur)
+        return {};
+    const NodeDef def = *cur;
+    install(def);
+    auto dropped = patch_.graph.retain_connections([this](const Connection &c) {
+        const auto from = slots_.find(c.from.node);
+        const auto to = slots_.find(c.to.node);
+        return from != slots_.end() && c.from.port < from->second.ports.outlets.size() &&
+               to != slots_.end() && c.to.port < to->second.ports.inlets.size();
+    });
+    rebuild_routes();
+    start_nodes(std::array{id});
+    return dropped;
+}
+
+std::expected<std::vector<Connection>, EngineError> Engine::set_args(NodeId id,
+                                                                     std::vector<Value> args)
+{
+    NodeDef *def = patch_.graph.node_mut(id);
+    if (!def)
+        return std::unexpected(no_node(id));
+    def->args = std::move(args);
+    return recreate(id);
+}
+
+std::expected<std::vector<Connection>, EngineError>
+Engine::set_attr(NodeId id, std::string_view name, Value value)
+{
+    NodeDef *def = patch_.graph.node_mut(id);
+    if (!def)
+        return std::unexpected(no_node(id));
+    def->attrs.insert_or_assign(std::string(name), value);
+    if (name == "policy") {
+        const Symbol *s = value.get_if<Symbol>();
+        const auto p = s ? parse_policy(s->view()) : std::nullopt;
+        const auto slot = slots_.find(id);
+        if (p && slot != slots_.end())
+            slot->second.policy = *p;
+        else
+            set_error(id, "invalid @policy `" + to_string(value) + "`");
+        return std::vector<Connection>{};
+    }
+    bool handled = false;
+    auto emits = invoke(id, [&](Node &n, Ctx &ctx) { handled = n.on_attr(ctx, name, value); });
+    cascade(id, std::move(emits));
+    if (handled)
+        return std::vector<Connection>{};
+    return recreate(id);
+}
+
+std::expected<void, EngineError> Engine::move_node(NodeId id, std::array<float, 2> pos)
+{
+    NodeDef *def = patch_.graph.node_mut(id);
+    if (!def)
+        return std::unexpected(no_node(id));
+    def->pos = pos;
+    return {};
+}
+
+bool Engine::apply_attrs(NodeId id, const Attrs &old_attrs, const Attrs &new_attrs)
+{
+    // An attribute that disappeared: recreate with the defaults (`size` is presentation only).
+    for (const auto &[k, v] : old_attrs)
+        if (!new_attrs.contains(k) && k != "size")
+            return false;
+    for (const auto &[name, value] : new_attrs) {
+        const auto old = old_attrs.find(name);
+        if ((old != old_attrs.end() && old->second == value) || name == "size")
+            continue;
+        if (name == "policy") {
+            const Symbol *s = value.get_if<Symbol>();
+            const auto p = s ? parse_policy(s->view()) : std::nullopt;
+            const auto slot = slots_.find(id);
+            if (!p || slot == slots_.end())
+                return false;
+            slot->second.policy = *p;
+            continue;
+        }
+        bool handled = false;
+        auto emits = invoke(id, [&](Node &n, Ctx &ctx) { handled = n.on_attr(ctx, name, value); });
+        cascade(id, std::move(emits));
+        if (!handled)
+            return false;
+    }
+    return true;
+}
+
+std::vector<std::string> Engine::apply_graph(const Graph &target)
+{
+    std::vector<std::string> problems;
+    std::vector<NodeId> current;
+    for (const auto &[id, def] : patch_.graph.nodes())
+        current.push_back(id);
+    for (const NodeId id : current)
+        if (!target.node(id))
+            (void)remove_node(id);
+
+    std::vector<NodeId> to_start;
+    struct AttrChange
+    {
+        NodeId id;
+        Attrs old_attrs, new_attrs;
+    };
+    std::vector<AttrChange> attr_changes;
+    for (const auto &[id, def] : target.nodes()) {
+        NodeDef *cur = patch_.graph.node_mut(id);
+        if (!cur) {
+            (void)patch_.graph.insert_node(def);
+            to_start.push_back(id);
+            continue;
+        }
+        const bool same_sub = cur->sub == def.sub || (cur->sub && def.sub && *cur->sub == *def.sub);
+        const bool recreate_it = cur->ty != def.ty || cur->args != def.args || !same_sub;
+        const bool attrs_changed = cur->attrs != def.attrs;
+        Attrs old_attrs = std::move(cur->attrs);
+        *cur = def;
+        if (recreate_it)
+            to_start.push_back(id);
+        else if (attrs_changed)
+            attr_changes.push_back({id, std::move(old_attrs), def.attrs});
+    }
+    // Connections first, so that stubs can infer their ports from them.
+    patch_.graph.retain_connections([&target](const Connection &c) {
+        return std::ranges::any_of(target.connections(), [&c](const Connection &t) {
+            return t.from == c.from && t.to == c.to;
+        });
+    });
+    for (const Connection &c : target.connections())
+        if (!patch_.graph.set_order(c.from, c.to, c.order))
+            (void)patch_.graph.insert_connection(c);
+
+    for (const NodeId id : to_start)
+        if (const NodeDef *cur = patch_.graph.node(id)) {
+            const NodeDef def = *cur;
+            if (auto p = install(def))
+                problems.push_back(node_label(id) + ": " + *p);
+        }
+    for (std::string &p : drop_invalid_connections())
+        problems.push_back(std::move(p));
+    rebuild_routes();
+    for (AttrChange &ch : attr_changes) {
+        if (!apply_attrs(ch.id, ch.old_attrs, ch.new_attrs)) {
+            if (const NodeDef *cur = patch_.graph.node(ch.id)) {
+                const NodeDef def = *cur;
+                if (auto p = install(def))
+                    problems.push_back(node_label(ch.id) + ": " + *p);
+            }
+            to_start.push_back(ch.id);
+        }
+    }
+    start_nodes(to_start);
+    return problems;
+}
+
+void Engine::set_meta(PatchMeta meta, std::optional<PanelSettings> panel)
+{
+    patch_.meta = std::move(meta);
+    patch_.panel = panel;
+}
+
+const std::string *Engine::widget(NodeId id) const
+{
+    const auto it = slots_.find(id);
+    return it == slots_.end() || !it->second.widget ? nullptr : &*it->second.widget;
+}
+
+void Engine::ui_input(NodeId id, Value value)
+{
+    auto emits = invoke(id, [&](Node &n, Ctx &ctx) { n.on_ui(ctx, std::move(value)); });
+    cascade(id, std::move(emits));
+}
+
+std::optional<Value> Engine::ui_state(NodeId id)
+{
+    const auto it = slots_.find(id);
+    if (it == slots_.end())
+        return std::nullopt;
+    try {
+        return it->second.node->ui_state();
+    } catch (const std::exception &e) { // T7
+        set_error(id, e.what());
+    } catch (...) {
+        set_error(id, "unknown exception");
+    }
+    return std::nullopt;
+}
+
+std::vector<std::pair<NodeId, Value>> Engine::take_ui_updates()
+{
+    std::vector<std::pair<NodeId, Value>> out;
+    for (const NodeId id : std::exchange(ui_dirty_, {}))
+        if (auto v = ui_state(id))
+            out.emplace_back(id, std::move(*v));
+    return out;
+}
+
+std::vector<std::pair<NodeId, Value>> Engine::all_ui_states()
+{
+    std::vector<NodeId> ids;
+    for (const auto &[id, slot] : slots_)
+        if (slot.widget)
+            ids.push_back(id);
+    std::ranges::sort(ids);
+    std::vector<std::pair<NodeId, Value>> out;
+    for (const NodeId id : ids)
+        if (auto v = ui_state(id))
+            out.emplace_back(id, std::move(*v));
+    return out;
+}
+
 NodeId Engine::add_node(NodeDef def)
 {
     const NodeId id = patch_.graph.add_node(std::move(def));

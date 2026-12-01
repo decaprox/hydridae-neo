@@ -56,6 +56,13 @@ struct TapId
     friend auto operator<=>(const TapId &, const TapId &) = default;
 };
 
+/// Problems found while loading a patch or applying a graph. The patch still loads.
+struct LoadReport
+{
+    std::vector<std::string> problems;
+    friend bool operator==(const LoadReport &, const LoadReport &) = default;
+};
+
 class Engine final : public LoopHost
 {
 public:
@@ -84,7 +91,39 @@ public:
     const std::string *node_error(NodeId id) const;
     const std::string *node_status(NodeId id) const;
 
-    // Building (live editing proper — set_args, set_attr, apply_graph, load — is M2-05) ----
+    // Loading and live editing (between cascades) -----------------------------------------
+    /// Stops every node, clears buses and variables, installs the patch and starts it. Unknown
+    /// types and failing factories become stubs; connections to missing ports are dropped. Problems
+    /// are reported as `#N: problem` and `dropped connection #A:p → #B:q (no such port)`.
+    LoadReport load(Patch patch);
+    /// Replaces the arguments and recreates the instance. Returns the connections that no longer
+    /// fit its ports (they are dropped).
+    std::expected<std::vector<Connection>, EngineError> set_args(NodeId id,
+                                                                 std::vector<Value> args);
+    /// `@policy` is applied directly; anything else goes to Node::on_attr, and the node is
+    /// recreated if it does not handle the change in place. Returns dropped connections.
+    std::expected<std::vector<Connection>, EngineError> set_attr(NodeId id, std::string_view name,
+                                                                 Value value);
+    std::expected<void, EngineError> move_node(NodeId id, std::array<float, 2> pos);
+    /// Brings the running patch to `target` with the fewest changes: removed nodes stop, new ones
+    /// start, nodes whose type/args/sub changed are recreated, nodes whose attrs changed are
+    /// offered the change (on_attr) and recreated if they refuse; untouched nodes keep their
+    /// state. This is what undo/redo, paste and every client edit stand on. Returns problems.
+    std::vector<std::string> apply_graph(const Graph &target);
+    /// Replaces document metadata without touching nodes.
+    void set_meta(PatchMeta meta, std::optional<PanelSettings> panel);
+
+    // Widgets (03 §9) ---------------------------------------------------------------------
+    const std::string *widget(NodeId id) const;
+    /// Node::on_ui as a new cascade.
+    void ui_input(NodeId id, Value value);
+    std::optional<Value> ui_state(NodeId id);
+    /// States of the widgets marked by Ctx::ui_changed (or just installed) since the last call.
+    std::vector<std::pair<NodeId, Value>> take_ui_updates();
+    /// States of every widget node (for a newly connected client).
+    std::vector<std::pair<NodeId, Value>> all_ui_states();
+
+    // Building ----------------------------------------------------------------------------
     /// Adds a node; an unknown type or a failing factory gives a stub and a NodeError event.
     NodeId add_node(NodeDef def);
     /// From box text, e.g. `metro 100 @autostart`.
@@ -172,6 +211,9 @@ private:
     void rebuild_routes();
     void rebuild_outlet(PortRef from);
     void handle_inbox(InboxMsg msg);
+    std::vector<Connection> recreate(NodeId id);
+    bool apply_attrs(NodeId id, const Attrs &old_attrs, const Attrs &new_attrs);
+    std::vector<std::string> drop_invalid_connections();
     void start_nodes(std::span<const NodeId> ids);
 
     void set_error(NodeId id, std::string message);

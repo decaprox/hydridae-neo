@@ -13,3 +13,4 @@ hy_add_test(engine NAME registry SOURCES tests/registry_test.cpp LABELS core eng
 hy_add_test(engine NAME cascade SOURCES tests/cascade_test.cpp LABELS core engine)
 hy_add_test(engine NAME metrics SOURCES tests/metrics_test.cpp LABELS core engine)
 hy_add_test(engine NAME io SOURCES tests/io_test.cpp LABELS core engine concurrency)
+hy_add_test(engine NAME load SOURCES tests/load_test.cpp LABELS core engine)
