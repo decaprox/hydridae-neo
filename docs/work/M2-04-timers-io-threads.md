@@ -1,6 +1,6 @@
 # M2-04 Таймеры, inbox, `NodeSender`, `IoRuntime`
 
-Статус: todo · Этап: M2 · После: M2-03
+Статус: done · Этап: M2 · После: M2-03
 Jira: [HYD-18](https://decaprox.atlassian.net/browse/HYD-18)
 
 **Цель.** Внешние события и таймеры попадают в планировщик без гонок.

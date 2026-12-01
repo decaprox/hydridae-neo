@@ -17,6 +17,7 @@
 #include "hy/core/graph.hpp"
 #include "hy/core/ports.hpp"
 #include "hy/engine/event.hpp"
+#include "hy/engine/io.hpp"
 #include "hy/engine/sched.hpp"
 
 namespace hy {
@@ -47,6 +48,14 @@ struct Inputs
     {}
 };
 
+/// What the engine lends to IO: the inbox (weak: a sender never keeps the engine alive) and the
+/// runtime (null = none, `spawn` fails).
+struct IoContext
+{
+    std::weak_ptr<Inbox> inbox;
+    IoRuntime *runtime = nullptr;
+};
+
 /// References into the engine's state that a Ctx works on.
 struct CtxParts
 {
@@ -63,6 +72,8 @@ struct CtxParts
     std::set<NodeId> &ui_dirty;
     Buses &buses;
     std::unordered_map<std::string, Value> &vars;
+    const IoContext *io = nullptr;
+    std::vector<IoHandle> *tasks = nullptr;
 };
 
 class Ctx
@@ -118,6 +129,13 @@ public:
     void set_status(std::string text);
     /// The widget state changed: clients get Node::ui_state on their next frame.
     void ui_changed();
+
+    /// A handle for tasks and threads that send messages to this node (Node::on_async). Valid as
+    /// long as the engine lives; it carries the node's generation.
+    NodeSender sender() const;
+    /// Hands `task` to the IoRuntime; it is cancelled when the node is removed or recreated.
+    /// Without a runtime: error("engine has no async runtime") and false.
+    bool spawn(std::unique_ptr<IoTask> task);
 
 private:
     CtxParts p_;

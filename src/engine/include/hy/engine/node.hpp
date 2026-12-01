@@ -17,16 +17,10 @@
 
 #include "hy/core/graph.hpp"
 #include "hy/core/ports.hpp"
+#include "hy/engine/async.hpp"
 #include "hy/engine/ctx.hpp"
 
 namespace hy {
-
-/// Base of what an async task or another thread sends to a node (Node::on_async).
-struct AsyncPayload
-{
-    virtual ~AsyncPayload() = default;
-};
-using AsyncMsg = std::unique_ptr<AsyncPayload>;
 
 /// A node instance; lives on the scheduler thread. Callbacks must not block or do IO (ADR-0002) and
 /// report errors through Ctx::error. An exception that escapes a callback is caught by the engine

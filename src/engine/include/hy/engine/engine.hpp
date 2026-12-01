@@ -23,6 +23,8 @@
 #include "hy/core/patch.hpp"
 #include "hy/core/text.hpp"
 #include "hy/engine/ctx.hpp"
+#include "hy/engine/inbox.hpp"
+#include "hy/engine/io.hpp"
 #include "hy/engine/metrics.hpp"
 #include "hy/engine/node.hpp"
 #include "hy/engine/sched.hpp"
@@ -65,6 +67,12 @@ public:
     void set_limits(const Limits &l) { limits_ = l; }
     const Limits &limits() const noexcept { return limits_; }
 
+    /// Enables Ctx::spawn. Not owned: the runtime must outlive the engine's use of it (T6: the
+    /// engine stops first, then the runtime).
+    void set_runtime(IoRuntime *rt) noexcept { io_.runtime = rt; }
+    /// Thread-safe entry points; they fail (return false) once the engine is destroyed.
+    EngineHandle handle() const { return EngineHandle(inbox_); }
+
     Registry &registry() noexcept { return registry_; }
     const Patch &patch() const noexcept { return patch_; }
     Time now() const noexcept { return sched_.now(); }
@@ -90,6 +98,10 @@ public:
     std::expected<void, EngineError> reorder(PortRef from, PortRef to, std::size_t index);
     /// Both nodes exist and have the outlet / inlet.
     std::expected<void, EngineError> check_ports(PortRef from, PortRef to) const;
+    /// Puts a new instance into the slot of an existing node: new generation (timers and async
+    /// messages of the old one are dropped), buses unlistened, tasks cancelled, on_stop of the old
+    /// one, on_start of the new one. False if there is no such node.
+    bool replace_instance(NodeId id, Instance instance);
 
     // Taps --------------------------------------------------------------------------------
     TapId tap(PortRef outlet);
@@ -119,7 +131,7 @@ public:
                       std::function<void(std::vector<EngineEvent>)> on_events);
 
     // LoopHost
-    void drain_inbox() override {}
+    void drain_inbox() override;
     void dispatch(Entry entry) override;
     bool wait_message(std::chrono::nanoseconds timeout) override;
     bool has_events() const override { return !events_.empty(); }
@@ -136,6 +148,7 @@ private:
         std::uint32_t generation = 0;
         std::optional<std::string> error;
         std::optional<std::string> status;
+        std::vector<IoHandle> tasks;
     };
     struct PortDelivery
     {
@@ -158,6 +171,7 @@ private:
     void unlisten_all(NodeId id);
     void rebuild_routes();
     void rebuild_outlet(PortRef from);
+    void handle_inbox(InboxMsg msg);
     void start_nodes(std::span<const NodeId> ids);
 
     void set_error(NodeId id, std::string message);
@@ -169,6 +183,8 @@ private:
     void run_stack(std::vector<Delivery> stack);
 
     Registry registry_;
+    std::shared_ptr<Inbox> inbox_ = std::make_shared<Inbox>();
+    IoContext io_{inbox_, nullptr};
     Patch patch_;
     std::unordered_map<NodeId, Slot> slots_;
     std::unordered_map<PortRef, std::vector<PortRef>> routes_; // outlet -> targets in fan-out order

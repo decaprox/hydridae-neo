@@ -1,7 +1,6 @@
 #include "hy/engine/engine.hpp"
 
 #include <algorithm>
-#include <thread>
 
 namespace hy {
 namespace {
@@ -50,6 +49,7 @@ Engine::Engine(Registry registry, ClockMode clock)
 
 Engine::~Engine()
 {
+    inbox_->close(); // senders get `false` from now on
     for (auto &[id, slot] : slots_)
         stop_slot(slot);
 }
@@ -60,6 +60,9 @@ void Engine::stop_slot(Slot &slot)
         slot.node->on_stop();
     } catch (...) { // T7: a node must not take the engine down on the way out
     }
+    for (const IoHandle &t : slot.tasks)
+        t.cancel();
+    slot.tasks.clear();
 }
 
 // ------------------------------------------------------------------------------- accessors
@@ -248,6 +251,16 @@ NodeId Engine::add_instance(NodeDef def, Instance instance)
     return id;
 }
 
+bool Engine::replace_instance(NodeId id, Instance instance)
+{
+    if (!slots_.contains(id))
+        return false;
+    const Policy policy = instance.policy;
+    install_instance(id, std::move(instance), policy, std::nullopt);
+    start_nodes(std::array{id});
+    return true;
+}
+
 std::expected<NodeDef, EngineError> Engine::remove_node(NodeId id)
 {
     auto def = patch_.graph.remove_node(id);
@@ -356,7 +369,8 @@ std::vector<Emit> Engine::invoke(NodeId id, const std::function<void(Node &, Ctx
         return out;
     Slot &slot = it->second;
     Ctx ctx(CtxParts{id, slot.generation, slot.inputs, slot.ports, slot.policy, out, sched_,
-                     events_, slot.error, slot.status, ui_dirty_, buses_, vars_});
+                     events_, slot.error, slot.status, ui_dirty_, buses_, vars_, &io_,
+                     &slot.tasks});
     guarded_call(ctx, [&] { f(*slot.node, ctx); }); // T7
     return out;
 }
@@ -495,10 +509,39 @@ void Engine::dispatch(Entry entry)
     }
 }
 
+void Engine::handle_inbox(InboxMsg msg)
+{
+    if (auto *a = std::get_if<AsyncInbox>(&msg)) {
+        const auto it = slots_.find(a->node);
+        if (it == slots_.end() || it->second.generation != a->generation)
+            return; // the node is gone or was recreated: the late message is dropped
+        auto emits =
+            invoke(a->node, [&](Node &n, Ctx &ctx) { n.on_async(ctx, std::move(a->msg)); });
+        cascade(a->node, std::move(emits));
+    } else if (auto *s = std::get_if<SendInbox>(&msg)) {
+        cascade_from(s->to, std::move(s->value));
+    } else {
+        std::get<CallInbox>(msg).fn(*this);
+    }
+}
+
+void Engine::drain_inbox()
+{
+    InboxMsg msg;
+    while (inbox_->try_pop(msg)) {
+        sched_.note_external();
+        handle_inbox(std::move(msg));
+    }
+}
+
 bool Engine::wait_message(std::chrono::nanoseconds timeout)
 {
-    std::this_thread::sleep_for(timeout); // no inbox yet (M2-04)
-    return false;
+    InboxMsg msg;
+    if (!inbox_->wait_pop(timeout, msg))
+        return false;
+    sched_.note_external();
+    handle_inbox(std::move(msg));
+    return true;
 }
 
 void Engine::flush_events()

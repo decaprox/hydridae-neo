@@ -134,4 +134,23 @@ void Ctx::ui_changed()
     p_.ui_dirty.insert(p_.id);
 }
 
+NodeSender Ctx::sender() const
+{
+    return NodeSender(p_.id, p_.generation, p_.io ? p_.io->inbox : std::weak_ptr<Inbox>());
+}
+
+bool Ctx::spawn(std::unique_ptr<IoTask> task)
+{
+    if (p_.io && p_.io->runtime && p_.tasks) {
+        IoHandle h = p_.io->runtime->run(std::move(task), sender());
+        if (h.valid()) {
+            std::erase_if(*p_.tasks, [](const IoHandle &t) { return t.finished(); });
+            p_.tasks->push_back(std::move(h));
+            return true;
+        }
+    }
+    error("engine has no async runtime");
+    return false;
+}
+
 } // namespace hy
