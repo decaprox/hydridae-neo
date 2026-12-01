@@ -33,6 +33,7 @@ Vec2 Canvas::move_offset() const
 
 void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
 {
+    note_edit.reset();
     box_edit.reset(); // a press outside accepts or drops the editor: the view has done it already
     if (button != Button::Left) {
         drag = {Drag::Kind::Pan, pos, pos, {}, {}, {}, ed_->view.offset};
@@ -51,6 +52,9 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
             if (n.ty == "p") {
                 ed_->select_only(n.id);
                 ed_->open_subpatch();
+            } else if (n.widget && *n.widget == "note") {
+                ed_->select_only(n.id); // a note is written in place, not as a line of text
+                note_edit = n.id;
             } else {
                 ed_->select_only(n.id);
                 box_edit = BoxEdit{n.id, ed_->view.to_patch(pos)};
@@ -156,6 +160,13 @@ bool Canvas::begin_widget_gesture(Vec2 pos, bool double_click)
     if (const auto v = gesture_->on_press())
         ed_->session().widget_input(n.id, *v);
     return true;
+}
+
+void Canvas::commit_note_edit(const std::string &markdown)
+{
+    const auto id = std::exchange(note_edit, std::nullopt);
+    if (id && ed_->free())
+        ed_->session().req(protocol::req::SetAttr{*id, "text", Value::string(markdown)});
 }
 
 void Canvas::commit_number_edit(const std::string &text)

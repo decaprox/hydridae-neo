@@ -96,6 +96,46 @@ private Q_SLOTS:
         QCOMPARE(r.s.snapshot.nodes.size(), std::size_t{0});
     }
 
+    void a_note_is_edited_in_place_as_markdown()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        r.ed.add_object("note @text \"# Hello\\n\\nsome text\"", {0, 0});
+        r.pump();
+        QCOMPARE(r.s.snapshot.nodes.size(), std::size_t{1});
+        const auto &n = r.s.snapshot.nodes[0];
+        QVERIFY(n.widget && *n.widget == "note");
+        const Rect box = node_rect(n, r.ed.view);
+        QTest::mouseDClick(&r.view, Qt::LeftButton, {},
+                           QPoint(static_cast<int>(box.x + box.w / 2), static_cast<int>(box.y + box.h / 2)));
+        NoteEditor *ed = r.view.note_editor();
+        QVERIFY(ed != nullptr);
+        QVERIFY(r.view.box_editor() == nullptr); // not the line editor
+        // it shows the rendered text: a heading, not "# Hello"
+        QVERIFY(ed->toPlainText().startsWith("Hello"));
+        QVERIFY(!ed->toPlainText().contains('#'));
+        // what is typed: a new heading by "## " and a list by "- ", bold by Ctrl+B
+        ed->moveCursor(QTextCursor::End);
+        QTest::keyClick(ed, Qt::Key_Return);
+        QTest::keyClicks(ed, "## Second");
+        QTest::keyClick(ed, Qt::Key_Return);
+        QTest::keyClicks(ed, "- one");
+        QTest::keyClick(ed, Qt::Key_Return);
+        QTest::keyClicks(ed, "two");
+        const QString md = ed->markdown();
+        QVERIFY2(md.startsWith("# Hello"), qPrintable(md));
+        QVERIFY2(md.contains("## Second"), qPrintable(md));
+        QVERIFY2(md.contains("- one"), qPrintable(md));
+        QVERIFY2(md.contains("- two"), qPrintable(md));
+        QTest::keyClick(ed, Qt::Key_Return, Qt::ControlModifier); // done
+        QVERIFY(r.view.note_editor() == nullptr);
+        r.pump();
+        const Value *t = nullptr;
+        if (const auto it = r.s.snapshot.nodes[0].attrs.find("text"); it != r.s.snapshot.nodes[0].attrs.end())
+            t = &it->second;
+        QVERIFY(t && t->get_if<StringPtr>());
+        QVERIFY(QString::fromStdString(**t->get_if<StringPtr>()).contains("## Second"));
+    }
+
     void ports_catch_from_a_distance_show_a_cursor_and_a_tooltip()
     {
         Rig r(*this, protocol::Role::Editor);

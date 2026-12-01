@@ -117,6 +117,8 @@ void PatchView::refresh()
     ed_->sync();
     if (canvas_.box_edit && !box_)
         open_box_editor();
+    if (canvas_.note_edit && !note_)
+        open_note_editor();
     update();
 }
 
@@ -424,6 +426,8 @@ void PatchView::mousePressEvent(QMouseEvent *e)
 {
     if (box_)
         close_box_editor(true);
+    if (note_)
+        close_note_editor(true);
     setFocus();
     Button b = e->button() == Qt::LeftButton     ? Button::Left
                : e->button() == Qt::MiddleButton ? Button::Middle
@@ -543,6 +547,48 @@ void PatchView::dropEvent(QDropEvent *e)
     ed_->add_object(type.toStdString(), {std::round(p.x), std::round(p.y)});
     e->acceptProposedAction();
     refresh();
+}
+
+void PatchView::open_note_editor()
+{
+    const NodeView *n = ed_->session().snapshot.node(*canvas_.note_edit);
+    if (!n) {
+        canvas_.cancel_note_edit();
+        return;
+    }
+    QString md;
+    if (const auto it = n->attrs.find("text"); it != n->attrs.end()) {
+        if (const auto *str = it->second.get_if<StringPtr>())
+            md = QString::fromStdString(**str);
+    } else {
+        QStringList parts;
+        for (const Value &a : n->args)
+            parts << QString::fromStdString(to_string(a));
+        md = parts.join(QLatin1Char(' '));
+    }
+    const Rect r = node_rect(*n, ed_->view);
+    note_ = std::make_unique<NoteEditor>(md, look_, static_cast<double>(ed_->view.zoom), this);
+    note_->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
+                       static_cast<int>(r.h));
+    note_->show();
+    note_->setFocus();
+    connect(note_.get(), &NoteEditor::finished, this, [this] { close_note_editor(true); });
+}
+
+void PatchView::close_note_editor(bool accept)
+{
+    if (!note_)
+        return;
+    const std::string md = note_->markdown().toStdString();
+    NoteEditor *dying = note_.release(); // not deleted inside its own key handler
+    dying->hide();
+    dying->deleteLater();
+    if (accept)
+        canvas_.commit_note_edit(md);
+    else
+        canvas_.cancel_note_edit();
+    setFocus();
+    update();
 }
 
 void PatchView::open_box_editor()

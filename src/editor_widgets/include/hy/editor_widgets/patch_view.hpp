@@ -12,6 +12,7 @@
 
 #include "hy/editor_core/canvas.hpp"
 #include "hy/editor_core/look.hpp"
+#include "hy/editor_widgets/note_editor.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
@@ -30,6 +31,8 @@ public:
     /// The box editor over the canvas, if it is open.
     QLineEdit *box_editor() const noexcept { return box_.get(); }
     /// The list of suggestions under the box editor (06 §6), and the signature line over it.
+    /// The in-place editor of a note, if one is open.
+    NoteEditor *note_editor() const noexcept { return note_.get(); }
     QListWidget *box_suggestions() const noexcept { return sugg_; }
     QLabel *box_signature() const noexcept { return sig_; }
     /// What the tooltip over the canvas point `pos` would say ("" for none).
@@ -55,6 +58,8 @@ protected:
 
 private:
     void open_box_editor();
+    void open_note_editor();
+    void close_note_editor(bool accept);
     void update_suggestions();
     void accept_suggestion();
     void update_cursor(QPointF pos);
@@ -69,6 +74,7 @@ private:
     editor::Canvas canvas_;
     editor::Look look_ = editor::Look::graphite();
     std::unique_ptr<QLineEdit> box_;
+    std::unique_ptr<NoteEditor> note_;
     QListWidget *sugg_ = nullptr;
     QLabel *sig_ = nullptr;
     editor::BoxHint hint_;
