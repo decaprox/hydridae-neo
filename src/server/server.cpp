@@ -1,0 +1,282 @@
+#include "hy/server/server.hpp"
+
+#include <QByteArray>
+#include <QWebSocket>
+#include <QWebSocketServer>
+
+#include "hy/protocol/codec.hpp"
+
+namespace hy::server {
+
+using namespace protocol;
+
+std::atomic<std::uint64_t> Server::next_client_{1};
+
+void run_engine(Engine &engine, hub::Hub &hub, const std::atomic<bool> &stop)
+{
+    engine.run_realtime(
+        stop, [&hub](std::vector<EngineEvent> events) { hub.on_events(std::move(events)); });
+}
+
+namespace {
+
+/// A comparison that takes the same time whatever the first difference is.
+bool same_token(const std::optional<std::string> &want, const std::optional<std::string> &got)
+{
+    if (!want)
+        return true;
+    if (!got)
+        return false;
+    unsigned char diff = want->size() == got->size() ? 0 : 1;
+    const std::size_t n = std::min(want->size(), got->size());
+    for (std::size_t i = 0; i < n; ++i)
+        diff |= static_cast<unsigned char>((*want)[i] ^ (*got)[i]);
+    return diff == 0;
+}
+
+QByteArray to_qt(const std::vector<std::uint8_t> &bytes)
+{
+    return QByteArray(reinterpret_cast<const char *>(bytes.data()),
+                      static_cast<qsizetype>(bytes.size()));
+}
+
+} // namespace
+
+/// What the engine thread puts messages into and the Qt thread takes them out of.
+class Server::Outbox
+{
+public:
+    explicit Outbox(std::size_t control_limit)
+        : queue(control_limit)
+    {}
+    std::mutex mutex;
+    SendQueue queue;
+    bool wake_pending = false;
+    bool closed = false;
+};
+
+struct Server::Conn
+{
+    std::uint64_t id = 0;
+    QWebSocket *socket = nullptr;
+    QTimer hello_timer;
+    bool joined = false;
+    std::shared_ptr<Outbox> outbox;
+    QString peer;
+};
+
+Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObject *parent)
+    : QObject(parent)
+    , hub_(&hub_ref)
+    , engine_(std::move(engine))
+    , config_(std::move(config))
+    , ws_(new QWebSocketServer(QStringLiteral("hyd"), QWebSocketServer::NonSecureMode, this))
+{
+    ws_->setMaxPendingConnections(64);
+    connect(ws_, &QWebSocketServer::newConnection, this, &Server::on_new_connection);
+    ticker_.setInterval(static_cast<int>(flush_period.count()));
+    ticker_.setTimerType(Qt::PreciseTimer);
+    connect(&ticker_, &QTimer::timeout, this, [this] {
+        // a call that is still waiting is not repeated: the flush is a "latest wins" job
+        hub::Hub *h = hub_;
+        if (!engine_.call([h](Engine &e) { h->flush(e); }))
+            ticker_.stop();
+    });
+}
+
+Server::~Server()
+{
+    ticker_.stop();
+    ws_->close();
+    // the clients leave the hub (if the engine thread is still there to hear it)
+    for (auto &[id, c] : conns_) {
+        {
+            const std::lock_guard lock(c->outbox->mutex);
+            c->outbox->closed = true;
+        }
+        if (c->joined) {
+            hub::Hub *hub = hub_;
+            const std::uint64_t cid = id;
+            engine_.call([hub, cid](Engine &e) { hub->leave(e, cid); });
+        }
+    }
+}
+
+bool Server::listen(const QHostAddress &address, quint16 port)
+{
+    if (!ws_->listen(address, port))
+        return false;
+    ticker_.start();
+    return true;
+}
+
+quint16 Server::port() const
+{
+    return ws_->serverPort();
+}
+
+QString Server::error() const
+{
+    return ws_->errorString();
+}
+
+Server::Conn *Server::find(std::uint64_t id)
+{
+    const auto it = conns_.find(id);
+    return it == conns_.end() ? nullptr : it->second.get();
+}
+
+void Server::on_new_connection()
+{
+    while (QWebSocket *s = ws_->nextPendingConnection()) {
+        s->setParent(nullptr);
+        s->setMaxAllowedIncomingMessageSize(static_cast<quint64>(config_.max_message));
+        auto c = std::make_unique<Conn>();
+        c->id = next_client_.fetch_add(1);
+        c->socket = s;
+        c->peer = QStringLiteral("%1:%2").arg(s->peerAddress().toString()).arg(s->peerPort());
+        c->outbox = std::make_shared<Outbox>(config_.control_limit);
+        const std::uint64_t id = c->id;
+        Conn *raw = c.get();
+        conns_.emplace(id, std::move(c));
+
+        raw->hello_timer.setSingleShot(true);
+        raw->hello_timer.setInterval(static_cast<int>(config_.hello_timeout.count()));
+        connect(&raw->hello_timer, &QTimer::timeout, this, [this, id] {
+            if (Conn *conn = find(id); conn && !conn->joined)
+                drop(id, QStringLiteral("no hello"));
+        });
+        raw->hello_timer.start();
+        connect(s, &QWebSocket::binaryMessageReceived, this, [this, id](const QByteArray &frame) {
+            if (Conn *conn = find(id))
+                on_binary(*conn, frame);
+        });
+        connect(s, &QWebSocket::bytesWritten, this, [this, id](qint64) { drain(id); });
+        connect(s, &QWebSocket::disconnected, this, [this, id] { drop(id, QString()); });
+    }
+}
+
+void Server::reject(Conn &c, std::string reason)
+{
+    const auto bytes = encode(ServerMsg(Rejected{std::move(reason)}));
+    c.socket->sendBinaryMessage(to_qt(bytes));
+    c.socket->close();
+}
+
+void Server::on_binary(Conn &c, const QByteArray &frame)
+{
+    const std::span<const std::uint8_t> bytes(
+        reinterpret_cast<const std::uint8_t *>(frame.constData()),
+        static_cast<std::size_t>(frame.size()));
+    auto msg = decode_client(bytes);
+    if (!c.joined) {
+        const auto *hello = msg ? std::get_if<Hello>(&*msg) : nullptr;
+        if (!hello) {
+            drop(c.id, QStringLiteral("first message must be Hello"));
+            return;
+        }
+        on_hello(c, *hello);
+        return;
+    }
+    if (!msg) {
+        // an undecodable frame is skipped, the connection stays (as in the Rust server)
+        qWarning("client %s: %s", qUtf8Printable(c.peer), msg.error().to_string().c_str());
+        return;
+    }
+    hub::Hub *hub = hub_;
+    const std::uint64_t id = c.id;
+    engine_.call(
+        [hub, id, m = std::move(*msg)](Engine &e) mutable { hub->handle(e, id, std::move(m)); });
+}
+
+void Server::on_hello(Conn &c, Hello hello)
+{
+    c.hello_timer.stop();
+    if (hello.protocol != protocol_version) {
+        reject(c, "protocol version mismatch: engine " + std::to_string(protocol_version) +
+                      ", client " + std::to_string(hello.protocol));
+        return;
+    }
+    if (!same_token(config_.token, hello.token)) {
+        reject(c, "invalid token");
+        return;
+    }
+    if (clients_ >= config_.max_clients) {
+        reject(c, "too many clients");
+        return;
+    }
+    c.joined = true;
+    ++clients_;
+    hello.client += " (" + c.peer.toStdString() + ")";
+    hub::Hub *hub = hub_;
+    const std::uint64_t id = c.id;
+    const std::shared_ptr<Outbox> outbox = c.outbox;
+    // the sink runs on the engine thread: queue the message, wake the Qt thread once
+    hub::Sink sink = [this, id, outbox](ServerMsg m) {
+        bool wake = false;
+        {
+            const std::lock_guard lock(outbox->mutex);
+            if (outbox->closed)
+                return;
+            outbox->queue.push(std::move(m));
+            wake = !outbox->wake_pending;
+            outbox->wake_pending = true;
+        }
+        if (wake)
+            QMetaObject::invokeMethod(this, [this, id] { drain(id); }, Qt::QueuedConnection);
+    };
+    engine_.call([hub, id, h = std::move(hello), sink = std::move(sink)](Engine &e) mutable {
+        hub->join(e, id, std::move(h), std::move(sink));
+    });
+}
+
+void Server::drain(std::uint64_t id)
+{
+    Conn *c = find(id);
+    if (!c)
+        return;
+    const auto outbox = c->outbox;
+    for (;;) {
+        std::optional<std::vector<std::uint8_t>> frame;
+        bool overflow = false;
+        {
+            const std::lock_guard lock(outbox->mutex);
+            frame = outbox->queue.pop(c->socket->bytesToWrite() == 0);
+            overflow = outbox->queue.overflowed();
+            if (!frame)
+                outbox->wake_pending = false;
+        }
+        if (overflow) {
+            drop(id, QStringLiteral("too far behind"));
+            return;
+        }
+        if (!frame)
+            return;
+        c->socket->sendBinaryMessage(to_qt(*frame));
+    }
+}
+
+void Server::drop(std::uint64_t id, const QString &why)
+{
+    const auto it = conns_.find(id);
+    if (it == conns_.end())
+        return;
+    std::unique_ptr<Conn> c = std::move(it->second);
+    conns_.erase(it);
+    if (!why.isEmpty())
+        qWarning("client %s: %s", qUtf8Printable(c->peer), qUtf8Printable(why));
+    {
+        const std::lock_guard lock(c->outbox->mutex);
+        c->outbox->closed = true;
+    }
+    if (c->joined) {
+        --clients_;
+        hub::Hub *hub = hub_;
+        engine_.call([hub, id](Engine &e) { hub->leave(e, id); });
+    }
+    c->socket->disconnect(this);
+    c->socket->close();
+    c->socket->deleteLater();
+}
+
+} // namespace hy::server

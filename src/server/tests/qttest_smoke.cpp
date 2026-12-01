@@ -4,7 +4,7 @@
 class ServerQtTestSmoke : public QObject
 {
     Q_OBJECT
-private slots:
+private Q_SLOTS:
     void test_target_is_wired_to_its_module()
     {
         QCOMPARE(QString::fromLatin1(HY_TEST_MODULE), QStringLiteral("server"));

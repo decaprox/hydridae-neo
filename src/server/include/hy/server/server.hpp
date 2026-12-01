@@ -1,0 +1,89 @@
+// The session server: QWebSocketServer in front of the Hub (04-protocol-server §1, §4, §8, §10;
+// rust:crates/hy-server/src/lib.rs).
+//
+// Threads: the engine runs on its own thread (`run_engine`); every client message is executed
+// there through EngineHandle::call, so the Hub and the engine are only touched from that thread.
+// The Server and its sockets live in the Qt thread. A client's messages go through a SendQueue
+// with priorities (control first, merged values, data and video only on an idle socket).
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+
+#include <QHostAddress>
+#include <QObject>
+#include <QTimer>
+
+#include "hy/engine/engine.hpp"
+#include "hy/hub/hub.hpp"
+#include "hy/server/send_queue.hpp"
+
+class QWebSocket;
+class QWebSocketServer;
+
+namespace hy::server {
+
+struct ServerConfig
+{
+    /// If set, clients must present this token in `Hello` (compared in constant time).
+    std::optional<std::string> token;
+    /// At most this many clients at once; the next one is rejected.
+    std::size_t max_clients = 32;
+    /// How long a new connection may stay silent before its `Hello`.
+    std::chrono::milliseconds hello_timeout{5000};
+    /// The limit of an incoming message (a snapshot of a big patch, video frames, arrays).
+    std::size_t max_message = std::size_t{64} << 20;
+    /// Fall behind by this many bytes of control messages and the client is disconnected.
+    std::size_t control_limit = std::size_t{256} << 20;
+};
+
+/// How often subscription values and logs are flushed to clients.
+inline constexpr std::chrono::milliseconds flush_period{16};
+
+/// Runs the engine on the current thread until `stop`, forwarding its events to the hub.
+void run_engine(Engine &engine, hub::Hub &hub, const std::atomic<bool> &stop);
+
+class Server : public QObject
+{
+    Q_OBJECT
+public:
+    /// `hub` and `engine` must outlive the server; the hub is only used on the engine thread.
+    Server(hub::Hub &hub, EngineHandle engine, ServerConfig config, QObject *parent = nullptr);
+    ~Server() override;
+
+    bool listen(const QHostAddress &address, quint16 port);
+    quint16 port() const;
+    QString error() const;
+    /// The number of clients that passed the handshake.
+    std::size_t client_count() const noexcept { return clients_; }
+
+private Q_SLOTS:
+    void on_new_connection();
+
+private:
+    struct Conn;
+    class Outbox;
+    void on_binary(Conn &c, const QByteArray &frame);
+    void on_hello(Conn &c, protocol::Hello hello);
+    void reject(Conn &c, std::string reason);
+    void drain(std::uint64_t id);
+    void drop(std::uint64_t id, const QString &why);
+    Conn *find(std::uint64_t id);
+
+    hub::Hub *hub_;
+    EngineHandle engine_;
+    ServerConfig config_;
+    QWebSocketServer *ws_;
+    QTimer ticker_;
+    std::map<std::uint64_t, std::unique_ptr<Conn>> conns_;
+    std::size_t clients_ = 0;
+    static std::atomic<std::uint64_t> next_client_;
+};
+
+} // namespace hy::server
