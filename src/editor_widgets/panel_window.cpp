@@ -63,7 +63,7 @@ void PanelView::paintEvent(QPaintEvent *)
         const bool sel = pc_->arrange && pc_->selected == n->id;
         const Value *st = ed_->session().widget_state(n->id);
         draw_widget(p, *n, qr(r), st, look_, 1.0, sel,
-                    n->widget && *n->widget == "button" ? flash_.level(n->id.v, st) : 0.0);
+                    n->widget && (*n->widget == "button" || *n->widget == "message") ? flash_.level(n->id.v, st) : 0.0);
         if (sel) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(look_.accent.r, look_.accent.g, look_.accent.b));

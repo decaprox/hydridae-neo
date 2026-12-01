@@ -1,0 +1,43 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "scope help",
+    "description": "Oscilloscope: one trace per inlet (numbers are appended, arrays replace). @samples (default 512) @min @max @trigger (rising edge level) `clear` empties.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "scope",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

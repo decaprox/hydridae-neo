@@ -232,6 +232,28 @@ void icon_video(Pen &k)
     k.fill(k.accent);
     k.p.drawPolygon(QPolygonF({{11, 10}, {11, 18}, {18, 14}}));
 }
+void icon_message(Pen &k)
+{
+    // a Max message box: a frame with a notch on the right, and a line of text
+    k.stroke(1.6);
+    k.p.drawPolygon(QPolygonF({{3, 7}, {25, 7}, {21, 14}, {25, 21}, {3, 21}}));
+    k.p.setPen(QPen(k.accent, 2, Qt::SolidLine, Qt::RoundCap));
+    k.p.drawLine(QPointF(7, 14), QPointF(15, 14));
+}
+void icon_scope(Pen &k)
+{
+    k.stroke(1.5);
+    k.p.drawRoundedRect(QRectF(3, 4, 22, 20), 3, 3);
+    k.faint(1.0);
+    k.p.drawLine(QPointF(3, 14), QPointF(25, 14));
+    k.p.drawLine(QPointF(14, 4), QPointF(14, 24));
+    QPainterPath wave(QPointF(4, 14));
+    wave.cubicTo(8, 4, 11, 4, 14, 14);
+    wave.cubicTo(17, 24, 20, 24, 24, 14);
+    k.p.setPen(QPen(k.accent, 1.8, Qt::SolidLine, Qt::RoundCap));
+    k.p.setBrush(Qt::NoBrush);
+    k.p.drawPath(wave);
+}
 void icon_note(Pen &k)
 {
     k.stroke(1.4);
@@ -271,11 +293,13 @@ void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const Loo
     p.scale(side / 28.0, side / 28.0);
     Pen k{p, qc(look.text), qc(look.weak), qc(look.accent)};
     using Fn = void (*)(Pen &);
-    static const Fn fns[] = {icon_button, icon_toggle, icon_number,  icon_slider,  icon_knob,
-                             icon_textedit, icon_menu, icon_radio,   icon_display, icon_led,
-                             icon_gauge,  icon_bar,   icon_chart,    icon_plot,    icon_xy,
-                             icon_histogram, icon_table, icon_textlog, icon_logic,  icon_video,   icon_note};
-    static_assert(std::size(fns) == 21, "one drawing per kind of widget_order()");
+    // in the order of `widget_order()`
+    static const Fn fns[] = {icon_button,    icon_message, icon_toggle,  icon_number,  icon_slider,
+                             icon_knob,      icon_textedit, icon_menu,   icon_radio,   icon_display,
+                             icon_led,       icon_gauge,    icon_bar,    icon_chart,   icon_plot,
+                             icon_xy,        icon_histogram, icon_scope, icon_table,   icon_textlog,
+                             icon_logic,     icon_video,    icon_note};
+    static_assert(std::size(fns) == 23, "one drawing per kind of widget_order()");
     const std::size_t i = editor::widget_rank(kind);
     (i < std::size(fns) ? fns[i] : icon_unknown)(k);
     p.restore();

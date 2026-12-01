@@ -79,6 +79,102 @@ private:
     std::int64_t presses_ = 0;
 };
 
+/// A Max-style message box (an editor-only addition, no Rust counterpart): a click, or any input,
+/// sends its contents: one argument as it is (`bang` is a bang), several as a list.
+class Message final : public Node
+{
+public:
+    explicit Message(std::span<const Value> args)
+    {
+        const auto *sym = args.size() == 1 ? args[0].get_if<Symbol>() : nullptr;
+        if (sym && sym->view() == "bang")
+            content_ = Value::bang();
+        else if (args.size() == 1)
+            content_ = args[0];
+        else if (!args.empty())
+            content_ = Value::list(std::vector<Value>(args.begin(), args.end()));
+        else
+            content_ = Value::bang();
+    }
+    void on_input(Ctx &ctx, std::size_t, Value) override { send(ctx); }
+    void on_ui(Ctx &ctx, Value) override { send(ctx); }
+    std::optional<Value> ui_state() override { return Value::from(presses_); }
+    bool on_attr(Ctx &, std::string_view name, const Value &) override
+    {
+        return is_presentation(name);
+    }
+
+private:
+    void send(Ctx &ctx)
+    {
+        ++presses_;
+        ctx.ui_changed();
+        ctx.emit(0, content_);
+    }
+    Value content_;
+    std::int64_t presses_ = 0;
+};
+
+/// An oscilloscope: every inlet is a channel; numbers are appended to a ring of `@samples`
+/// samples, an array replaces the channel. The client draws it with a trigger (`@trigger`).
+class Scope final : public Node
+{
+public:
+    Scope(std::size_t channels, std::size_t samples)
+        : chans_(channels)
+        , samples_(samples)
+    {}
+    void on_input(Ctx &ctx, std::size_t inlet, Value value) override
+    {
+        if (inlet >= chans_.size())
+            return;
+        if (is_clear(value)) {
+            for (auto &c : chans_)
+                c.clear();
+        } else if (const auto *a = value.get_if<Array>()) {
+            auto &c = chans_[inlet];
+            c.clear();
+            for (std::size_t i = 0; i < a->size(); ++i)
+                if (const auto x = a->get_f64(i))
+                    c.push_back(*x);
+            trim(c);
+        } else if (const auto v = value.as_f64()) {
+            chans_[inlet].push_back(*v);
+            trim(chans_[inlet]);
+        } else {
+            ctx.error("expected a number, an array or clear, got " + std::string(value.type_name()));
+            return;
+        }
+        ctx.clear_error();
+        ctx.ui_changed();
+    }
+    std::optional<Value> ui_state() override
+    {
+        std::vector<Value> out;
+        for (const auto &c : chans_)
+            out.push_back(Value::array(Array::f64(std::vector<double>(c.begin(), c.end()))));
+        return Value::list(std::move(out));
+    }
+    bool on_attr(Ctx &ctx, std::string_view name, const Value &value) override
+    {
+        if (name == "samples")
+            samples_ = std::clamp<std::size_t>(
+                static_cast<std::size_t>(std::max(value.as_f64().value_or(512), 0.0)), 16, 65536);
+        ctx.ui_changed();
+        return is_presentation(name) || name == "samples" || name == "min" || name == "max" ||
+               name == "trigger";
+    }
+
+private:
+    void trim(std::deque<double> &c) const
+    {
+        while (c.size() > samples_ * 2) // the client shows `@samples` after its trigger
+            c.pop_front();
+    }
+    std::vector<std::deque<double>> chans_;
+    std::size_t samples_;
+};
+
 /// A text note in Markdown (an editor-only addition, no Rust counterpart): no ports, nothing runs.
 /// The clients draw `@text` (else the arguments) under the other objects.
 class Note final : public Node
@@ -761,6 +857,34 @@ void register_ui(Registry &r)
                                                 .hot("in", PortType::Any, "flash and output bang")
                                                 .outlet("bang", PortType::Bang, ""))
                   .with_widget("button");
+          });
+    r.add(doc("message", "Message box: a click (or any input) sends its arguments; `bang` sends a "
+                         "bang, several arguments a list.")
+              .alias("msg")
+              .with_args("<value…>"),
+          [](std::span<const Value> args, const Attrs &) -> Created {
+              return Instance::make<Message>(Ports()
+                                                 .hot("in", PortType::Any, "any input sends the message")
+                                                 .outlet("out", PortType::Any, ""),
+                                             args)
+                  .with_widget("message");
+          });
+    r.add(doc("scope", "Oscilloscope: one trace per inlet (numbers are appended, arrays replace). "
+                       "@samples (default 512) @min @max @trigger (rising edge level) `clear` empties.")
+              .with_args("[channels=1]"),
+          [](std::span<const Value> args, const Attrs &attrs) -> Created {
+              const auto given = args.empty() ? std::nullopt : to_i64(args[0]);
+              const auto n =
+                  static_cast<std::size_t>(std::clamp<std::int64_t>(given.value_or(1), 1, 4));
+              Ports p;
+              for (std::size_t i = 0; i < n; ++i)
+                  p = p.hot("ch" + std::to_string(i), PortType::Any,
+                            "channel " + std::to_string(i) + ": number, array or clear");
+              const auto samples = static_cast<std::size_t>(
+                  std::clamp(attr_f64(attrs, "samples").value_or(512.0), 16.0, 65536.0));
+              return Instance::make<Scope>(std::move(p), n, samples)
+                  .with_policy(Policy::Any)
+                  .with_widget("scope");
           });
     r.add(doc("note", "Text note in Markdown: @text \"# Title\\nbody\" (or the arguments). Drawn "
                       "under the other objects. @size w h"),

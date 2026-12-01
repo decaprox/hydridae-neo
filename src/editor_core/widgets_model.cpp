@@ -90,7 +90,7 @@ Rgba widget_color(const Attrs &attrs, Rgba dflt)
 
 bool mouse_driven(std::string_view k) noexcept
 {
-    return k == "button" || k == "toggle" || k == "number" || k == "slider" || k == "knob" ||
+    return k == "button" || k == "message" || k == "toggle" || k == "number" || k == "slider" || k == "knob" ||
            k == "radio" || k == "video";
 }
 
@@ -169,7 +169,7 @@ std::optional<Value> WidgetGesture::on_move(Vec2 pos, bool shift)
 std::optional<Value> WidgetGesture::on_release(Vec2 pos)
 {
     const bool inside = rect_.contains(pos);
-    if (kind_ == "button")
+    if (kind_ == "button" || kind_ == "message")
         return inside && !dragged_ ? std::optional(Value::bang()) : std::nullopt;
     if (kind_ == "toggle")
         return inside && !dragged_

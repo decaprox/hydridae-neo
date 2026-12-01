@@ -2309,6 +2309,26 @@ Drop-down menu of the arguments. Outputs index (left) and item (right).
 | 0 | `index` | int |  |
 | 1 | `item` | any |  |
 
+### `message`
+
+`message <value…>`
+
+Also: `msg`
+
+Message box: a click (or any input) sends its arguments; `bang` sends a bang, several arguments a list.
+
+**Inlets**
+
+| # | name | type | fires | description |
+|---|------|------|-------|-------------|
+| 0 | `in` | any | hot | any input sends the message |
+
+**Outlets**
+
+| # | name | type | description |
+|---|------|------|-------------|
+| 0 | `out` | any |  |
+
 ### `note`
 
 `note`
@@ -2366,6 +2386,18 @@ Radio buttons for the arguments. Outputs index (left) and item (right).
 |---|------|------|-------------|
 | 0 | `index` | int |  |
 | 1 | `item` | any |  |
+
+### `scope`
+
+`scope [channels=1]`
+
+Oscilloscope: one trace per inlet (numbers are appended, arrays replace). @samples (default 512) @min @max @trigger (rising edge level) `clear` empties.
+
+**Inlets**
+
+| # | name | type | fires | description |
+|---|------|------|-------|-------------|
+| 0 | `ch0` | any | hot | channel 0: number, array or clear |
 
 ### `slider`
 

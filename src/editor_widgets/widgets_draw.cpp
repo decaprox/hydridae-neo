@@ -93,6 +93,8 @@ QString display_text(const Ctx &c)
     return QString::fromStdString(to_string(*c.state));
 }
 
+QString tick(double v); // defined with the charts
+
 // Max's bang: a square frame with a ring; the ring fills for a moment when the button fires.
 void draw_button(Ctx &c)
 {
@@ -117,6 +119,134 @@ void draw_toggle(Ctx &c)
         c.p.drawLine(in.topLeft(), in.bottomRight());
         c.p.drawLine(in.topRight(), in.bottomLeft());
     }
+}
+
+// A Max message box: a frame with a notch cut into its right side; it lights when it fires.
+void draw_message(Ctx &c)
+{
+    const QRectF r = c.r;
+    const double notch = std::min(8.0 * c.z, r.width() / 4);
+    const QPolygonF poly{r.topLeft(), r.topRight(), QPointF(r.right() - notch, r.center().y()),
+                         r.bottomRight(), r.bottomLeft()};
+    QColor fill = qc(c.look.node);
+    if (c.flash > 0) {
+        QColor a = c.accent();
+        a.setAlphaF(static_cast<float>(std::clamp(c.flash, 0.0, 1.0)) * 0.6f);
+        fill = QColor::fromRgbF(fill.redF() * (1 - a.alphaF()) + a.redF() * a.alphaF(),
+                                fill.greenF() * (1 - a.alphaF()) + a.greenF() * a.alphaF(),
+                                fill.blueF() * (1 - a.alphaF()) + a.blueF() * a.alphaF());
+    }
+    c.p.setBrush(fill);
+    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.drawPolygon(poly);
+    QString text;
+    for (const Value &a : c.n.args)
+        text += (text.isEmpty() ? QString() : QStringLiteral(" ")) +
+                QString::fromStdString(to_string(a));
+    c.text(QRectF(r.left() + 6 * c.z, r.top(), r.width() - 6 * c.z - notch, r.height()), text,
+           Qt::AlignVCenter | Qt::AlignLeft, 12);
+}
+
+// An oscilloscope screen: ten by eight divisions, the traces of the channels (with a soft glow),
+// and a trigger: with `@trigger`, a trace starts at the first rising edge through that level.
+void draw_scope(Ctx &c)
+{
+    frame(c);
+    std::vector<std::vector<double>> chans;
+    if (const auto *l = list_of(c.state))
+        for (const Value &v : *l)
+            chans.push_back(numbers(v));
+    const auto attr = [&](const char *k) -> std::optional<double> {
+        const auto it = c.n.attrs.find(k);
+        return it == c.n.attrs.end() ? std::nullopt : it->second.as_f64();
+    };
+    const auto want = static_cast<std::size_t>(std::max(attr("samples").value_or(512), 16.0));
+    const auto trig = attr("trigger");
+    double lo = attr("min").value_or(1e300), hi = attr("max").value_or(-1e300);
+    if (!attr("min") || !attr("max")) {
+        for (const auto &ch : chans)
+            for (const double v : ch) {
+                if (!attr("min"))
+                    lo = std::min(lo, v);
+                if (!attr("max"))
+                    hi = std::max(hi, v);
+            }
+        if (lo > hi)
+            lo = -1, hi = 1;
+        if (!attr("min") && !attr("max")) {
+            const double pad = (hi - lo) * 0.1 + 1e-9;
+            lo -= pad, hi += pad;
+        }
+    }
+    if (hi <= lo)
+        hi = lo + 1;
+    const QRectF s = c.r.adjusted(4 * c.z, 4 * c.z, -4 * c.z, -4 * c.z);
+    // the graticule: 10 x 8 divisions, the centre lines stronger, tick marks on them
+    c.p.setBrush(Qt::NoBrush);
+    for (int i = 0; i <= 10; ++i) {
+        c.p.setPen(QPen(qc(i == 5 ? c.look.frame : c.look.grid_major), 1));
+        const double x = s.left() + s.width() * i / 10;
+        c.p.drawLine(QPointF(x, s.top()), QPointF(x, s.bottom()));
+    }
+    for (int j = 0; j <= 8; ++j) {
+        c.p.setPen(QPen(qc(j == 4 ? c.look.frame : c.look.grid_major), 1));
+        const double y = s.top() + s.height() * j / 8;
+        c.p.drawLine(QPointF(s.left(), y), QPointF(s.right(), y));
+    }
+    c.p.setPen(QPen(qc(c.look.frame), 1));
+    for (int i = 0; i < 50; ++i) {
+        const double x = s.left() + s.width() * i / 50, y = s.center().y();
+        c.p.drawLine(QPointF(x, y - 2 * c.z), QPointF(x, y + 2 * c.z));
+    }
+    const auto ypix = [&](double v) {
+        return s.bottom() - (std::clamp(v, lo, hi) - lo) / (hi - lo) * s.height();
+    };
+    c.p.save();
+    c.p.setClipRect(s);
+    std::size_t k = 0;
+    for (const auto &ch : chans) {
+        std::size_t start = 0;
+        if (trig && ch.size() > 2) { // the first rising crossing, so that the picture stands still
+            for (std::size_t i = 1; i < ch.size(); ++i)
+                if (ch[i - 1] < *trig && ch[i] >= *trig) {
+                    start = i;
+                    break;
+                }
+        }
+        const std::size_t n = std::min(ch.size() - std::min(start, ch.size()), want);
+        if (n >= 2) {
+            QPainterPath path;
+            for (std::size_t i = 0; i < n; ++i) {
+                const QPointF pt(s.left() + s.width() * static_cast<double>(i) /
+                                                static_cast<double>(want - 1),
+                                 ypix(ch[start + i]));
+                i == 0 ? path.moveTo(pt) : path.lineTo(pt);
+            }
+            QColor glow = series_colors[k % 6];
+            glow.setAlpha(60);
+            c.p.setBrush(Qt::NoBrush);
+            c.p.setPen(QPen(glow, std::max(3.0, 4 * c.z), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            c.p.drawPath(path);
+            c.p.setPen(QPen(series_colors[k % 6], std::max(1.2, 1.5 * c.z), Qt::SolidLine,
+                            Qt::RoundCap, Qt::RoundJoin));
+            c.p.drawPath(path);
+        }
+        ++k;
+    }
+    c.p.restore();
+    if (trig) { // the trigger level: a marker on the left edge
+        const double y = ypix(*trig);
+        c.p.setBrush(c.accent());
+        c.p.setPen(Qt::NoPen);
+        c.p.drawPolygon(QPolygonF{QPointF(s.left(), y - 4 * c.z), QPointF(s.left() + 7 * c.z, y),
+                                  QPointF(s.left(), y + 4 * c.z)});
+    }
+    c.p.setFont(c.font(9));
+    c.p.setPen(qc(c.look.weak));
+    c.p.drawText(QRectF(s.left() + 10 * c.z, s.top() + 1, s.width() / 2, 14 * c.z),
+                 Qt::AlignLeft | Qt::AlignVCenter, tick(hi));
+    c.p.drawText(QRectF(s.left() + 10 * c.z, s.bottom() - 15 * c.z, s.width() / 2, 14 * c.z),
+                 Qt::AlignLeft | Qt::AlignVCenter, tick(lo));
 }
 
 void draw_number(Ctx &c)
@@ -639,6 +769,10 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
     const std::string &k = n.widget.value_or("");
     if (k == "button")
         draw_button(c);
+    else if (k == "message")
+        draw_message(c);
+    else if (k == "scope")
+        draw_scope(c);
     else if (k == "toggle")
         draw_toggle(c);
     else if (k == "number")

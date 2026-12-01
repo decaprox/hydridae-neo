@@ -108,6 +108,46 @@ TEST_CASE("toggle, button, menu", "[ui]")
     REQUIRE(hh.error(m).value() == "no item `nope`");
 }
 
+TEST_CASE("message box sends its arguments on a click or any input", "[ui]")
+{
+    Harness hh = h();
+    const NodeId one = hh.add("message 42");
+    auto o1 = hh.probe(one, 0);
+    hh.engine.ui_input(one, Value::bang());
+    hh.send(one, 0, Value::symbol("anything"));
+    REQUIRE(o1.take() == std::vector<Value>{I(42), I(42)});
+    REQUIRE(hh.engine.ui_state(one) == std::optional<Value>(I(2)));
+    const NodeId many = hh.add("msg 1 2 3");
+    auto o2 = hh.probe(many, 0);
+    hh.engine.ui_input(many, Value::bang());
+    const auto got = o2.take();
+    REQUIRE(got.size() == 1);
+    REQUIRE(list_of(got[0]) == std::vector<Value>{I(1), I(2), I(3)});
+    const NodeId bang = hh.add("message bang");
+    auto o3 = hh.probe(bang, 0);
+    hh.engine.ui_input(bang, Value::bang());
+    REQUIRE(o3.take() == std::vector<Value>{Value::bang()});
+}
+
+TEST_CASE("scope keeps the last samples of every channel", "[ui]")
+{
+    Harness hh = h();
+    const NodeId sc = hh.add("scope 2 @samples 16");
+    for (int i = 0; i < 100; ++i)
+        hh.send(sc, 0, F(i));
+    hh.send(sc, 1, Value::array(Array::f64({1, 2, 3})));
+    const auto st = hh.engine.ui_state(sc);
+    REQUIRE(st.has_value());
+    const auto &ch = list_of(*st);
+    REQUIRE(ch.size() == 2);
+    const auto a = floats(ch[0]);
+    REQUIRE(a.size() <= 32); // twice the samples: the client shows them after its trigger
+    REQUIRE(a.back() == 99.0);
+    REQUIRE(floats(ch[1]) == std::vector<double>{1, 2, 3});
+    hh.send(sc, 0, Value::symbol("clear"));
+    REQUIRE(floats(list_of(*hh.engine.ui_state(sc))[0]).empty());
+}
+
 TEST_CASE("chart keeps its span and series", "[ui]")
 {
     Harness hh = h();

@@ -25,7 +25,8 @@ protocol::NodeView widget(const char *kind, Attrs attrs = {}, std::vector<Value>
     return n;
 }
 
-QImage paint(const protocol::NodeView &n, const Value *state, QSizeF size = {160, 100})
+QImage paint(const protocol::NodeView &n, const Value *state, QSizeF size = {160, 100},
+             double flash = 0)
 {
     QImage img(static_cast<int>(size.width()) + 20, static_cast<int>(size.height()) + 20,
                QImage::Format_ARGB32);
@@ -33,7 +34,7 @@ QImage paint(const protocol::NodeView &n, const Value *state, QSizeF size = {160
     img.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing, false);
-    draw_widget(p, n, QRectF(10, 10, size.width(), size.height()), state, look, 1.0);
+    draw_widget(p, n, QRectF(10, 10, size.width(), size.height()), state, look, 1.0, false, flash);
     return img;
 }
 
@@ -139,6 +140,13 @@ private Q_SLOTS:
         const Value rows = Value::list({Value::string("12"), Value::string("34")});
         struct Item { const char *k; const Value *st; QSizeF size; double flash; Attrs attrs; };
         Attrs lbl; lbl["label"] = Value::symbol("hi");
+        std::vector<double> w1, w2;
+        for (int i = 0; i < 400; ++i) {
+            w1.push_back(std::sin(i * 0.15));
+            w2.push_back(0.5 * std::sin(i * 0.3 + 1));
+        }
+        const Value wave = Value::list({Value::array(Array::f64(w1)), Value::array(Array::f64(w2))});
+        Attrs trig; trig["trigger"] = Value::from(0.0); trig["samples"] = Value::from(300);
         Attrs note; note["text"] = Value::string("# Notes\n\nA **note** in *Markdown*:\n\n- never over other objects\n- `code` too");
         const std::vector<Item> items = {
             {"button", nullptr, {30, 30}, 0, {}}, {"button", nullptr, {30, 30}, 1, {}},
@@ -150,8 +158,9 @@ private Q_SLOTS:
             {"radio", &n3, {110, 58}, 0, {}}, {"menu", &n3, {130, 22}, 0, {}},
             {"chart", &s1, {300, 150}, 0, {}}, {"xy", &xy, {200, 150}, 0, {}},
             {"histogram", &hist, {240, 140}, 0, {}}, {"table", &rows, {240, 80}, 0, {}},
-            {"note", nullptr, {240, 100}, 0, note}};
-        QImage sheet(900, 520, QImage::Format_ARGB32);
+            {"note", nullptr, {240, 100}, 0, note}, {"message", nullptr, {80, 22}, 0, {}},
+            {"message", nullptr, {80, 22}, 1, {}}, {"scope", &wave, {300, 200}, 0, trig}};
+        QImage sheet(900, 780, QImage::Format_ARGB32);
         const Look look = Look::graphite();
         sheet.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
         QPainter p(&sheet);
@@ -189,6 +198,24 @@ private Q_SLOTS:
         const QImage big = paint(widget("note", a), nullptr, {160, 100});
         QCOMPARE(big.pixel(2, 2), bg);
         QCOMPARE(big.pixel(175, 115), bg);
+    }
+
+    void message_and_scope_render_and_react()
+    {
+        // a message box lights when it fires
+        QVERIFY(lit(paint(widget("message", {}, {Value::from(1)}), nullptr, {80, 22}),
+                    paint(widget("message", {}, {Value::from(1)}), nullptr, {80, 22}, 1.0)) > 20);
+        // a scope: a trace appears, the trigger level shifts it
+        std::vector<double> w;
+        for (int i = 0; i < 400; ++i)
+            w.push_back(std::sin(i * 0.15));
+        const Value wave = Value::list({Value::array(Array::f64(w))});
+        const auto empty = paint(widget("scope"), nullptr, {300, 200});
+        const auto drawn = paint(widget("scope"), &wave, {300, 200});
+        QVERIFY(lit(empty, drawn) > 200);
+        Attrs t;
+        t["trigger"] = Value::from(0.5);
+        QVERIFY(lit(drawn, paint(widget("scope", t), &wave, {300, 200})) > 100);
     }
 
     void the_state_shows_in_the_pixels()

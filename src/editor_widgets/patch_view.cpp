@@ -274,7 +274,7 @@ void PatchView::draw_nodes(QPainter &p)
             // a widget shows its state in edit mode too (the reference look, 06 §7)
             const Value *st = ed_->session().widget_state(n.id);
             draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom), selected,
-                        *n.widget == "button" ? flash_.level(n.id.v, st) : 0.0);
+                        (*n.widget == "button" || *n.widget == "message") ? flash_.level(n.id.v, st) : 0.0);
             if (failing) {
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(qc(look_.error), 1.5));

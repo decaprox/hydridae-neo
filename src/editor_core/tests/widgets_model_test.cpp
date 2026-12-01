@@ -61,6 +61,15 @@ TEST_CASE("range, decimals, units and colours", "[widgets]")
     REQUIRE_FALSE(mouse_driven("chart"));
 }
 
+TEST_CASE("a message box fires like a button", "[widgets]")
+{
+    const Rect r{100, 100, 60, 22};
+    REQUIRE(mouse_driven("message"));
+    WidgetGesture g("message", r, 1, {}, 0, Value::from(std::int64_t{0}), {110, 110});
+    REQUIRE_FALSE(g.on_press().has_value());
+    REQUIRE(g.on_release({110, 110}) == std::optional<Value>(Value::bang()));
+}
+
 TEST_CASE("a button sends a bang on a release inside without a drag", "[widgets]")
 {
     const Rect r{100, 100, 30, 30};

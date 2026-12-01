@@ -75,6 +75,15 @@ Vec2 widget_default_size(std::string_view kind, const std::map<std::string, Valu
         size = {300, 150};
     else if (kind == "note")
         size = {240, 100};
+    else if (kind == "scope")
+        size = {300, 200};
+    else if (kind == "message") {
+        // as wide as its text (like a box), with room for the flag on the right
+        std::string text;
+        for (const Value &a : args)
+            text += (text.empty() ? "" : " ") + to_string(a);
+        size = {std::max(40.0f, mono_width(text, font_size) + 2 * pad_x + 10), 22};
+    }
     return size;
 }
 
