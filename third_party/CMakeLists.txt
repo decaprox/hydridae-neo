@@ -10,6 +10,12 @@ target_include_directories(hy_3p_nlohmann_json SYSTEM INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/nlohmann_json/include")
 add_library(third_party::nlohmann_json ALIAS hy_3p_nlohmann_json)
 
+# TOML (hylib.toml):                 #include <toml.hpp>
+add_library(hy_3p_tomlplusplus INTERFACE)
+target_include_directories(hy_3p_tomlplusplus SYSTEM INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/tomlplusplus")
+add_library(third_party::tomlplusplus ALIAS hy_3p_tomlplusplus)
+
 # FFT, header-only (nodes_std):       #include "pocketfft_hdronly.h"
 add_library(hy_3p_pocketfft INTERFACE)
 target_include_directories(hy_3p_pocketfft SYSTEM INTERFACE
