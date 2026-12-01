@@ -5,6 +5,8 @@
 
 #include <QAction>
 #include <QDragEnterEvent>
+#include <QTimer>
+#include <QWindow>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -164,6 +166,31 @@ private Q_SLOTS:
         QCOMPARE(n.pos[0], std::round(want.x));
         QCOMPARE(n.pos[1], std::round(want.y));
         QVERIFY(v->ghost_type().isEmpty());
+    }
+
+    void a_real_drag_starts_from_an_icon_of_the_palette()
+    {
+        // the drop itself is covered by the synthetic drag events above: the offscreen platform
+        // does not carry mouse moves into a running drag
+        auto w = window();
+        QTRY_VERIFY(w->palette()->item("slider") != nullptr);
+        QTest::qWait(100);
+        QListWidgetItem *it = w->palette()->item("slider");
+        QListWidget *list = it->listWidget();
+        QWindow *win = w->windowHandle();
+        const QPoint start = list->viewport()->mapTo(w.get(), list->visualItemRect(it).center());
+        QStringList began;
+        connect(w->palette(), &PaletteView::drag_started, this,
+                [&](const QString &t) { began << t; });
+        QTimer::singleShot(300, [&] { QTest::mouseRelease(win, Qt::LeftButton, {}, start); });
+        QTest::mousePress(win, Qt::LeftButton, {}, start);
+        QTest::mouseMove(win, start + QPoint(30, 30)); // past the drag distance
+        QTest::qWait(500);
+        QCOMPARE(began, QStringList{"slider"});
+        // a plain click does not drag
+        began.clear();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(it).center());
+        QVERIFY(began.isEmpty());
     }
 
     void a_viewer_only_looks_at_the_palette()

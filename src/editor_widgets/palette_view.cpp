@@ -1,8 +1,13 @@
 #include "hy/editor_widgets/palette_view.hpp"
 
 #include <cmath>
+#include <functional>
 
+#include <QApplication>
+#include <QDrag>
 #include <QEvent>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QMimeData>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -16,7 +21,7 @@ using namespace hy::editor;
 
 namespace {
 
-constexpr int cell = 48, icon_px = 36; // a cell of the grid and its icon (06 §8)
+constexpr int cell = 44, icon_px = 32; // a cell of the grid and its icon (06 §8)
 
 /// A list whose entries are dragged as palette entries.
 class EntryList : public QListWidget
@@ -24,6 +29,8 @@ class EntryList : public QListWidget
 public:
     using QListWidget::QListWidget;
     bool grid = false;
+    bool drag_ok = true; // false for a viewer
+    std::function<void(const QString &)> on_drag;
 
     /// Tall enough for all its entries at the current width (the palette scrolls as a whole).
     void fit_height()
@@ -46,12 +53,55 @@ protected:
         QListWidget::resizeEvent(e);
         fit_height();
     }
-    QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override
+    // The drag is started here, not by the item view: an icon grid with static items would
+    // otherwise depend on the view's own drag rules.
+    void mousePressEvent(QMouseEvent *e) override
     {
-        return items.isEmpty() ? nullptr
-                               : PaletteView::mime_of(items.front()->data(Qt::UserRole).toString());
+        press_ = e->pos();
+        pressed_ = e->button() == Qt::LeftButton ? itemAt(e->pos()) : nullptr;
+        QListWidget::mousePressEvent(e);
     }
-    QStringList mimeTypes() const override { return {QString::fromLatin1(node_mime)}; }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (drag_ok && pressed_ && (e->buttons() & Qt::LeftButton) &&
+            (e->pos() - press_).manhattanLength() >= QApplication::startDragDistance()) {
+            QListWidgetItem *it = pressed_;
+            pressed_ = nullptr;
+            start_drag(it);
+            return;
+        }
+        QListWidget::mouseMoveEvent(e);
+    }
+
+private:
+    void start_drag(QListWidgetItem *it)
+    {
+        const QString type = it->data(Qt::UserRole).toString();
+        if (on_drag)
+            on_drag(type);
+        auto *drag = new QDrag(this);
+        drag->setMimeData(PaletteView::mime_of(type));
+        const QSize sz = grid ? QSize(icon_px, icon_px)
+                              : QSize(std::max(60, fontMetrics().horizontalAdvance(type) + 16), 22);
+        QPixmap pm(sz);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setOpacity(0.8);
+        if (grid) {
+            it->icon().paint(&p, QRect(0, 0, icon_px, icon_px));
+        } else {
+            p.setPen(palette().color(QPalette::Text));
+            p.drawRect(pm.rect().adjusted(0, 0, -1, -1));
+            p.drawText(pm.rect(), Qt::AlignCenter, type);
+        }
+        p.end();
+        drag->setPixmap(pm);
+        drag->setHotSpot({pm.width() / 2, pm.height() / 2});
+        drag->exec(Qt::CopyAction);
+    }
+
+    QPoint press_;
+    QListWidgetItem *pressed_ = nullptr;
 };
 
 } // namespace
@@ -100,7 +150,7 @@ void PaletteView::set_read_only(bool ro)
 {
     read_only_ = ro;
     for (const Block &b : blocks_)
-        b.list->setDragEnabled(!ro);
+        static_cast<EntryList *>(b.list)->drag_ok = !ro;
 }
 
 void PaletteView::rebuild()
@@ -129,9 +179,8 @@ void PaletteView::rebuild()
         list->setFrameShape(QFrame::NoFrame);
         list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        list->setDragEnabled(!read_only_);
-        list->setDragDropMode(QAbstractItemView::DragOnly);
-        list->setDefaultDropAction(Qt::CopyAction);
+        list->drag_ok = !read_only_;
+        list->on_drag = [this](const QString &t) { Q_EMIT drag_started(t); };
         list->setSelectionMode(QAbstractItemView::NoSelection);
         if (grid) {
             list->setViewMode(QListView::IconMode);

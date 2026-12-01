@@ -46,6 +46,8 @@ public:
     static QMimeData *mime_of(const QString &type);
 
 Q_SIGNALS:
+    /// The user began dragging an entry (the drag runs until the button is released).
+    void drag_started(const QString &type);
     /// A click on an entry, or `Enter` in the search field (the best hit).
     void chosen(const QString &type);
 
