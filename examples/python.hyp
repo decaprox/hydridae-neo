@@ -1,6 +1,6 @@
 {
   "format": "hydridae.patch",
-  "version": 1,
+  "version": 2,
   "meta": {
     "name": "python",
     "description": "py node + lab.py library",

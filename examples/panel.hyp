@@ -1,6 +1,6 @@
 {
   "format": "hydridae.patch",
-  "version": 1,
+  "version": 2,
   "meta": {
     "name": "panel",
     "description": "Widgets demo: simulated signal, setpoint, controls",

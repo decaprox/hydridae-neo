@@ -1,12 +1,14 @@
-// `hyd`: the engine daemon and CLI (03-engine §13). So far: `run` and `trace`; the other commands
-// come with M3 (check, fmt, libs, docs, list-nodes) and M4 (serve).
+// `hyd`: the engine daemon and CLI (03-engine §13). So far: run, trace, check, fmt, libs and
+// list-nodes; `docs` comes with M3-08 and `serve` with M4.
 #include <atomic>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <thread>
 
+#include "commands.hpp"
 #include "hy/engine/engine.hpp"
 #include "libs.hpp"
 #include "trace.hpp"
@@ -28,6 +30,12 @@ constexpr const char *usage =
     "Commands:\n"
     "  run PATCH [--duration SECONDS] [--stats]   Run a patch headless; `print` output goes to "
     "stdout\n"
+    "  check PATCH                                Load a patch and report problems without running "
+    "it\n"
+    "  fmt PATCH [--check]                        Rewrite a patch file in canonical form\n"
+    "  libs                                       List the libraries and abstractions in the "
+    "library path\n"
+    "  list-nodes [--category C]                  List available node types\n"
     "  trace PATCH [--until MS] [--script FILE] [--probe NODE:OUTLET]... [--wall-base NS]\n"
     "                                             Run on a virtual clock and print a reproducible "
     "record\n\n"
@@ -43,7 +51,8 @@ struct Args
     std::string command;
     std::vector<std::string> positional;
     std::vector<fs::path> libs;
-    std::optional<std::string> duration, until, script, wall_base;
+    std::optional<std::string> duration, until, script, wall_base, category;
+    bool check = false;
     std::vector<std::string> probes;
     bool stats = false;
 };
@@ -98,6 +107,10 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             err = take(v);
             if (v)
                 a.probes.push_back(*v);
+        } else if (arg == "--category") {
+            err = take(a.category);
+        } else if (arg == "--check") {
+            a.check = true;
         } else if (arg == "--stats") {
             a.stats = true;
         } else if (arg == "-h" || arg == "--help") {
@@ -138,6 +151,45 @@ void print_event(const hy::EngineEvent &e)
     std::fflush(stdout);
 }
 
+/// Libraries shared between the watcher thread and the engine thread.
+struct SharedLibs
+{
+    std::mutex mutex;
+    hy::Libraries libs;
+};
+
+/// Polls library files once a second and reloads changed ones on the engine thread (ends with
+/// `g_stop`; `libs` must outlive it).
+std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle)
+{
+    return std::thread([&shared, handle = std::move(handle)] {
+        while (!g_stop.load(std::memory_order_relaxed)) {
+            for (int i = 0; i < 20 && !g_stop.load(std::memory_order_relaxed); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (g_stop.load(std::memory_order_relaxed))
+                break;
+            bool changed = false;
+            {
+                const std::lock_guard lock(shared.mutex);
+                changed = shared.libs.changed();
+            }
+            if (!changed)
+                continue;
+            const bool alive = handle.call([&shared](hy::Engine &e) {
+                std::vector<std::string> log;
+                {
+                    const std::lock_guard lock(shared.mutex);
+                    log = shared.libs.reload_changed(e);
+                }
+                for (std::string &line : log)
+                    e.log(std::move(line));
+            });
+            if (!alive)
+                break;
+        }
+    });
+}
+
 std::expected<bool, std::string> cmd_run(const Args &a)
 {
     if (a.positional.size() != 1)
@@ -157,6 +209,7 @@ std::expected<bool, std::string> cmd_run(const Args &a)
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     hy::Engine engine(std::move(loaded.registry), hy::ClockMode::Real);
+    SharedLibs libs{{}, std::move(loaded.abstractions)};
 
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
@@ -170,6 +223,7 @@ std::expected<bool, std::string> cmd_run(const Args &a)
             g_stop.store(true, std::memory_order_relaxed);
         });
     }
+    std::thread watcher = spawn_watcher(libs, engine.handle());
     const hy::LoadReport report = engine.load(std::move(*patch));
     for (const std::string &p : report.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
@@ -182,6 +236,8 @@ std::expected<bool, std::string> cmd_run(const Args &a)
     g_stop.store(true);
     if (timer.joinable())
         timer.join();
+    if (watcher.joinable())
+        watcher.join();
     if (a.stats)
         std::fputs(hy::to_string(engine.metrics()).c_str(), stderr);
     return true;
@@ -222,6 +278,46 @@ std::expected<bool, std::string> cmd_trace(const Args &a)
     return true;
 }
 
+std::expected<bool, std::string> cmd_check(const Args &a)
+{
+    if (a.positional.size() != 1)
+        return std::unexpected("check: expected one PATCH argument");
+    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    for (const std::string &p : loaded.problems)
+        std::fprintf(stderr, "warning: %s\n", p.c_str());
+    auto r = hy::hyd::check(std::move(loaded.registry), a.positional[0]);
+    if (!r)
+        return std::unexpected(r.error());
+    std::fputs(r->out.c_str(), stdout);
+    return r->ok;
+}
+
+std::expected<bool, std::string> cmd_fmt(const Args &a)
+{
+    if (a.positional.size() != 1)
+        return std::unexpected("fmt: expected one PATCH argument");
+    auto r = hy::hyd::fmt(a.positional[0], a.check);
+    if (!r)
+        return std::unexpected(r.error());
+    std::fputs(r->out.c_str(), stdout);
+    return r->ok;
+}
+
+std::expected<bool, std::string> cmd_libs(const Args &a)
+{
+    std::fputs(hy::hyd::describe_libs(hy::hyd::lib_dirs(a.libs)).c_str(), stdout);
+    return true;
+}
+
+std::expected<bool, std::string> cmd_list_nodes(const Args &a)
+{
+    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    for (const std::string &p : loaded.problems)
+        std::fprintf(stderr, "warning: %s\n", p.c_str());
+    std::fputs(hy::hyd::list_nodes(loaded.registry, a.category).c_str(), stdout);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -236,6 +332,14 @@ int main(int argc, char **argv)
         result = cmd_run(*args);
     else if (args->command == "trace")
         result = cmd_trace(*args);
+    else if (args->command == "check")
+        result = cmd_check(*args);
+    else if (args->command == "fmt")
+        result = cmd_fmt(*args);
+    else if (args->command == "libs")
+        result = cmd_libs(*args);
+    else if (args->command == "list-nodes")
+        result = cmd_list_nodes(*args);
     else if (args->command.empty()) {
         std::fputs(usage, stderr);
         return 2;

@@ -1,6 +1,6 @@
 {
   "format": "hydridae.patch",
-  "version": 1,
+  "version": 2,
   "meta": {
     "name": "multimeter",
     "description": "OWON OW18B over BLE: reading, chart, status",

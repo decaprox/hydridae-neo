@@ -1,6 +1,6 @@
 {
   "format": "hydridae.patch",
-  "version": 1,
+  "version": 2,
   "meta": {
     "name": "analysis",
     "description": "expr signal, collect, FFT, peaks, stats, formula",

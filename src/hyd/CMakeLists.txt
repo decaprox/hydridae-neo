@@ -1,6 +1,6 @@
 # The `hyd` executable (03-engine §13). Not a module of the table in 01 §3: it is the program
 # that joins them. `hyd_lib` holds everything but main() so that the tests can link it.
-add_library(hyd_lib STATIC trace.cpp libs.cpp)
+add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp)
 target_include_directories(hyd_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core PRIVATE hy_warnings)
 
@@ -12,11 +12,19 @@ add_executable(hy-bench bench.cpp)
 target_link_libraries(hy-bench PRIVATE hyd_lib hy_warnings)
 
 if(BUILD_TESTING)
-  add_executable(hyd_tests tests/trace_test.cpp)
+  add_executable(hyd_tests tests/trace_test.cpp tests/commands_test.cpp)
   target_link_libraries(hyd_tests PRIVATE hyd_lib third_party::catch2 hy_warnings)
   set_target_properties(hyd_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
   add_test(NAME hyd.trace COMMAND hyd_tests)
   set_tests_properties(hyd.trace PROPERTIES LABELS "core;conformance")
+
+  # The binary on the examples: exit codes and texts of check, fmt, libs and list-nodes.
+  find_program(HY_BASH bash)
+  if(HY_BASH)
+    add_test(NAME hyd.cli COMMAND ${HY_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.sh
+             $<TARGET_FILE:hyd> ${CMAKE_SOURCE_DIR})
+    set_tests_properties(hyd.cli PROPERTIES LABELS "core;conformance")
+  endif()
 
   # The Rust oracle's golden traces against this build (08 §3): only the entries listed in
   # golden/passing-cpp.txt (the list grows with the stages; the full corpus is the M3+ goal).

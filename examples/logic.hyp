@@ -1,6 +1,6 @@
 {
   "format": "hydridae.patch",
-  "version": 1,
+  "version": 2,
   "meta": {
     "name": "logic",
     "description": "sigrok demo driver capture → logic view, decoder annotations",

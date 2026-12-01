@@ -1,6 +1,6 @@
 {
   "format": "hydridae.patch",
-  "version": 1,
+  "version": 2,
   "meta": {
     "name": "esp32",
     "description": "HydridaeLink: OSC from/to an ESP32 found via mDNS",
