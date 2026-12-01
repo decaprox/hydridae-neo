@@ -147,7 +147,8 @@ bool Editor::move_selection(Vec2 d)
     req::MoveNodes m;
     for (const NodeId id : selection)
         if (const NodeView *n = s_->snapshot.node(id))
-            m.moves.emplace_back(id, std::array<float, 2>{n->pos[0] + d.x, n->pos[1] + d.y});
+            m.moves.emplace_back(
+                id, std::array<float, 2>{std::round(n->pos[0] + d.x), std::round(n->pos[1] + d.y)});
     s_->req(std::move(m));
     return true;
 }

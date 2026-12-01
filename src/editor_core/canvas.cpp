@@ -1,0 +1,289 @@
+#include "hy/editor_core/canvas.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace hy::editor {
+
+using protocol::NodeView;
+
+namespace {
+constexpr float handle_size = 7;
+}
+
+std::optional<Rect> Canvas::resize_handle() const
+{
+    if (!ed_->free() || ed_->selection.size() != 1)
+        return std::nullopt;
+    const NodeView *n = ed_->session().snapshot.node(*ed_->selection.begin());
+    if (!n || !n->widget)
+        return std::nullopt;
+    const Rect r = node_rect(*n, ed_->view);
+    return Rect{r.right() - handle_size, r.bottom() - handle_size, handle_size, handle_size};
+}
+
+Vec2 Canvas::move_offset() const
+{
+    if (drag.kind != Drag::Kind::Move)
+        return {};
+    const float z = ed_->view.zoom;
+    return {(drag.now.x - drag.start.x) / z, (drag.now.y - drag.start.y) / z};
+}
+
+void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
+{
+    box_edit.reset(); // a press outside accepts or drops the editor: the view has done it already
+    if (button != Button::Left) {
+        drag = {Drag::Kind::Pan, pos, pos, {}, {}, {}, ed_->view.offset};
+        return;
+    }
+    if (ed_->locked())
+        return; // run mode: the widgets' gestures are M6
+    const auto &nodes = ed_->nodes();
+    const bool edit = ed_->session().can_edit();
+
+    if (double_click && edit) {
+        if (const auto i = hit_node(nodes, ed_->view, pos)) {
+            const NodeView &n = nodes[*i];
+            if (n.ty == "p") {
+                ed_->select_only(n.id);
+                ed_->open_subpatch();
+            } else {
+                ed_->select_only(n.id);
+                box_edit = BoxEdit{n.id, ed_->view.to_patch(pos)};
+            }
+        } else {
+            box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(pos)};
+        }
+        return;
+    }
+
+    if (const auto h = resize_handle(); h && h->contains(pos)) {
+        const NodeView *n = ed_->session().snapshot.node(*ed_->selection.begin());
+        drag = {Drag::Kind::Resize, pos, pos, {}, n->id, widget_size(*n), {}};
+        return;
+    }
+    if (ed_->free()) {
+        if (const auto port = hit_port(nodes, ed_->view, pos); port && port->is_outlet) {
+            drag = {Drag::Kind::Connect,
+                    pos,
+                    pos,
+                    PortRef{nodes[port->node_index].id, static_cast<std::uint16_t>(port->port)},
+                    {},
+                    {},
+                    {}};
+            return;
+        }
+    }
+    if (const auto i = hit_node(nodes, ed_->view, pos)) {
+        const NodeId id = nodes[*i].id;
+        if (mods.shift)
+            ed_->toggle_selected(id);
+        else if (!ed_->selection.contains(id))
+            ed_->select_only(id);
+        else
+            ed_->selected_connection.reset();
+        if (ed_->free() && ed_->selection.contains(id))
+            drag = {Drag::Kind::Move, pos, pos, {}, {}, {}, {}};
+        return;
+    }
+    // a connection near the point
+    const auto &snap = ed_->session().snapshot;
+    std::map<PortRef, std::vector<Connection>> by_outlet;
+    for (const Connection &c : snap.connections)
+        by_outlet[c.from].push_back(c);
+    for (const auto &[outlet, conns] : by_outlet) {
+        const NodeView *a = snap.node(outlet.node);
+        if (!a)
+            continue;
+        const Rect ra = node_rect(*a, ed_->view);
+        const Vec2 pa = outlet_pos(ra, outlet.port, a->ports.outlets.size(), ed_->view.zoom);
+        std::vector<float> bx;
+        std::vector<Vec2> pbs;
+        std::vector<float> lefts;
+        for (const Connection &c : conns) {
+            const NodeView *b = snap.node(c.to.node);
+            if (!b) {
+                bx.push_back(pa.x);
+                pbs.push_back(pa);
+                lefts.push_back(ra.x);
+                continue;
+            }
+            const Rect rb = node_rect(*b, ed_->view);
+            const Vec2 pb = inlet_pos(rb, c.to.port, b->ports.inlets.size(), ed_->view.zoom);
+            bx.push_back(pb.x);
+            pbs.push_back(pb);
+            lefts.push_back(std::min(ra.x, rb.x));
+        }
+        const auto fr = fan_out_fractions(pa.x, bx);
+        for (std::size_t k = 0; k < conns.size(); ++k) {
+            const auto path = route(pa, pbs[k], fr[k], lefts[k], ed_->view.zoom);
+            if (distance_to_route(pos, path) <= conn_hit) {
+                ed_->select_connection(conns[k].from, conns[k].to);
+                return;
+            }
+        }
+    }
+    if (!mods.shift)
+        ed_->clear_selection();
+    drag = {Drag::Kind::Rubber, pos, pos, {}, {}, {}, {}};
+}
+
+void Canvas::move(Vec2 pos)
+{
+    hover = hit_port(ed_->nodes(), ed_->view, pos);
+    switch (drag.kind) {
+    case Drag::Kind::None:
+        break;
+    case Drag::Kind::Pan:
+        ed_->view.offset = {drag.view_offset.x + pos.x - drag.start.x,
+                            drag.view_offset.y + pos.y - drag.start.y};
+        drag.now = pos;
+        break;
+    default:
+        drag.now = pos;
+        break;
+    }
+}
+
+void Canvas::release(Vec2 pos, Button button)
+{
+    if (button != Button::Left && drag.kind == Drag::Kind::Pan) {
+        drag = {};
+        return;
+    }
+    if (button != Button::Left)
+        return;
+    drag.now = pos;
+    const Drag d = std::exchange(drag, {});
+    switch (d.kind) {
+    case Drag::Kind::Move: {
+        const float z = ed_->view.zoom;
+        const Vec2 delta{(pos.x - d.start.x) / z, (pos.y - d.start.y) / z};
+        if (std::fabs(delta.x) > 0.5f || std::fabs(delta.y) > 0.5f)
+            ed_->move_selection(delta);
+        break;
+    }
+    case Drag::Kind::Connect: {
+        const auto port = hit_port(ed_->nodes(), ed_->view, pos);
+        if (port && !port->is_outlet) {
+            const NodeView &to = ed_->nodes()[port->node_index];
+            if (to.id != d.from.node)
+                ed_->connect(d.from, PortRef{to.id, static_cast<std::uint16_t>(port->port)});
+        }
+        break;
+    }
+    case Drag::Kind::Resize: {
+        const float z = ed_->view.zoom;
+        const float w =
+            std::max(std::round(d.base_size.x + (pos.x - d.start.x) / z), min_widget_side);
+        const float h =
+            std::max(std::round(d.base_size.y + (pos.y - d.start.y) / z), min_widget_side);
+        if (w != d.base_size.x || h != d.base_size.y)
+            ed_->session().req(
+                protocol::req::SetAttr{d.node, "size",
+                                       Value::list({Value::from(static_cast<double>(w)),
+                                                    Value::from(static_cast<double>(h))})});
+        break;
+    }
+    case Drag::Kind::Rubber: {
+        const Rect r{std::min(d.start.x, pos.x), std::min(d.start.y, pos.y),
+                     std::fabs(pos.x - d.start.x), std::fabs(pos.y - d.start.y)};
+        ed_->select_in_rect(r, true);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void Canvas::wheel(Vec2 pos, Vec2 delta, Mods mods)
+{
+    if (mods.ctrl) {
+        ed_->view.zoom_at(pos, std::exp(delta.y * 0.0025f));
+    } else if (mods.shift) {
+        ed_->view.offset.x -= delta.y;
+    } else {
+        ed_->view.offset.x -= delta.x;
+        ed_->view.offset.y -= delta.y;
+    }
+}
+
+bool Canvas::key(Key k, Mods mods, Vec2 cursor)
+{
+    const bool free = ed_->free();
+    if (mods.ctrl) {
+        switch (k) {
+        case Key::A:
+            ed_->select_all();
+            return true;
+        case Key::C:
+            return ed_->copy();
+        case Key::X:
+            return ed_->cut();
+        case Key::V:
+            return ed_->paste();
+        case Key::D:
+            return ed_->duplicate();
+        case Key::Z:
+            return mods.shift ? ed_->redo() : ed_->undo();
+        case Key::Y:
+            return ed_->redo();
+        case Key::S:
+            return ed_->save();
+        case Key::E:
+            ed_->toggle_run_mode();
+            return true;
+        case Key::G:
+            return ed_->encapsulate_selection();
+        case Key::Down:
+            return ed_->open_subpatch();
+        case Key::Up:
+            return ed_->close_subpatch();
+        default:
+            return false;
+        }
+    }
+    switch (k) {
+    case Key::Delete:
+    case Key::Backspace:
+        return ed_->delete_selection();
+    case Key::N:
+        if (!free)
+            return false;
+        box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(cursor)};
+        return true;
+    case Key::Enter:
+        if (!free || ed_->selection.size() != 1)
+            return false;
+        box_edit = BoxEdit{*ed_->selection.begin(), {}};
+        return true;
+    case Key::Escape:
+        if (box_edit) {
+            box_edit.reset();
+            return true;
+        }
+        if (drag.kind != Drag::Kind::None) {
+            drag = {};
+            return true;
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
+void Canvas::commit_box_edit(const std::string &text)
+{
+    const auto e = std::exchange(box_edit, std::nullopt);
+    if (!e)
+        return;
+    if (text.find_first_not_of(" \t") == std::string::npos)
+        return;
+    if (e->node)
+        ed_->set_text(*e->node, text);
+    else
+        ed_->add_object(text, {std::round(e->patch_pos.x), std::round(e->patch_pos.y)});
+}
+
+} // namespace hy::editor

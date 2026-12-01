@@ -1,0 +1,79 @@
+// The gestures of the patch canvas (06-editor §6): mouse and keys in, `Editor` commands out. No
+// Qt: the view translates its events into these calls, the tests call them directly. A gesture in
+// progress (`drag`) is public so that the view can draw it.
+#pragma once
+
+#include <optional>
+
+#include "hy/editor_core/editor.hpp"
+
+namespace hy::editor {
+
+enum class Button { Left, Middle, Right };
+
+struct Mods
+{
+    bool shift = false;
+    bool ctrl = false;
+    bool alt = false;
+};
+
+enum class Key { Delete, Backspace, Enter, Escape, N, A, C, D, E, G, S, V, X, Y, Z, Up, Down };
+
+/// Ask the view to open the box editor (a line edit over the canvas): at a new place, or on an
+/// existing node.
+struct BoxEdit
+{
+    std::optional<NodeId> node; // nullopt: a new box at `patch_pos`
+    Vec2 patch_pos;
+};
+
+struct Drag
+{
+    enum class Kind { None, Move, Connect, Resize, Rubber, Pan };
+    Kind kind = Kind::None;
+    Vec2 start;       // screen
+    Vec2 now;         // screen
+    PortRef from;     // Connect: the outlet
+    NodeId node;      // Resize
+    Vec2 base_size;   // Resize: the size when the gesture began, patch units
+    Vec2 view_offset; // Pan: the offset when the gesture began
+};
+
+class Canvas
+{
+public:
+    explicit Canvas(Editor &editor)
+        : ed_(&editor)
+    {}
+
+    Drag drag;
+    /// Set when the view should show a box editor; the view answers with `commit_box_edit` or
+    /// `cancel_box_edit`.
+    std::optional<BoxEdit> box_edit;
+    /// The port under the mouse, for the highlight and the tooltip.
+    std::optional<PortRef2> hover;
+
+    void press(Vec2 pos, Button button, Mods mods = {}, bool double_click = false);
+    void move(Vec2 pos);
+    void release(Vec2 pos, Button button);
+    /// `delta` in screen pixels (a wheel step is 40 px per line).
+    void wheel(Vec2 pos, Vec2 delta, Mods mods = {});
+    /// Returns whether the key was used. `cursor` is the pointer position (screen).
+    bool key(Key key, Mods mods, Vec2 cursor);
+
+    /// The box editor was accepted: a new box (`CreateNode`) or a changed text (`SetText`); an
+    /// empty text cancels.
+    void commit_box_edit(const std::string &text);
+    void cancel_box_edit() { box_edit.reset(); }
+
+    /// The patch-unit offset of the nodes being moved by the gesture in progress.
+    Vec2 move_offset() const;
+    /// The 7x7 resize handle of the only selected widget, in screen coordinates.
+    std::optional<Rect> resize_handle() const;
+
+private:
+    Editor *ed_;
+};
+
+} // namespace hy::editor
