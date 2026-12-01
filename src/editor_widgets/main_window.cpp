@@ -157,6 +157,20 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     update_menus();
 }
 
+void MainWindow::open_panel(bool present)
+{
+    if (!editor_)
+        return;
+    if (!panel_) {
+        panel_ = std::make_unique<PanelWindow>(*editor_);
+        panel_->set_look(view_ ? view_->look() : Look::graphite());
+    }
+    panel_->show();
+    panel_->raise();
+    if (present)
+        panel_->set_present(true);
+}
+
 QString MainWindow::ask_path(bool saving)
 {
     if (!session_)
@@ -174,6 +188,7 @@ QString MainWindow::ask_path(bool saving)
 
 void MainWindow::disconnect()
 {
+    panel_.reset();
     devices_.reset();
     if (inspector_) {
         inspector_dock_->setWidget(nullptr);
@@ -195,6 +210,8 @@ void MainWindow::apply_theme()
     if (!view_)
         return;
     view_->set_theme(settings_.theme == "Light" ? Theme::Paper : Theme::Graphite);
+    if (panel_)
+        panel_->set_look(view_->look());
 }
 
 // ------------------------------------------------------------------ docks
@@ -370,6 +387,14 @@ void MainWindow::trigger(const QString &id)
     if (id == QStringLiteral("file.disconnect")) {
         disconnect();
         show_connect_page({});
+        return;
+    }
+    if (id == QStringLiteral("view.panel")) {
+        if (panel_ && panel_->isVisible())
+            panel_->hide();
+        else
+            open_panel();
+        update_menus();
         return;
     }
     if (id == QStringLiteral("view.devices")) {
@@ -550,6 +575,8 @@ void MainWindow::poll()
         view_->refresh();
     if (devices_ && devices_->isVisible())
         devices_->refresh();
+    if (panel_ && panel_->isVisible())
+        panel_->refresh();
     if (inspector_) {
         inspector_->refresh();
         session_->want_values(inspector_->watched());

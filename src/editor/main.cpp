@@ -1,5 +1,6 @@
 // `hy-editor [ADDR] [--panel] [--present] [--token T]` (06-editor §2): the editor application.
-// With an address it connects at once. The panel window (`--panel`, `--present`) comes with M6.
+// With an address it connects at once. `--panel` also opens the panel window, `--present` only the
+// panel, full screen.
 #include <memory>
 
 #include <QApplication>
@@ -41,6 +42,19 @@ int main(int argc, char **argv)
     const QStringList args = parser.positionalArguments();
     if (!args.isEmpty())
         window.connect_to(args.first(), parser.value(token));
+    if (parser.isSet(panel) || parser.isSet(present)) {
+        // the panel opens once the engine has welcomed us
+        auto *t = new QTimer(&app);
+        QObject::connect(t, &QTimer::timeout, &app, [&window, &parser, &present, t] {
+            if (window.session() && window.session()->welcomed) {
+                window.open_panel(parser.isSet(present));
+                if (parser.isSet(present))
+                    window.hide();
+                t->stop();
+            }
+        });
+        t->start(50);
+    }
 
     if (parser.isSet(check)) {
         auto *t = new QTimer(&app);

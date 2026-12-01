@@ -384,6 +384,59 @@ private Q_SLOTS:
         Q_UNUSED(has);
     }
 
+    void the_panel_window_operates_and_arranges_widgets()
+    {
+        auto w = window();
+        auto &e = *w->editor();
+        e.add_object("toggle", {0, 0});
+        w->poll();
+        const NodeId t = *e.selection.begin();
+        w->trigger("view.panel");
+        PanelWindow *pw = w->panel_window();
+        QVERIFY(pw != nullptr);
+        QVERIFY(pw->isVisible());
+        QVERIFY(pw->arrange_box()->isEnabled());
+        // the toggle is not on the panel yet: the list shows it unmarked
+        QCOMPARE(pw->widget_list()->count(), 1);
+        QVERIFY(!pw->widget_list()->item(0)->text().startsWith(QString::fromUtf8("\u2713")));
+        pw->arrange_box()->setChecked(true);
+        pw->widget_list()->setCurrentRow(0);
+        QTest::mouseClick(pw->toggle_button(), Qt::LeftButton);
+        w->poll();
+        pw->refresh();
+        QVERIFY(w->session()->snapshot.node(t)->panel.has_value());
+        QVERIFY(pw->widget_list()->item(0)->text().startsWith(QString::fromUtf8("\u2713")));
+        // a new widget is created and put on the panel at once
+        pw->kind_box()->setCurrentText("knob");
+        QTest::mouseClick(pw->new_button(), Qt::LeftButton);
+        w->poll();
+        w->poll();
+        int on_panel = 0;
+        for (const auto &n : w->session()->snapshot.nodes)
+            on_panel += n.panel.has_value();
+        QCOMPARE(on_panel, 2);
+        // leave Arrange and operate the toggle with the mouse
+        pw->arrange_box()->setChecked(false);
+        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(1));
+        w->poll();
+        const auto *n = w->session()->snapshot.node(t);
+        const QPoint c(static_cast<int>(panel_margin + n->panel->pos[0] + n->panel->size[0] / 2),
+                       static_cast<int>(panel_margin + n->panel->pos[1] + n->panel->size[1] / 2));
+        QTest::mouseClick(pw->view(), Qt::LeftButton, {}, c);
+        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(2));
+        w->poll();
+        QCOMPARE(w->session()->ui_states.at(t), Value::from(true));
+        const QImage img = pw->view()->grab().toImage();
+        QVERIFY(!img.isNull());
+        // present mode: only the panel
+        pw->set_present(true);
+        QVERIFY(pw->presenting());
+        QVERIFY(pw->controls()->isHidden());
+        QTest::keyClick(pw, Qt::Key_Escape);
+        QVERIFY(!pw->presenting());
+        QVERIFY(!pw->controls()->isHidden());
+    }
+
     void theme_switch_repaints_with_the_other_look()
     {
         auto w = window();

@@ -172,7 +172,9 @@ std::optional<Value> WidgetGesture::on_release(Vec2 pos)
     if (kind_ == "button")
         return inside && !dragged_ ? std::optional(Value::bang()) : std::nullopt;
     if (kind_ == "toggle")
-        return inside && !dragged_ ? std::optional(Value::from(!state_.is_truthy())) : std::nullopt;
+        return inside && !dragged_
+                   ? std::optional(Value::from(state_ == Value::bang() || !state_.is_truthy()))
+                   : std::nullopt;
     if (kind_ == "radio" && inside && items_ > 0) {
         const float row = (rect_.h - 4 * zoom_) / static_cast<float>(items_);
         const auto i = static_cast<long>(std::floor((pos.y - rect_.y - 2 * zoom_) / row));

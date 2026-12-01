@@ -1,0 +1,234 @@
+#include "hy/editor_widgets/panel_window.hpp"
+
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QVBoxLayout>
+
+#include "hy/editor_widgets/widgets_draw.hpp"
+
+namespace hy::editor_widgets {
+
+using namespace hy::editor;
+using protocol::NodeView;
+
+namespace {
+Vec2 v2(QPointF p)
+{
+    return {static_cast<float>(p.x()), static_cast<float>(p.y())};
+}
+QRectF qr(const Rect &r)
+{
+    return {static_cast<qreal>(r.x), static_cast<qreal>(r.y), static_cast<qreal>(r.w),
+            static_cast<qreal>(r.h)};
+}
+} // namespace
+
+// ------------------------------------------------------------------ PanelView
+
+PanelView::PanelView(Editor &editor, PanelCanvas &canvas, QWidget *parent)
+    : QWidget(parent)
+    , ed_(&editor)
+    , pc_(&canvas)
+{
+    setMinimumSize(240, 160);
+    setMouseTracking(true);
+}
+
+void PanelView::set_look(const Look &look)
+{
+    look_ = look;
+    update();
+}
+
+void PanelView::refresh()
+{
+    if (pc_->number_edit && !number_)
+        open_number_editor();
+    update();
+}
+
+void PanelView::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.fillRect(rect(), QColor(look_.bg.r, look_.bg.g, look_.bg.b));
+    for (const NodeView *n : pc_->panel_nodes()) {
+        Rect r = pc_->rect_of(*n);
+        if (const auto live = pc_->live_rect(*n))
+            r = *live;
+        const bool sel = pc_->arrange && pc_->selected == n->id;
+        draw_widget(p, *n, qr(r), ed_->session().widget_state(n->id), look_, 1.0, sel);
+        if (sel) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(look_.accent.r, look_.accent.g, look_.accent.b));
+            p.drawRect(QRectF(static_cast<qreal>(r.right() - 7), static_cast<qreal>(r.bottom() - 7),
+                              7, 7));
+        }
+    }
+}
+
+void PanelView::mousePressEvent(QMouseEvent *e)
+{
+    if (number_) {
+        number_.reset();
+        pc_->number_edit.reset();
+    }
+    pc_->press(v2(e->position()), e->button() == Qt::LeftButton);
+    refresh();
+}
+
+void PanelView::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    pc_->press(v2(e->position()), e->button() == Qt::LeftButton, true);
+    refresh();
+}
+
+void PanelView::mouseMoveEvent(QMouseEvent *e)
+{
+    pc_->move(v2(e->position()), e->modifiers().testFlag(Qt::ShiftModifier));
+    update();
+}
+
+void PanelView::mouseReleaseEvent(QMouseEvent *e)
+{
+    pc_->release(v2(e->position()));
+    update();
+}
+
+void PanelView::open_number_editor()
+{
+    const NodeView *n = ed_->session().snapshot.node(*pc_->number_edit);
+    if (!n || !n->panel)
+        return;
+    const Rect r = pc_->rect_of(*n);
+    number_ = std::make_unique<QLineEdit>(this);
+    const Value *st = ed_->session().widget_state(n->id);
+    number_->setText(st ? QString::fromStdString(to_string(*st)) : QString());
+    number_->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
+                         static_cast<int>(r.h));
+    number_->show();
+    number_->setFocus();
+    number_->selectAll();
+    connect(number_.get(), &QLineEdit::returnPressed, this, [this] {
+        const std::string text = number_->text().toStdString();
+        number_.reset();
+        pc_->commit_number_edit(text);
+        update();
+    });
+}
+
+// ------------------------------------------------------------------ PanelWindow
+
+PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
+    : QWidget(parent, Qt::Window)
+    , ed_(&editor)
+    , canvas_(editor)
+    , view_(new PanelView(editor, canvas_, this))
+    , controls_(new QWidget(this))
+    , arrange_(new QCheckBox(QStringLiteral("Arrange"), controls_))
+    , list_(new QListWidget(controls_))
+    , kinds_(new QComboBox(controls_))
+    , new_(new QPushButton(QStringLiteral("New widget"), controls_))
+    , toggle_(new QPushButton(QStringLiteral("put on panel / remove"), controls_))
+{
+    setWindowTitle(QStringLiteral("Panel"));
+    resize(720, 480);
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    auto *row = new QHBoxLayout(controls_);
+    row->setContentsMargins(6, 4, 6, 4);
+    row->addWidget(arrange_);
+    row->addWidget(kinds_);
+    row->addWidget(new_);
+    row->addWidget(list_, 1);
+    row->addWidget(toggle_);
+    list_->setMaximumHeight(70);
+    for (const char *k :
+         {"button", "toggle", "number", "slider", "knob", "textedit", "menu", "radio", "display",
+          "led", "gauge", "bar", "chart", "plot", "xy", "histogram", "table", "textlog", "logic"})
+        kinds_->addItem(QString::fromLatin1(k));
+    root->addWidget(controls_);
+    root->addWidget(view_, 1);
+
+    connect(arrange_, &QCheckBox::toggled, this, [this](bool on) {
+        canvas_.arrange = on && ed_->session().can_edit();
+        if (!canvas_.arrange)
+            canvas_.selected.reset();
+        new_->setEnabled(canvas_.arrange);
+        toggle_->setEnabled(canvas_.arrange);
+        view_->update();
+    });
+    connect(new_, &QPushButton::clicked, this,
+            [this] { canvas_.new_widget(kinds_->currentText().toStdString()); });
+    connect(toggle_, &QPushButton::clicked, this, [this] {
+        const auto *item = list_->currentItem();
+        if (!item)
+            return;
+        const NodeId id{item->data(Qt::UserRole).toUInt()};
+        const NodeView *n = ed_->session().snapshot.node(id);
+        if (n && n->panel)
+            canvas_.remove_from_panel(id);
+        else
+            canvas_.put_on_panel(id);
+    });
+    refresh();
+}
+
+void PanelWindow::set_look(const Look &look)
+{
+    view_->set_look(look);
+}
+
+void PanelWindow::refresh()
+{
+    const bool edit = ed_->session().can_edit();
+    arrange_->setEnabled(edit);
+    if (!edit && canvas_.arrange) {
+        canvas_.arrange = false;
+        arrange_->setChecked(false);
+    }
+    new_->setEnabled(canvas_.arrange);
+    toggle_->setEnabled(canvas_.arrange);
+    // the list of the patch's widgets: those on the panel are marked
+    const int row = list_->currentRow();
+    list_->clear();
+    for (const NodeView &n : ed_->session().snapshot.nodes) {
+        if (!n.widget)
+            continue;
+        auto *it = new QListWidgetItem((n.panel ? QStringLiteral("✓ ") : QStringLiteral("  ")) +
+                                       QString::fromStdString(n.text));
+        it->setData(Qt::UserRole, n.id.v);
+        list_->addItem(it);
+    }
+    if (row >= 0 && row < list_->count())
+        list_->setCurrentRow(row);
+    view_->refresh();
+}
+
+void PanelWindow::set_present(bool on)
+{
+    present_ = on;
+    controls_->setVisible(!on);
+    if (on) {
+        canvas_.arrange = false;
+        arrange_->setChecked(false);
+        showFullScreen();
+    } else {
+        showNormal();
+    }
+}
+
+void PanelWindow::keyPressEvent(QKeyEvent *e)
+{
+    if (e->key() == Qt::Key_F11) {
+        set_present(!present_);
+    } else if (e->key() == Qt::Key_Escape && present_) {
+        set_present(false);
+    } else {
+        QWidget::keyPressEvent(e);
+    }
+}
+
+} // namespace hy::editor_widgets

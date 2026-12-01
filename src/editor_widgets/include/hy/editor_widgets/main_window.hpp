@@ -19,6 +19,7 @@
 #include "hy/editor_core/settings.hpp"
 #include "hy/editor_widgets/dialogs.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
+#include "hy/editor_widgets/panel_window.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 
 class QLineEdit;
@@ -61,6 +62,9 @@ public:
     InspectorView *inspector() noexcept { return inspector_; }
     /// The breadcrumb buttons of the open subpatches ("main" first), for tests and the status.
     QStringList crumbs() const;
+    PanelWindow *panel_window() noexcept { return panel_.get(); }
+    /// Opens (and raises) the panel window; `present`: straight to full screen.
+    void open_panel(bool present = false);
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
@@ -94,6 +98,7 @@ private:
     InspectorView *inspector_ = nullptr;
     QDockWidget *inspector_dock_ = nullptr;
     std::unique_ptr<DevicesWindow> devices_;
+    std::unique_ptr<PanelWindow> panel_;
     QToolBar *crumb_bar_ = nullptr;
     QByteArray default_layout_;
     std::vector<NodeId> shown_scope_;
