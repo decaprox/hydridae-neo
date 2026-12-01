@@ -1,4 +1,4 @@
-.PHONY: check fmt fmt-check third-party-check qt-modules-check build test core-only docs docs-index docs-index-check firmware-test clean
+.PHONY: check fmt fmt-check third-party-check qt-modules-check build test core-only docs docs-check docs-index docs-index-check firmware-test clean
 
 CLANG_FORMAT ?= clang-format
 # Our own C++ only: third_party/ and firmware/ keep their upstream style.
@@ -41,6 +41,12 @@ HYD ?= build/dev/bin/hyd
 docs:
 	@[ -x "$(HYD)" ] || { echo "$(HYD) not found: build it first (hyd appears in M3)"; exit 1; }
 	$(HYD) docs --out docs/nodes.md --patches examples/help
+
+# The generated reference against the committed one: every node the C++ build has must match byte for
+# byte; the rest (devices, cv, Python: M7, M9, M10) is still the Rust reference. Replaces `make docs`
+# + "tree unchanged" in the docs-in-sync job until the registries match.
+docs-check:
+	python3 -I scripts/ci/docs_subset.py $(HYD) .
 
 # Documentation index (docs/INDEX.md); the CI job runs the --check form.
 docs-index:

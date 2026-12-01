@@ -4,6 +4,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "hy/engine/docs.hpp"
 #include "hy/engine/engine.hpp"
 #include "trace.hpp"
 
@@ -69,6 +70,60 @@ std::expected<CommandResult, std::string> fmt(const fs::path &path, bool check_o
     if (!out)
         return std::unexpected(path.string() + ": cannot write");
     return CommandResult{path.string() + ": rewritten\n", true};
+}
+
+std::expected<DocsResult, std::string> docs(const Registry &registry,
+                                            const std::optional<fs::path> &out,
+                                            const std::optional<fs::path> &patches)
+{
+    const auto write_file = [](const fs::path &file,
+                               const std::string &text) -> std::expected<void, std::string> {
+        std::ofstream f(file, std::ios::binary | std::ios::trunc);
+        f << text;
+        f.close();
+        if (!f)
+            return std::unexpected(file.string() + ": cannot write");
+        return {};
+    };
+    const auto make_dir = [](const fs::path &dir) -> std::expected<void, std::string> {
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        if (ec)
+            return std::unexpected(dir.string() + ": " + ec.message());
+        return {};
+    };
+    DocsResult r;
+    const std::string md = docs::markdown(registry);
+    if (out) {
+        if (out->has_parent_path()) {
+            if (auto d = make_dir(out->parent_path()); !d)
+                return std::unexpected(d.error());
+        }
+        if (auto w = write_file(*out, md); !w)
+            return std::unexpected(w.error());
+        r.log += "wrote " + out->string() + "\n";
+    } else {
+        r.out = md;
+    }
+    if (patches) {
+        if (auto d = make_dir(*patches); !d)
+            return std::unexpected(d.error());
+        std::size_t n = 0;
+        for (const NodeDoc *doc : registry.docs()) {
+            const auto patch = docs::help_patch(registry, *doc);
+            if (!patch)
+                continue;
+            const fs::path file = *patches / (docs::file_name(doc->name) + ".hyp");
+            const auto text = patch->to_json_string();
+            if (!text)
+                return std::unexpected(text.error().message);
+            if (auto w = write_file(file, *text); !w)
+                return std::unexpected(w.error());
+            ++n;
+        }
+        r.log += "wrote " + std::to_string(n) + " help patches to " + patches->string() + "\n";
+    }
+    return r;
 }
 
 std::string describe_libs(const std::vector<fs::path> &dirs)

@@ -26,6 +26,15 @@ if(BUILD_TESTING)
     set_tests_properties(hyd.cli PROPERTIES LABELS "core;conformance")
   endif()
 
+  # The generated reference against the committed one (every ported node, byte for byte).
+  find_program(HY_PYTHON3 python3)
+  if(HY_PYTHON3)
+    add_test(NAME hyd.docs
+      COMMAND ${HY_PYTHON3} -I ${CMAKE_SOURCE_DIR}/scripts/ci/docs_subset.py $<TARGET_FILE:hyd>
+              ${CMAKE_SOURCE_DIR})
+    set_tests_properties(hyd.docs PROPERTIES LABELS "core;conformance")
+  endif()
+
   # The Rust oracle's golden traces against this build (08 §3): only the entries listed in
   # golden/passing-cpp.txt (the list grows with the stages; the full corpus is the M3+ goal).
   find_program(HY_BASH bash)

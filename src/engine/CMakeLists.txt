@@ -3,7 +3,7 @@
 # Engine with the cascade (M2-03); inbox, EngineHandle, NodeSender, IoRuntime (M2-04); load and live
 # edits (M2-05); subpatches (M2-06); libraries, Harness (M2-07).
 hy_add_module(engine
-  SOURCES time.cpp metrics.cpp sched.cpp ctx.cpp node.cpp inbox.cpp io.cpp engine.cpp engine_subpatch.cpp library.cpp testing.cpp
+  SOURCES time.cpp metrics.cpp sched.cpp ctx.cpp node.cpp inbox.cpp io.cpp engine.cpp engine_subpatch.cpp library.cpp docs.cpp testing.cpp
   DEPS core
   EXTERNAL third_party::tomlplusplus)
 hy_add_test(engine SOURCES tests/smoke_test.cpp LABELS core engine concurrency)
@@ -21,3 +21,4 @@ hy_add_test(engine NAME library SOURCES tests/library_test.cpp LABELS core engin
 target_compile_definitions(hy_engine_library PRIVATE HY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 hy_add_test(engine NAME harness SOURCES tests/harness_test.cpp LABELS core engine concurrency)
 hy_add_test(engine NAME port SOURCES tests/engine_port_test.cpp LABELS core engine concurrency)
+hy_add_test(engine NAME docs SOURCES tests/docs_test.cpp LABELS core engine)

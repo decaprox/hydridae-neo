@@ -33,6 +33,8 @@ constexpr const char *usage =
     "  check PATCH                                Load a patch and report problems without running "
     "it\n"
     "  fmt PATCH [--check]                        Rewrite a patch file in canonical form\n"
+    "  docs [--out FILE] [--patches DIR]          Generate the node reference (Markdown) and help "
+    "patches\n"
     "  libs                                       List the libraries and abstractions in the "
     "library path\n"
     "  list-nodes [--category C]                  List available node types\n"
@@ -51,7 +53,7 @@ struct Args
     std::string command;
     std::vector<std::string> positional;
     std::vector<fs::path> libs;
-    std::optional<std::string> duration, until, script, wall_base, category;
+    std::optional<std::string> duration, until, script, wall_base, category, out, patches;
     bool check = false;
     std::vector<std::string> probes;
     bool stats = false;
@@ -107,6 +109,10 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             err = take(v);
             if (v)
                 a.probes.push_back(*v);
+        } else if (arg == "--out") {
+            err = take(a.out);
+        } else if (arg == "--patches") {
+            err = take(a.patches);
         } else if (arg == "--category") {
             err = take(a.category);
         } else if (arg == "--check") {
@@ -303,6 +309,24 @@ std::expected<bool, std::string> cmd_fmt(const Args &a)
     return r->ok;
 }
 
+std::expected<bool, std::string> cmd_docs(const Args &a)
+{
+    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    for (const std::string &p : loaded.problems)
+        std::fprintf(stderr, "warning: %s\n", p.c_str());
+    std::optional<fs::path> out, patches;
+    if (a.out)
+        out = *a.out;
+    if (a.patches)
+        patches = *a.patches;
+    auto r = hy::hyd::docs(loaded.registry, out, patches);
+    if (!r)
+        return std::unexpected(r.error());
+    std::fputs(r->out.c_str(), stdout);
+    std::fputs(r->log.c_str(), stderr);
+    return true;
+}
+
 std::expected<bool, std::string> cmd_libs(const Args &a)
 {
     std::fputs(hy::hyd::describe_libs(hy::hyd::lib_dirs(a.libs)).c_str(), stdout);
@@ -336,6 +360,8 @@ int main(int argc, char **argv)
         result = cmd_check(*args);
     else if (args->command == "fmt")
         result = cmd_fmt(*args);
+    else if (args->command == "docs")
+        result = cmd_docs(*args);
     else if (args->command == "libs")
         result = cmd_libs(*args);
     else if (args->command == "list-nodes")

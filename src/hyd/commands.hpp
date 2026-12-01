@@ -28,6 +28,17 @@ std::expected<CommandResult, std::string> check(Registry registry,
 /// `path: not canonical` and fails. A canonical file prints nothing.
 std::expected<CommandResult, std::string> fmt(const std::filesystem::path &patch, bool check_only);
 
+/// `hyd docs`: the Markdown reference goes to `out` (or into `CommandResult::out` without it), a
+/// help patch per node type into `patches`. Progress lines (`wrote …`) are in `log` (stderr).
+struct DocsResult
+{
+    std::string out;
+    std::string log;
+};
+std::expected<DocsResult, std::string> docs(const Registry &registry,
+                                            const std::optional<std::filesystem::path> &out,
+                                            const std::optional<std::filesystem::path> &patches);
+
 /// `hyd libs`: the search path, libraries, loose abstractions and problems.
 std::string describe_libs(const std::vector<std::filesystem::path> &dirs);
 
