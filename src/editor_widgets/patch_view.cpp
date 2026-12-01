@@ -9,6 +9,8 @@
 #include <QPainterPath>
 #include <QWheelEvent>
 
+#include "hy/editor_widgets/widgets_draw.hpp"
+
 namespace hy::editor_widgets {
 
 using namespace hy::editor;

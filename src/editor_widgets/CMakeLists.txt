@@ -4,19 +4,21 @@ if(NOT HY_QT_ACTIVE)
   return()
 endif()
 hy_add_module(editor_widgets
-  SOURCES patch_view.cpp main_window.cpp inspector_view.cpp dialogs.cpp python_highlighter.cpp dialogs.cpp
+  SOURCES patch_view.cpp main_window.cpp inspector_view.cpp dialogs.cpp python_highlighter.cpp widgets_draw.cpp dialogs.cpp
           include/hy/editor_widgets/patch_view.hpp include/hy/editor_widgets/main_window.hpp
           include/hy/editor_widgets/inspector_view.hpp
           include/hy/editor_widgets/dialogs.hpp
           include/hy/editor_widgets/python_highlighter.hpp
+          include/hy/editor_widgets/widgets_draw.hpp
           include/hy/editor_widgets/dialogs.hpp
   DEPS editor_core client_qt QT Core Gui Widgets)
 set_target_properties(hy_editor_widgets PROPERTIES AUTOMOC ON)
 target_compile_definitions(hy_editor_widgets PUBLIC QT_NO_KEYWORDS)
 hy_add_test(editor_widgets SOURCES tests/smoke_test.cpp LABELS editor)
 hy_add_qt_test(editor_widgets NAME view SOURCES tests/patch_view_test.cpp LABELS editor)
+hy_add_qt_test(editor_widgets NAME widgets SOURCES tests/widgets_draw_test.cpp LABELS editor)
 hy_add_qt_test(editor_widgets NAME window SOURCES tests/main_window_test.cpp LABELS editor)
-foreach(t view window)
+foreach(t view window widgets)
   if(TARGET hy_editor_widgets_${t})
     target_link_libraries(hy_editor_widgets_${t} PRIVATE hy::hub hy::nodes_std hy::server Qt6::Widgets)
     target_include_directories(hy_editor_widgets_${t} PRIVATE ${CMAKE_SOURCE_DIR}/src/client/tests)

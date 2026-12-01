@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace hy::editor {
 
@@ -37,8 +38,10 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
         drag = {Drag::Kind::Pan, pos, pos, {}, {}, {}, ed_->view.offset};
         return;
     }
-    if (ed_->locked())
-        return; // run mode: the widgets' gestures are M6
+    if (ed_->locked()) {
+        begin_widget_gesture(pos, double_click); // run mode: only widgets react
+        return;
+    }
     const auto &nodes = ed_->nodes();
     const bool edit = ed_->session().can_edit();
 
@@ -129,8 +132,47 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
     drag = {Drag::Kind::Rubber, pos, pos, {}, {}, {}, {}};
 }
 
+bool Canvas::begin_widget_gesture(Vec2 pos, bool double_click)
+{
+    if (!ed_->session().can_operate())
+        return false;
+    const auto &nodes = ed_->nodes();
+    const auto i = hit_node(nodes, ed_->view, pos);
+    if (!i)
+        return false;
+    const NodeView &n = nodes[*i];
+    if (!n.widget || !mouse_driven(*n.widget))
+        return false;
+    if (double_click && *n.widget == "number") {
+        number_edit = n.id;
+        return true;
+    }
+    const Value *state = ed_->session().widget_state(n.id);
+    gesture_.emplace(*n.widget, node_rect(n, ed_->view), ed_->view.zoom, n.attrs, n.args.size(),
+                     state ? *state : Value::bang(), pos);
+    gesture_node_ = n.id;
+    if (const auto v = gesture_->on_press())
+        ed_->session().widget_input(n.id, *v);
+    return true;
+}
+
+void Canvas::commit_number_edit(const std::string &text)
+{
+    const auto id = std::exchange(number_edit, std::nullopt);
+    if (!id)
+        return;
+    char *end = nullptr;
+    const double v = std::strtod(text.c_str(), &end);
+    if (end != text.c_str() && *end == '\0')
+        ed_->session().widget_input(*id, Value::from(v));
+}
+
 void Canvas::move(Vec2 pos)
 {
+    if (gesture_) {
+        if (const auto v = gesture_->on_move(pos, false))
+            ed_->session().widget_input(gesture_node_, *v);
+    }
     hover = hit_port(ed_->nodes(), ed_->view, pos);
     switch (drag.kind) {
     case Drag::Kind::None:
@@ -154,6 +196,12 @@ void Canvas::release(Vec2 pos, Button button)
     }
     if (button != Button::Left)
         return;
+    if (gesture_) {
+        if (const auto v = gesture_->on_release(pos))
+            ed_->session().widget_input(gesture_node_, *v);
+        gesture_.reset();
+        return;
+    }
     drag.now = pos;
     const Drag d = std::exchange(drag, {});
     switch (d.kind) {

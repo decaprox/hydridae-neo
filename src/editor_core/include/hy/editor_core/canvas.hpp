@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "hy/editor_core/editor.hpp"
+#include "hy/editor_core/widgets_model.hpp"
 
 namespace hy::editor {
 
@@ -51,6 +52,10 @@ public:
     /// Set when the view should show a box editor; the view answers with `commit_box_edit` or
     /// `cancel_box_edit`.
     std::optional<BoxEdit> box_edit;
+    /// Set when the view should show a number editor over a `number` widget (double click in run
+    /// mode); the answer is `commit_number_edit`.
+    std::optional<NodeId> number_edit;
+    void commit_number_edit(const std::string &text);
     /// The port under the mouse, for the highlight and the tooltip.
     std::optional<PortRef2> hover;
 
@@ -73,7 +78,12 @@ public:
     std::optional<Rect> resize_handle() const;
 
 private:
+    /// Starts a widget gesture under `pos` (run mode, or any mode for operating widgets).
+    bool begin_widget_gesture(Vec2 pos, bool double_click);
+
     Editor *ed_;
+    std::optional<WidgetGesture> gesture_;
+    NodeId gesture_node_;
 };
 
 } // namespace hy::editor

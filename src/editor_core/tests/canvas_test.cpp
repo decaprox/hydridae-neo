@@ -22,6 +22,7 @@ struct World
 
 struct Rig
 {
+    using Hub = hub::Hub;
     World w;
     LoopbackTransport t;
     client::Session s;
@@ -35,10 +36,19 @@ struct Rig
     {
         step();
     }
+    Hub::Clock::time_point now = Hub::Clock::now();
     void step()
     {
         s.poll();
         ed.sync();
+    }
+    /// The engine sends what changed (widget states are rate limited), then the client reads it.
+    void flush()
+    {
+        now += std::chrono::milliseconds(100);
+        w.hub.on_events(w.engine.drain_events());
+        w.hub.flush(w.engine, now);
+        step();
     }
     /// A node made through the engine, at a patch position.
     NodeId add(const char *text, float x, float y)
@@ -297,4 +307,81 @@ TEST_CASE("a viewer can select and pan but not move or connect", "[canvas]")
     cv2.release(c, Button::Left);
     cv2.press(c, Button::Left, {}, true);
     REQUIRE_FALSE(cv2.box_edit.has_value());
+}
+
+TEST_CASE("in run mode the widgets react to the mouse and send values to the engine",
+          "[canvas][widgets]")
+{
+    Rig r;
+    const NodeId s = r.add("slider @max 10", 0, 0);
+    const NodeId t = r.add("toggle", 0, 60);
+    const NodeId b = r.add("button", 100, 60);
+    const NodeId n = r.add("number @max 100", 0, 120);
+    REQUIRE_FALSE(r.cv.key(Key::E, {}, {})); // without Ctrl: nothing
+    Mods ctrl;
+    ctrl.ctrl = true;
+    REQUIRE(r.cv.key(Key::E, ctrl, {}));
+    REQUIRE(r.ed.run_mode);
+    r.step();
+
+    // the slider answers at once and follows the pointer
+    const Rect rs = node_rect(*r.s.snapshot.node(s), r.ed.view);
+    r.cv.press({rs.x + 72, rs.y + 10}, Button::Left);
+    r.flush();
+    REQUIRE(std::fabs(r.s.ui_states.at(s).as_f64().value() - 5.0) < 0.5); // inner width 136
+    r.cv.move({rs.x + 142, rs.y + 10});
+    r.cv.release({rs.x + 142, rs.y + 10}, Button::Left);
+    r.flush();
+    REQUIRE(std::fabs(r.s.ui_states.at(s).as_f64().value() - 10.0) < 0.1);
+
+    // the toggle flips on a click
+    r.click(r.centre(t));
+    r.flush();
+    REQUIRE(r.s.ui_states.at(t) == Value::from(true));
+    r.click(r.centre(t));
+    r.flush();
+    REQUIRE(r.s.ui_states.at(t) == Value::from(false));
+
+    // the button counts presses
+    r.click(r.centre(b));
+    r.click(r.centre(b));
+    r.flush();
+    REQUIRE(r.s.ui_states.at(b) == Value::from(std::int64_t{2}));
+
+    // a double click on a number box asks for the editor; its text goes to the engine
+    r.cv.press(r.centre(n), Button::Left, {}, true);
+    REQUIRE(r.cv.number_edit == std::optional<NodeId>(n));
+    r.cv.commit_number_edit("42.5");
+    r.flush();
+    REQUIRE(r.s.ui_states.at(n) == Value::from(42.5));
+    r.cv.number_edit = n;
+    r.cv.commit_number_edit("not a number");
+    r.flush();
+    REQUIRE(r.s.ui_states.at(n) == Value::from(42.5));
+
+    // nothing but widgets reacts: a click on a plain box does not select
+    r.ed.toggle_run_mode();
+    const NodeId p = r.add("print", 300, 300);
+    r.ed.toggle_run_mode();
+    r.click(r.centre(p));
+    REQUIRE(r.ed.selection.empty());
+}
+
+TEST_CASE("a viewer cannot operate widgets unless the engine allows it", "[canvas][widgets]")
+{
+    Rig a;
+    const NodeId t = a.add("toggle", 0, 0);
+    LoopbackTransport t2(a.w.hub, a.w.engine, 2, Role::Viewer);
+    client::Session s2(t2, "viewer");
+    Editor ed2(s2);
+    Canvas cv2(ed2);
+    s2.poll();
+    ed2.sync();
+    ed2.toggle_run_mode();
+    const Rect r = node_rect(*s2.snapshot.node(t), ed2.view);
+    cv2.press({r.x + 5, r.y + 5}, Button::Left);
+    cv2.release({r.x + 5, r.y + 5}, Button::Left);
+    s2.poll();
+    a.flush();
+    REQUIRE(a.s.ui_states.at(t) == Value::from(false)); // the click was refused (read-only)
 }
