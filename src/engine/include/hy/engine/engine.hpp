@@ -1,0 +1,192 @@
+// The engine: slots, routes, the cascade (03-engine §5) and the run loops on top of Scheduler.
+//
+// Scheduler thread only (T1). What is not here yet: the inbox, EngineHandle and NodeSender
+// (M2-04); load(Patch), live edits (M2-05); subpatches and clone (M2-06); buses are delivered
+// here, their library side comes with M2-07.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+#include "hy/core/patch.hpp"
+#include "hy/core/text.hpp"
+#include "hy/engine/ctx.hpp"
+#include "hy/engine/metrics.hpp"
+#include "hy/engine/node.hpp"
+#include "hy/engine/sched.hpp"
+
+namespace hy {
+
+struct Limits
+{
+    /// Deliveries per cascade before it is aborted (feedback-loop protection).
+    std::uint64_t max_deliveries = 100'000;
+    /// Pending deliveries on the cascade stack before it is aborted.
+    std::size_t max_stack = 10'000;
+    /// Real-time mode: spin and idle limits.
+    RunLimits run;
+};
+
+struct EngineError
+{
+    enum class Kind { NoNode, NoOutlet, NoInlet, Graph, Text };
+    Kind kind = Kind::NoNode;
+    std::string message; // "no node #N", "node #N has no outlet P", …
+    friend bool operator==(const EngineError &, const EngineError &) = default;
+};
+
+/// Observer of an outlet (client subscriptions): only the latest value is kept.
+struct TapId
+{
+    std::uint64_t v = 0;
+    friend auto operator<=>(const TapId &, const TapId &) = default;
+};
+
+class Engine final : public LoopHost
+{
+public:
+    explicit Engine(Registry registry, ClockMode clock = ClockMode::Virtual);
+    ~Engine() override;
+    Engine(const Engine &) = delete;
+    Engine &operator=(const Engine &) = delete;
+
+    void set_limits(const Limits &l) { limits_ = l; }
+    const Limits &limits() const noexcept { return limits_; }
+
+    Registry &registry() noexcept { return registry_; }
+    const Patch &patch() const noexcept { return patch_; }
+    Time now() const noexcept { return sched_.now(); }
+    const Metrics &metrics() const noexcept { return metrics_; }
+
+    // Per node ----------------------------------------------------------------------------
+    const Ports *ports(NodeId id) const;
+    std::optional<Policy> policy(NodeId id) const;
+    const std::string *node_error(NodeId id) const;
+    const std::string *node_status(NodeId id) const;
+
+    // Building (live editing proper — set_args, set_attr, apply_graph, load — is M2-05) ----
+    /// Adds a node; an unknown type or a failing factory gives a stub and a NodeError event.
+    NodeId add_node(NodeDef def);
+    /// From box text, e.g. `metro 100 @autostart`.
+    std::expected<NodeId, EngineError> add_node_text(std::string_view text,
+                                                     std::array<float, 2> pos = {});
+    /// With an instance made by the caller (probes, tests).
+    NodeId add_instance(NodeDef def, Instance instance);
+    std::expected<NodeDef, EngineError> remove_node(NodeId id);
+    std::expected<void, EngineError> connect(PortRef from, PortRef to);
+    std::expected<void, EngineError> disconnect(PortRef from, PortRef to);
+    std::expected<void, EngineError> reorder(PortRef from, PortRef to, std::size_t index);
+    /// Both nodes exist and have the outlet / inlet.
+    std::expected<void, EngineError> check_ports(PortRef from, PortRef to) const;
+
+    // Taps --------------------------------------------------------------------------------
+    TapId tap(PortRef outlet);
+    void untap(TapId id);
+    /// Latest value of every tap that saw one since the last call.
+    std::vector<std::pair<TapId, Value>> take_tap_values();
+
+    // Execution ---------------------------------------------------------------------------
+    /// Delivers `value` to an inlet now, as a new cascade.
+    void send(PortRef to, Value value);
+    /// Schedules a delivery at logical time `at`.
+    void send_at(Time at, PortRef to, Value value);
+    /// Writes a line to the engine log (not tied to a node).
+    void log(std::string text);
+    std::vector<EngineEvent> drain_events();
+
+    std::size_t pending_events() const noexcept { return sched_.size(); }
+    std::optional<Time> next_event_time() { return sched_.peek_time(); }
+    void set_wall_base(Timestamp base) noexcept { sched_.set_wall_base(base); }
+    Scheduler &scheduler() noexcept { return sched_; }
+
+    /// Virtual clock: everything up to `t` inclusive, without sleeping.
+    void run_until(Time t);
+    void advance(std::chrono::nanoseconds d);
+    /// Real clock: until `stop`; `on_events` gets the engine events after each batch of work.
+    void run_realtime(const std::atomic<bool> &stop,
+                      std::function<void(std::vector<EngineEvent>)> on_events);
+
+    // LoopHost
+    void drain_inbox() override {}
+    void dispatch(Entry entry) override;
+    bool wait_message(std::chrono::nanoseconds timeout) override;
+    bool has_events() const override { return !events_.empty(); }
+    void flush_events() override;
+
+private:
+    struct Slot
+    {
+        std::optional<std::string> widget;
+        std::unique_ptr<Node> node;
+        Inputs inputs;
+        Ports ports;
+        Policy policy = Policy::HotCold;
+        std::uint32_t generation = 0;
+        std::optional<std::string> error;
+        std::optional<std::string> status;
+    };
+    struct PortDelivery
+    {
+        PortRef to;
+        Value value;
+    };
+    struct BusDelivery
+    {
+        NodeId node;
+        std::string name;
+        Value value;
+    };
+    using Delivery = std::variant<PortDelivery, BusDelivery>;
+
+    std::optional<std::string> install(const NodeDef &def);
+    Instance stub_for(NodeId id) const;
+    void install_instance(NodeId id, Instance instance, Policy policy,
+                          std::optional<std::string> error);
+    void stop_slot(Slot &slot);
+    void unlisten_all(NodeId id);
+    void rebuild_routes();
+    void rebuild_outlet(PortRef from);
+    void start_nodes(std::span<const NodeId> ids);
+
+    void set_error(NodeId id, std::string message);
+    std::vector<Emit> invoke(NodeId id, const std::function<void(Node &, Ctx &)> &f);
+    void push_emits(NodeId from, std::vector<Emit> emits, std::vector<Delivery> &stack);
+    std::vector<Emit> deliver(PortRef to, Value value);
+    void cascade(NodeId origin, std::vector<Emit> emits);
+    void cascade_from(PortRef to, Value value);
+    void run_stack(std::vector<Delivery> stack);
+
+    Registry registry_;
+    Patch patch_;
+    std::unordered_map<NodeId, Slot> slots_;
+    std::unordered_map<PortRef, std::vector<PortRef>> routes_; // outlet -> targets in fan-out order
+    Scheduler sched_;
+    std::vector<EngineEvent> events_;
+    Limits limits_;
+    Metrics metrics_;
+    std::uint32_t next_generation_ = 0;
+    std::vector<Delivery> stack_;
+    Buses buses_;
+    std::unordered_map<std::string, Value> vars_;
+    std::vector<NodeId> pending_start_;
+    std::unordered_map<PortRef, std::vector<TapId>> taps_;
+    std::unordered_map<TapId, Value, std::function<std::size_t(TapId)>> tap_values_{
+        0, [](TapId t) { return std::hash<std::uint64_t>{}(t.v); }};
+    std::uint64_t next_tap_ = 0;
+    std::set<NodeId> ui_dirty_;
+    std::function<void(std::vector<EngineEvent>)> on_events_;
+};
+
+} // namespace hy

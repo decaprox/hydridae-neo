@@ -4,7 +4,9 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace hy {
 
@@ -25,5 +27,24 @@ struct Jitter
     std::chrono::nanoseconds mean() const noexcept;
     friend bool operator==(const Jitter &, const Jitter &) = default;
 };
+
+struct Metrics
+{
+    std::uint64_t cascades = 0;
+    std::uint64_t deliveries = 0;
+    std::uint64_t aborted_cascades = 0;
+    std::size_t max_stack = 0;
+    Jitter lateness;
+    friend bool operator==(const Metrics &, const Metrics &) = default;
+};
+
+/// Rust `Debug` of a Duration: `1.5ms`, `700µs`, `0ns`.
+std::string duration_debug(std::chrono::nanoseconds d);
+
+/// The `--stats` text, line for line as the Rust `Display`:
+///   cascades: N, deliveries: N, aborted: N, max stack: N
+///   timed events: N, lateness mean D, max D
+///   one line per bucket
+std::string to_string(const Metrics &m);
 
 } // namespace hy

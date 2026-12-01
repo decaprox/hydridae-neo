@@ -132,3 +132,21 @@ private:
 };
 
 } // namespace hy
+
+template <>
+struct std::hash<hy::NodeId>
+{
+    std::size_t operator()(const hy::NodeId &id) const noexcept
+    {
+        return std::hash<std::uint32_t>{}(id.v);
+    }
+};
+
+template <>
+struct std::hash<hy::PortRef>
+{
+    std::size_t operator()(const hy::PortRef &p) const noexcept
+    {
+        return (static_cast<std::size_t>(p.node.v) << 16) ^ p.port;
+    }
+};
