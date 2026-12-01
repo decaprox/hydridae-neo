@@ -117,23 +117,12 @@ void NoteEditor::keyPressEvent(QKeyEvent *e)
     }
     if (e->key() == Qt::Key_Space && !ctrl && markdown_shortcut())
         return;
-    // Enter leaves the editor; Shift+Enter makes a new paragraph
-    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
+    // Enter is a line break (a new paragraph; a heading is left behind, a list gets its next
+    // item); Shift+Enter keeps the line inside the same paragraph. Ctrl+Enter / Esc end editing.
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !ctrl &&
         !e->modifiers().testFlag(Qt::ShiftModifier)) {
-        // inside a list Enter makes the next item; on an empty item (or anywhere else) it ends
-        QTextCursor c = textCursor();
-        if (c.currentList() && !c.block().text().isEmpty()) {
-            QTextEdit::keyPressEvent(e);
-            return;
-        }
-        Q_EMIT finished();
-        return;
-    }
-    // Shift+Enter: a new paragraph (a heading is left behind)
-    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
         const bool heading = textCursor().blockFormat().headingLevel() > 0;
-        QKeyEvent plain(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
-        QTextEdit::keyPressEvent(&plain);
+        QTextEdit::keyPressEvent(e);
         if (heading) {
             QTextCursor c = textCursor();
             QTextBlockFormat bf = c.blockFormat();

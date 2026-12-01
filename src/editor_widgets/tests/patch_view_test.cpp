@@ -115,10 +115,10 @@ private Q_SLOTS:
         QVERIFY(!ed->toPlainText().contains('#'));
         // what is typed: a new heading by "## " and a list by "- ", bold by Ctrl+B
         ed->moveCursor(QTextCursor::End);
-        QTest::keyClick(ed, Qt::Key_Return, Qt::ShiftModifier); // a new line, not the end
+        QTest::keyClick(ed, Qt::Key_Return); // a line break, not the end
         QVERIFY(r.view.note_editor() != nullptr);
         QTest::keyClicks(ed, "## Second");
-        QTest::keyClick(ed, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClick(ed, Qt::Key_Return);
         QTest::keyClicks(ed, "- one");
         QTest::keyClick(ed, Qt::Key_Return); // inside a list: the next item
         QVERIFY(r.view.note_editor() != nullptr);
@@ -128,9 +128,9 @@ private Q_SLOTS:
         QVERIFY2(md.contains("## Second"), qPrintable(md));
         QVERIFY2(md.contains("- one"), qPrintable(md));
         QVERIFY2(md.contains("- two"), qPrintable(md));
-        QTest::keyClick(ed, Qt::Key_Return); // a new, empty item ...
+        QTest::keyClick(ed, Qt::Key_Return); // still a line break: the editor stays open
         QVERIFY(r.view.note_editor() != nullptr);
-        QTest::keyClick(ed, Qt::Key_Return); // ... and Enter on it is done
+        QTest::keyClick(ed, Qt::Key_Return, Qt::ControlModifier); // Ctrl+Enter ends it
         QVERIFY(r.view.note_editor() == nullptr);
         r.pump();
         const Value *t = nullptr;
