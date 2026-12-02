@@ -202,6 +202,10 @@ void MenuHeader::set_look(const Look &look)
 void MenuHeader::set_state(Link link, const QString &address, const QString &role,
                            const QString &action)
 {
+    // the main window calls this on every tick of its poll: only a change repaints and relayouts
+    if (link == link_ && address == address_->text() && role == role_->text() &&
+        action == action_->text())
+        return;
     link_ = link;
     led_->link = link;
     led_->update();
@@ -520,6 +524,9 @@ void Shell::set_scale(double scale)
 
 void Shell::set_patch_chrome(bool on)
 {
+    // called on every tick of the poll: restacking raises every window and repaints the canvas
+    if (patch_chrome_ == on)
+        return;
     patch_chrome_ = on;
     apply_visibility();
 }

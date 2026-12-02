@@ -197,21 +197,26 @@ void PatchView::draw_grid(QPainter &p)
     const float x0 = std::fmod(origin.x, step * static_cast<float>(look_.grid_major_every));
     const float y0 = std::fmod(origin.y, step * static_cast<float>(look_.grid_major_every));
     p.setBrush(Qt::NoBrush);
+    // one drawLines per pass: the grid is repainted with every change of the patch, and a call per
+    // antialiased line was most of the cost of a frame
+    std::vector<QLineF> lines;
     for (int pass = 0; pass < 2; ++pass) {
         const bool major = pass == 1;
-        p.setPen(QPen(qc(major ? look_.grid_major : look_.grid), static_cast<qreal>(line_thin)));
+        lines.clear();
         for (float x = x0 - step * static_cast<float>(look_.grid_major_every);
              x < static_cast<float>(width()); x += step) {
             const int i = static_cast<int>(std::lround((x - origin.x) / step));
             if ((i % look_.grid_major_every == 0) == major)
-                p.drawLine(QPointF(x, 0), QPointF(x, height()));
+                lines.emplace_back(QPointF(x, 0), QPointF(x, height()));
         }
         for (float y = y0 - step * static_cast<float>(look_.grid_major_every);
              y < static_cast<float>(height()); y += step) {
             const int i = static_cast<int>(std::lround((y - origin.y) / step));
             if ((i % look_.grid_major_every == 0) == major)
-                p.drawLine(QPointF(0, y), QPointF(width(), y));
+                lines.emplace_back(QPointF(0, y), QPointF(width(), y));
         }
+        p.setPen(QPen(qc(major ? look_.grid_major : look_.grid), static_cast<qreal>(line_thin)));
+        p.drawLines(lines.data(), static_cast<int>(lines.size()));
     }
 }
 
