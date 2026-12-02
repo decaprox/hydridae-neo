@@ -22,3 +22,4 @@ target_compile_definitions(hy_engine_library PRIVATE HY_SOURCE_DIR="${CMAKE_SOUR
 hy_add_test(engine NAME harness SOURCES tests/harness_test.cpp LABELS core engine concurrency)
 hy_add_test(engine NAME port SOURCES tests/engine_port_test.cpp LABELS core engine concurrency)
 hy_add_test(engine NAME docs SOURCES tests/docs_test.cpp LABELS core engine)
+hy_add_test(engine NAME id_map SOURCES tests/id_map_test.cpp LABELS core engine)

@@ -17,22 +17,67 @@ class Writer
 {
 public:
     static constexpr bool writing = true;
-    std::vector<std::uint8_t> buf;
 
-    void byte(std::uint8_t b) { buf.push_back(b); }
+    /// The encoded message (the writer is spent).
+    std::vector<std::uint8_t> take()
+    {
+        buf_.resize(len_);
+        return std::move(buf_);
+    }
+
+    void byte(std::uint8_t b) { *room(1) = b; }
     void bytes(const void *p, std::size_t n)
     {
-        const auto *c = static_cast<const std::uint8_t *>(p);
-        buf.insert(buf.end(), c, c + n);
+        if (n >= 4096) { // a block (samples, bytes): appended, not zero-filled first by room()
+            const auto *c = static_cast<const std::uint8_t *>(p);
+            buf_.resize(len_);
+            buf_.insert(buf_.end(), c, c + n);
+            len_ = buf_.size();
+        } else if (n != 0) {
+            std::memcpy(room(n), p, n);
+        }
+    }
+    /// Floats as postcard has them: little-endian IEEE 754, back to back.
+    template <class F>
+    void floats(const F *p, std::size_t n)
+    {
+        if constexpr (std::endian::native == std::endian::little) {
+            bytes(p, n * sizeof(F));
+        } else {
+            using Bits = std::conditional_t<sizeof(F) == 4, std::uint32_t, std::uint64_t>;
+            for (std::size_t k = 0; k < n; ++k) {
+                const Bits b = std::bit_cast<Bits>(p[k]);
+                for (std::size_t i = 0; i < sizeof(Bits); ++i)
+                    byte(static_cast<std::uint8_t>(b >> (8 * i)));
+            }
+        }
     }
     void varint(std::uint64_t v)
     {
+        std::uint8_t *p = room(10); // the longest varint; what is not used is given back
+        std::size_t n = 0;
         while (v >= 0x80) {
-            buf.push_back(static_cast<std::uint8_t>(v | 0x80));
+            p[n++] = static_cast<std::uint8_t>(v | 0x80);
             v >>= 7;
         }
-        buf.push_back(static_cast<std::uint8_t>(v));
+        p[n++] = static_cast<std::uint8_t>(v);
+        len_ -= 10 - n;
     }
+
+private:
+    /// n bytes at the end, written by the caller. One size check per call instead of the
+    /// bookkeeping of vector::insert per string and push_back per byte.
+    std::uint8_t *room(std::size_t n)
+    {
+        if (len_ + n > buf_.size())
+            buf_.resize(std::max({len_ + n, buf_.size() * 2, std::size_t{4096}}));
+        std::uint8_t *p = buf_.data() + len_;
+        len_ += n;
+        return p;
+    }
+
+    std::vector<std::uint8_t> buf_;
+    std::size_t len_ = 0;
 };
 
 class Reader
@@ -73,6 +118,27 @@ public:
         const auto s = in_.subspan(pos_, n);
         pos_ += n;
         return s;
+    }
+    /// n floats into `out` (which has room for n); false after a failure.
+    template <class F>
+    bool floats(F *out, std::size_t n)
+    {
+        const auto s = bytes(n * sizeof(F));
+        if (s.size() != n * sizeof(F))
+            return false;
+        if constexpr (std::endian::native == std::endian::little) {
+            if (n != 0)
+                std::memcpy(out, s.data(), s.size());
+        } else {
+            using Bits = std::conditional_t<sizeof(F) == 4, std::uint32_t, std::uint64_t>;
+            for (std::size_t k = 0; k < n; ++k) {
+                Bits b = 0;
+                for (std::size_t i = 0; i < sizeof(Bits); ++i)
+                    b |= static_cast<Bits>(s[k * sizeof(Bits) + i]) << (8 * i);
+                out[k] = std::bit_cast<F>(b);
+            }
+        }
+        return true;
     }
     std::uint64_t varint()
     {
@@ -477,17 +543,10 @@ void io(Ar &ar, T &v)
             v = static_cast<U>(x);
         }
     } else if constexpr (std::floating_point<U>) {
-        using Bits = std::conditional_t<sizeof(U) == 4, std::uint32_t, std::uint64_t>;
         if constexpr (Ar::writing) {
-            const Bits b = std::bit_cast<Bits>(v);
-            for (std::size_t i = 0; i < sizeof(Bits); ++i)
-                ar.byte(static_cast<std::uint8_t>(b >> (8 * i)));
-        } else {
-            const auto s = ar.bytes(sizeof(Bits));
-            Bits b = 0;
-            for (std::size_t i = 0; i < s.size(); ++i)
-                b |= static_cast<Bits>(s[i]) << (8 * i);
-            v = std::bit_cast<U>(b);
+            ar.floats(&v, 1);
+        } else if (!ar.floats(&v, 1)) {
+            v = 0; // what a short read gave before: no bytes, zero bits
         }
     } else if constexpr (std::is_enum_v<U>) {
         if constexpr (Ar::writing) {
@@ -549,6 +608,8 @@ void io(Ar &ar, T &v)
             ar.varint(v.size());
             if constexpr (std::same_as<typename U::value_type, std::uint8_t>)
                 ar.bytes(v.data(), v.size());
+            else if constexpr (std::floating_point<typename U::value_type>)
+                ar.floats(v.data(), v.size()); // samples of arrays and waveforms: one block
             else
                 for (auto &x : v)
                     io(ar, x);
@@ -562,6 +623,16 @@ void io(Ar &ar, T &v)
             if constexpr (std::same_as<typename U::value_type, std::uint8_t>) {
                 const auto s = ar.bytes(static_cast<std::size_t>(n));
                 v.assign(s.begin(), s.end());
+            } else if constexpr (std::floating_point<typename U::value_type>) {
+                // n <= remaining was checked; the bytes for n floats may still be missing
+                using F = typename U::value_type;
+                const auto count = static_cast<std::size_t>(n);
+                if (count * sizeof(F) > ar.remaining()) {
+                    ar.fail("unexpected end of input");
+                    return;
+                }
+                v.resize(count);
+                ar.floats(v.data(), count);
             } else {
                 v.reserve(static_cast<std::size_t>(n));
                 for (std::uint64_t i = 0; i < n && ar.ok(); ++i) {
@@ -925,7 +996,7 @@ std::vector<std::uint8_t> enc(const T &m)
 {
     Writer w;
     io(w, m);
-    return std::move(w.buf);
+    return w.take();
 }
 
 template <class T>

@@ -8,25 +8,47 @@ namespace hy::protocol {
 
 std::optional<Diff> Snapshot::diff(const Snapshot &next) const
 {
-    std::map<NodeId, const NodeView *> old_nodes;
-    for (const NodeView &n : nodes)
-        old_nodes.emplace(n.id, &n);
-    std::map<NodeId, const NodeView *> new_ids;
-    for (const NodeView &n : next.nodes)
-        new_ids.emplace(n.id, &n);
-
     Diff d;
     d.revision = next.revision;
     if (doc != next.doc)
         d.doc = next.doc;
-    for (const NodeView &n : next.nodes) {
-        const auto it = old_nodes.find(n.id);
-        if (it == old_nodes.end() || !(*it->second == n))
-            d.upserted.push_back(n);
+    // The usual case: the same nodes in the same order (the hub lists them by id), some changed.
+    // Pairwise, with no index: this runs for every client on every frame that changed something.
+    const bool aligned = nodes.size() == next.nodes.size() &&
+                         std::ranges::equal(nodes, next.nodes, {}, &NodeView::id, &NodeView::id) &&
+                         std::ranges::adjacent_find(nodes, std::ranges::greater_equal{},
+                                                    &NodeView::id) == nodes.end();
+    if (aligned) {
+        for (std::size_t i = 0; i < nodes.size(); ++i)
+            if (!(nodes[i] == next.nodes[i]))
+                d.upserted.push_back(next.nodes[i]);
+    } else {
+        // By id: the first node with an id counts, as with a map built in list order.
+        const auto by_id = [](const std::vector<NodeView> &list) {
+            std::vector<const NodeView *> v;
+            v.reserve(list.size());
+            for (const NodeView &n : list)
+                v.push_back(&n);
+            std::ranges::stable_sort(v, {}, &NodeView::id);
+            return v;
+        };
+        const auto find = [](const std::vector<const NodeView *> &v, NodeId id) {
+            const auto it = std::ranges::lower_bound(v, id, {}, &NodeView::id);
+            return it != v.end() && (*it)->id == id ? *it : nullptr;
+        };
+        const std::vector<const NodeView *> old_nodes = by_id(nodes);
+        const std::vector<const NodeView *> new_nodes = by_id(next.nodes);
+        for (const NodeView &n : next.nodes) {
+            const NodeView *old = find(old_nodes, n.id);
+            if (!old || !(*old == n))
+                d.upserted.push_back(n);
+        }
+        for (std::size_t i = 0; i < old_nodes.size(); ++i) {
+            const NodeId id = old_nodes[i]->id;
+            if ((i == 0 || old_nodes[i - 1]->id != id) && !find(new_nodes, id))
+                d.removed.push_back(id); // ascending, each id once
+        }
     }
-    for (const auto &[id, n] : old_nodes)
-        if (!new_ids.contains(id))
-            d.removed.push_back(id);
     if (connections != next.connections)
         d.connections = next.connections;
     if (d.is_empty())

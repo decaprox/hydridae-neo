@@ -14,7 +14,7 @@ endif()
 
 # Benchmarks of 08 §7 (run by hand on the `release` preset; baseline: tests/perf/baseline.json).
 add_executable(hy-bench bench.cpp)
-target_link_libraries(hy-bench PRIVATE hyd_lib hy_warnings)
+target_link_libraries(hy-bench PRIVATE hyd_lib hy::hub hy::protocol hy_warnings)
 
 if(BUILD_TESTING)
   add_executable(hyd_tests tests/trace_test.cpp tests/commands_test.cpp)

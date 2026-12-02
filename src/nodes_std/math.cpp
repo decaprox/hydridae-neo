@@ -95,7 +95,7 @@ public:
                 ctx.error("right operand must be a number, got " + quoted(value));
             return;
         }
-        if (value == Value::bang()) {
+        if (value.index() == 0) { // Bang
             compute(ctx);
         } else if (const auto *list = value.get_if<ListPtr>(); list && (*list)->size() == 2) {
             const auto a = (**list)[0].as_f64();

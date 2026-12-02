@@ -26,6 +26,7 @@
 #include "hy/core/subpatch.hpp"
 #include "hy/core/text.hpp"
 #include "hy/engine/ctx.hpp"
+#include "hy/engine/id_map.hpp"
 #include "hy/engine/inbox.hpp"
 #include "hy/engine/io.hpp"
 #include "hy/engine/metrics.hpp"
@@ -222,6 +223,9 @@ private:
         std::optional<std::string> status;
         std::vector<IoHandle> tasks;
         std::optional<Links> proxy; // set when this node holds a graph (subpatch, abstraction)
+        /// Per outlet: the inlets it feeds, in fan-out order (the routes of 03 §5). Kept here so
+        /// that a delivery finds its node and its targets with one lookup.
+        std::vector<std::vector<PortRef>> routes;
     };
     using HiddenKey = std::tuple<NodeId, std::uint32_t, NodeId>; // (owner, copy, id in the graph)
     /// Bookkeeping of hidden nodes (03 §10.1). Their ids are stable while the owner lives.
@@ -238,18 +242,16 @@ private:
         NodeId id(NodeId owner, std::uint32_t copy, NodeId local);
         std::int64_t instance(NodeId owner, std::uint32_t copy);
     };
-    struct PortDelivery
+    /// One entry of the cascade stack: a value for an inlet, or for a node on a bus. A plain
+    /// struct, not a variant: every delivery moves it twice, and a Value inside a variant inside
+    /// a variant costs two visits per move.
+    struct Delivery
     {
-        PortRef to;
+        PortRef to; // on a bus: the node (the port is unused)
         Value value;
+        Symbol bus; // interned: a delivery carries a pointer, not a string
+        bool on_bus = false;
     };
-    struct BusDelivery
-    {
-        NodeId node;
-        std::string name;
-        Value value;
-    };
-    using Delivery = std::variant<PortDelivery, BusDelivery>;
 
     std::optional<std::string> install(const NodeDef &def);
     Instance stub_for(NodeId id) const;
@@ -271,6 +273,7 @@ private:
     void drop_children(NodeId owner);
     void forget(NodeId owner);
     std::optional<std::vector<PortRef>> redirect(PortRef to) const;
+    static std::optional<std::vector<PortRef>> redirect(const Slot &slot, PortRef to);
     std::vector<PortRef> emission_ports(PortRef p) const;
     std::size_t depth(NodeId id) const;
     NodeId root_of(NodeId id) const;
@@ -282,9 +285,15 @@ private:
     void start_nodes(std::span<const NodeId> ids);
 
     void set_error(NodeId id, std::string message);
-    std::vector<Emit> invoke(NodeId id, const std::function<void(Node &, Ctx &)> &f);
-    void push_emits(NodeId from, std::vector<Emit> emits, std::vector<Delivery> &stack);
-    std::vector<Emit> deliver(PortRef to, Value value);
+    void set_error(NodeId id, Slot &slot, std::string message);
+    /// Calls `f(node, ctx)` with the node's Ctx; what it emits is appended to `out`.
+    template <class F>
+    void invoke_into(NodeId id, Slot &slot, std::vector<Emit> &out, F &&f);
+    template <class F>
+    std::vector<Emit> invoke(NodeId id, F &&f);
+    /// Moves the emitted values onto the stack (`emits` is left empty).
+    void push_emits(NodeId from, Slot *src, std::vector<Emit> &emits, std::vector<Delivery> &stack);
+    void deliver(PortRef to, Slot &slot, Value &&value, std::vector<Emit> &out);
     void cascade(NodeId origin, std::vector<Emit> emits);
     void cascade_from(PortRef to, Value value);
     void run_stack(std::vector<Delivery> stack);
@@ -293,14 +302,14 @@ private:
     std::shared_ptr<Inbox> inbox_ = std::make_shared<Inbox>();
     IoContext io_{inbox_, nullptr};
     Patch patch_;
-    std::unordered_map<NodeId, Slot> slots_;
-    std::unordered_map<PortRef, std::vector<PortRef>> routes_; // outlet -> targets in fan-out order
+    DenseIdMap<Slot> slots_;
     Scheduler sched_;
     std::vector<EngineEvent> events_;
     Limits limits_;
     Metrics metrics_;
     std::uint32_t next_generation_ = 0;
     std::vector<Delivery> stack_;
+    std::vector<Emit> emits_; // the buffer of run_stack, kept for its capacity
     Buses buses_;
     std::unordered_map<std::string, Value> vars_;
     Hidden hidden_;

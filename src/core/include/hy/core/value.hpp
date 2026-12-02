@@ -125,10 +125,50 @@ public:
                                  Timestamp,    // 14
                                  ErrorPtr>;    // 15
 
-    Value() noexcept = default; // Bang
+    Value() noexcept // Bang
+        : v_()
+    {}
     explicit Value(Variant v) noexcept(std::is_nothrow_move_constructible_v<Variant>)
         : v_(std::move(v))
     {}
+    // Copy and move as the variant does, but a scalar (number, symbol, timestamp, bang) is copied
+    // as it is and never destroyed: a Value moves several times per delivery, and the variant's
+    // own move and destructor are an indirect call each, even for a double.
+    Value(const Value &o)
+        : v_(o.v_)
+    {}
+    Value(Value &&o) noexcept
+        : v_(take(o.v_))
+    {}
+    Value &operator=(const Value &o)
+    {
+        if (this == &o)
+            return *this;
+        if (scalar(o.v_.index())) {
+            drop();
+            std::construct_at(&v_, copy_scalar(o.v_));
+        } else if (scalar(v_.index())) {
+            std::construct_at(&v_, o.v_);
+        } else {
+            v_ = o.v_;
+        }
+        return *this;
+    }
+    Value &operator=(Value &&o) noexcept
+    {
+        if (this == &o)
+            return *this;
+        if (scalar(o.v_.index())) {
+            drop();
+            std::construct_at(&v_, take(o.v_));
+        } else if (scalar(v_.index())) {
+            std::construct_at(&v_, std::move(o.v_));
+        } else {
+            v_ = std::move(o.v_);
+        }
+        return *this;
+    }
+    ~Value() { drop(); } // a scalar alternative has a trivial destructor: its lifetime just ends
 
     // Constructors (02 §2.1)
     static Value bang() noexcept { return Value(); }
@@ -180,10 +220,53 @@ public:
     friend bool operator==(const Value &a, const Value &b);
 
 private:
-    Variant v_;
+    /// Alternatives with trivial copy and destructor (static_asserts below).
+    static constexpr bool scalar(std::size_t i) noexcept { return i <= 5 || i == 14; }
+    /// What a move leaves behind is what std::variant's move leaves: the same scalar, or the
+    /// moved-from pointer.
+    static Variant take(Variant &v) noexcept
+    {
+        if (scalar(v.index()))
+            return copy_scalar(v);
+        return std::move(v);
+    }
+    /// A scalar alternative, copied without a visit. Only for scalar(v.index()).
+    static Variant copy_scalar(const Variant &v) noexcept
+    {
+        switch (v.index()) {
+        case 0:
+            return Variant(std::in_place_index<0>);
+        case 1:
+            return Variant(std::in_place_index<1>, *std::get_if<1>(&v));
+        case 2:
+            return Variant(std::in_place_index<2>, *std::get_if<2>(&v));
+        case 3:
+            return Variant(std::in_place_index<3>, *std::get_if<3>(&v));
+        case 4:
+            return Variant(std::in_place_index<4>, *std::get_if<4>(&v));
+        case 5:
+            return Variant(std::in_place_index<5>, *std::get_if<5>(&v));
+        default: // 14
+            return Variant(std::in_place_index<14>, *std::get_if<14>(&v));
+        }
+    }
+    /// Ends the current alternative before a new one is constructed in its place.
+    void drop() noexcept
+    {
+        if (!scalar(v_.index()))
+            v_.~Variant();
+    }
+
+    union
+    { // one member: the union only lets the destructor skip scalars
+        Variant v_;
+    };
 };
 
 static_assert(sizeof(Value) <= 24, "02-core §2: sizeof(Value) <= 24");
+static_assert(std::is_trivially_copyable_v<Bang> && std::is_trivially_copyable_v<Quantity> &&
+                  std::is_trivially_copyable_v<Symbol> && std::is_trivially_copyable_v<Timestamp>,
+              "Value::scalar: these alternatives are copied as they are and never destroyed");
 static_assert(std::is_nothrow_move_constructible_v<Value>);
 static_assert(std::is_nothrow_move_assignable_v<Value>);
 

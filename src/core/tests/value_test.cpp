@@ -281,3 +281,53 @@ TEST_CASE("Array: accessors", "[value]")
     REQUIRE(Array::u8({}).kind() == Array::Kind::U8);
     REQUIRE(sizeof(Array) == 16);
 }
+
+// Value copies and moves scalars without the variant's visit and never destroys them (the hot
+// path of a cascade); everything else must still be counted and released exactly once.
+TEST_CASE("value: copy and move across scalar and shared alternatives")
+{
+    const std::vector<Value> samples{Value(),
+                                     Value::from(true),
+                                     Value::from(std::int64_t{-7}),
+                                     Value::from(2.5),
+                                     Value::quantity(3.0, Symbol::intern("V")),
+                                     Value::symbol("sym"),
+                                     Value::timestamp(Timestamp{42}),
+                                     Value::string("text"),
+                                     Value::list({Value::from(1), Value::from(2)}),
+                                     Value::array(Array::f64({1.0, 2.0}))};
+    for (const Value &a : samples) {
+        for (const Value &b : samples) {
+            Value x = a;
+            REQUIRE(x == a);
+            x = b; // copy-assign over every other alternative
+            REQUIRE(x == b);
+            Value y = b;
+            Value z = a;
+            z = std::move(y); // move-assign over every other alternative
+            REQUIRE(z == b);
+            Value w(std::move(z));
+            REQUIRE(w == b);
+            const Value &same = w;
+            w = same; // self-assignment keeps the value
+            REQUIRE(w == b);
+        }
+    }
+}
+
+TEST_CASE("value: shared payloads are released once")
+{
+    auto list = std::make_shared<const std::vector<Value>>(std::vector<Value>{Value::from(1)});
+    const std::weak_ptr<const std::vector<Value>> watch = list;
+    {
+        Value a(Value::Variant(std::in_place_index<7>, std::move(list)));
+        Value b = a;
+        Value c = std::move(a);
+        b = Value::from(1.0); // a scalar replaces the list: one reference less
+        c = b;                // and again
+        REQUIRE(watch.expired());
+        a = Value::from(2.0); // a moved-from list can take a new value
+        REQUIRE(a == Value::from(2.0));
+    }
+    REQUIRE(watch.expired());
+}

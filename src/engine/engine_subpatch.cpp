@@ -160,8 +160,8 @@ std::optional<std::string> Engine::expand(const NodeDef &def, const Subpatch &sp
         problems.push_back("argument " + list + " not given (read as 0)");
     }
     Links links = links_for(owner, sp);
-    if (const auto slot = slots_.find(owner); slot != slots_.end())
-        slot->second.proxy = std::move(links);
+    if (Slot *slot = slots_.find(owner))
+        slot->proxy = std::move(links);
     rebuild_routes();
     if (problems.empty())
         return std::nullopt;
@@ -244,11 +244,9 @@ void Engine::drop_node(NodeId id)
     drop_children(id);
     forget(id);
     hidden_.defs.erase(id);
-    if (const auto it = slots_.find(id); it != slots_.end()) {
-        Slot slot = std::move(it->second);
-        slots_.erase(it);
+    if (const std::unique_ptr<Slot> slot = slots_.take(id)) {
         unlisten_all(id);
-        stop_slot(slot);
+        stop_slot(*slot);
     }
 }
 
@@ -261,8 +259,8 @@ void Engine::drop_children(NodeId owner)
             drop_node(child);
     }
     hidden_.conns.erase(owner);
-    if (const auto slot = slots_.find(owner); slot != slots_.end())
-        slot->second.proxy.reset();
+    if (Slot *slot = slots_.find(owner))
+        slot->proxy.reset();
 }
 
 void Engine::forget(NodeId owner)
@@ -279,10 +277,14 @@ void Engine::forget(NodeId owner)
 
 std::optional<std::vector<PortRef>> Engine::redirect(PortRef to) const
 {
-    const auto it = slots_.find(to.node);
-    if (it == slots_.end() || !it->second.proxy)
+    const Slot *slot = slots_.find(to.node);
+    return slot ? redirect(*slot, to) : std::nullopt;
+}
+
+std::optional<std::vector<PortRef>> Engine::redirect(const Slot &slot, PortRef to)
+{
+    if (!slot.proxy)
         return std::nullopt;
-    const Slot &slot = it->second;
     const Links &links = *slot.proxy;
     if (to.port < links.offset)
         return std::nullopt; // the proxy's own `target` inlet
@@ -310,10 +312,10 @@ std::optional<std::vector<PortRef>> Engine::redirect(PortRef to) const
 
 std::vector<PortRef> Engine::emission_ports(PortRef p) const
 {
-    const auto it = slots_.find(p.node);
-    if (it != slots_.end() && it->second.proxy && p.port < it->second.proxy->outlets.size()) {
+    const Slot *slot = slots_.find(p.node);
+    if (slot && slot->proxy && p.port < slot->proxy->outlets.size()) {
         std::vector<PortRef> out;
-        for (const NodeId n : it->second.proxy->outlets[p.port])
+        for (const NodeId n : slot->proxy->outlets[p.port])
             out.push_back(PortRef{n, 0});
         return out;
     }
@@ -382,9 +384,9 @@ std::vector<EngineEvent> Engine::propagate(std::vector<EngineEvent> events)
             const NodeId root = root_of(*e.node);
             const std::string text = "inside: " + e.text;
             out.push_back(e);
-            const auto slot = slots_.find(root);
-            if (slot != slots_.end() && slot->second.error != text) {
-                slot->second.error = text;
+            Slot *slot = slots_.find(root);
+            if (slot && slot->error != text) {
+                slot->error = text;
                 out.push_back(EngineEvent::node_error(root, text));
             }
         } else if (e.kind == EngineEvent::Kind::NodeOk && hidden_node) {
@@ -392,16 +394,15 @@ std::vector<EngineEvent> Engine::propagate(std::vector<EngineEvent> events)
             out.push_back(e);
             bool still_broken = false;
             for (const auto &[id, key] : hidden_.info) {
-                const auto s = slots_.find(id);
-                if (root_of(id) == root && s != slots_.end() && s->second.error) {
+                const Slot *s = slots_.find(id);
+                if (root_of(id) == root && s && s->error) {
                     still_broken = true;
                     break;
                 }
             }
-            const auto slot = slots_.find(root);
-            if (!still_broken && slot != slots_.end() && slot->second.error &&
-                slot->second.error->starts_with("inside: ")) {
-                slot->second.error.reset();
+            Slot *slot = slots_.find(root);
+            if (!still_broken && slot && slot->error && slot->error->starts_with("inside: ")) {
+                slot->error.reset();
                 out.push_back(EngineEvent::node_ok(root));
             }
         } else {

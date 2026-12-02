@@ -42,6 +42,24 @@ EngineError from_graph(const GraphError &e)
 
 } // namespace
 
+template <class F>
+void Engine::invoke_into(NodeId id, Slot &slot, std::vector<Emit> &out, F &&f)
+{
+    Ctx ctx(CtxParts{id, slot.generation, slot.inputs, slot.ports, slot.policy, out, sched_,
+                     events_, slot.error, slot.status, ui_dirty_, buses_, vars_, &io_,
+                     &slot.tasks});
+    guarded_call(ctx, [&] { std::forward<F>(f)(*slot.node, ctx); }); // T7
+}
+
+template <class F>
+std::vector<Emit> Engine::invoke(NodeId id, F &&f)
+{
+    std::vector<Emit> out;
+    if (Slot *slot = slots_.find(id))
+        invoke_into(id, *slot, out, std::forward<F>(f));
+    return out;
+}
+
 Engine::Engine(Registry registry, ClockMode clock)
     : registry_(std::move(registry))
     , sched_(clock)
@@ -50,8 +68,7 @@ Engine::Engine(Registry registry, ClockMode clock)
 Engine::~Engine()
 {
     inbox_->close(); // senders get `false` from now on
-    for (auto &[id, slot] : slots_)
-        stop_slot(slot);
+    slots_.for_each([this](NodeId, Slot &slot) { stop_slot(slot); });
 }
 
 void Engine::stop_slot(Slot &slot)
@@ -69,26 +86,26 @@ void Engine::stop_slot(Slot &slot)
 
 const Ports *Engine::ports(NodeId id) const
 {
-    const auto it = slots_.find(id);
-    return it == slots_.end() ? nullptr : &it->second.ports;
+    const Slot *s = slots_.find(id);
+    return s ? &s->ports : nullptr;
 }
 
 std::optional<Policy> Engine::policy(NodeId id) const
 {
-    const auto it = slots_.find(id);
-    return it == slots_.end() ? std::nullopt : std::optional(it->second.policy);
+    const Slot *s = slots_.find(id);
+    return s ? std::optional(s->policy) : std::nullopt;
 }
 
 const std::string *Engine::node_error(NodeId id) const
 {
-    const auto it = slots_.find(id);
-    return it == slots_.end() || !it->second.error ? nullptr : &*it->second.error;
+    const Slot *s = slots_.find(id);
+    return s && s->error ? &*s->error : nullptr;
 }
 
 const std::string *Engine::node_status(NodeId id) const
 {
-    const auto it = slots_.find(id);
-    return it == slots_.end() || !it->second.status ? nullptr : &*it->second.status;
+    const Slot *s = slots_.find(id);
+    return s && s->status ? &*s->status : nullptr;
 }
 
 void Engine::log(std::string text)
@@ -177,13 +194,14 @@ void Engine::install_instance(NodeId id, Instance instance, Policy policy,
         events_.push_back(EngineEvent::node_error(id, *error));
     const bool had_error = slot.error.has_value();
 
-    const auto old = slots_.find(id);
-    if (old == slots_.end()) {
-        slots_.emplace(id, std::move(slot));
+    Slot *old = slots_.find(id);
+    if (!old) {
+        slots_.put(id, std::move(slot));
         return;
     }
-    Slot previous = std::move(old->second);
-    old->second = std::move(slot);
+    slot.routes = std::move(old->routes); // the connections stay, only the instance changes
+    Slot previous = std::move(*old);
+    *old = std::move(slot);
     unlisten_all(id);
     if (previous.error && !had_error)
         events_.push_back(EngineEvent::node_ok(id));
@@ -200,7 +218,7 @@ void Engine::unlisten_all(NodeId id)
 
 void Engine::rebuild_routes()
 {
-    routes_.clear();
+    slots_.for_each([](NodeId, Slot &slot) { slot.routes.clear(); });
     std::vector<Connection> conns = patch_.graph.sorted_connections();
     for (const auto &[owner, hidden] : hidden_.conns)
         conns.insert(conns.end(), hidden.begin(), hidden.end());
@@ -210,23 +228,28 @@ void Engine::rebuild_routes()
     for (const Connection &c : conns)
         for (const PortRef &from :
              emission_ports(c.from)) // what leaves a proxy starts at the outlet inside
-            routes_[from].push_back(c.to);
+            if (Slot *src = slots_.find(from.node)) {
+                if (src->routes.size() <= from.port)
+                    src->routes.resize(from.port + 1u);
+                src->routes[from.port].push_back(c.to);
+            }
 }
 
 void Engine::rebuild_outlet(PortRef from)
 {
-    const auto src = slots_.find(from.node);
-    if (src != slots_.end() && src->second.proxy) {
+    Slot *src = slots_.find(from.node);
+    if (!src)
+        return; // no node, nothing can leave it
+    if (src->proxy) {
         rebuild_routes(); // a proxy's connections start at its `outlet` nodes inside
         return;
     }
     std::vector<PortRef> targets;
     for (const Connection &c : patch_.graph.outgoing(from))
         targets.push_back(c.to);
-    if (targets.empty())
-        routes_.erase(from);
-    else
-        routes_[from] = std::move(targets);
+    if (src->routes.size() <= from.port)
+        src->routes.resize(from.port + 1u);
+    src->routes[from.port] = std::move(targets);
 }
 
 void Engine::start_nodes(std::span<const NodeId> ids)
@@ -268,8 +291,7 @@ std::vector<std::string> Engine::drop_invalid_connections()
 
 LoadReport Engine::load(Patch patch)
 {
-    for (auto &[id, slot] : slots_)
-        stop_slot(slot);
+    slots_.for_each([this](NodeId, Slot &slot) { stop_slot(slot); });
     slots_.clear();
     buses_.clear();
     vars_.clear();
@@ -302,10 +324,10 @@ std::vector<Connection> Engine::recreate(NodeId id)
     const NodeDef def = *cur;
     install(def);
     auto dropped = patch_.graph.retain_connections([this](const Connection &c) {
-        const auto from = slots_.find(c.from.node);
-        const auto to = slots_.find(c.to.node);
-        return from != slots_.end() && c.from.port < from->second.ports.outlets.size() &&
-               to != slots_.end() && c.to.port < to->second.ports.inlets.size();
+        const Slot *from = slots_.find(c.from.node);
+        const Slot *to = slots_.find(c.to.node);
+        return from && c.from.port < from->ports.outlets.size() && to &&
+               c.to.port < to->ports.inlets.size();
     });
     rebuild_routes();
     start_nodes(std::array{id});
@@ -332,9 +354,9 @@ Engine::set_attr(NodeId id, std::string_view name, Value value)
     if (name == "policy") {
         const Symbol *s = value.get_if<Symbol>();
         const auto p = s ? parse_policy(s->view()) : std::nullopt;
-        const auto slot = slots_.find(id);
-        if (p && slot != slots_.end())
-            slot->second.policy = *p;
+        Slot *slot = slots_.find(id);
+        if (p && slot)
+            slot->policy = *p;
         else
             set_error(id, "invalid @policy `" + to_string(value) + "`");
         return std::vector<Connection>{};
@@ -369,10 +391,10 @@ bool Engine::apply_attrs(NodeId id, const Attrs &old_attrs, const Attrs &new_att
         if (name == "policy") {
             const Symbol *s = value.get_if<Symbol>();
             const auto p = s ? parse_policy(s->view()) : std::nullopt;
-            const auto slot = slots_.find(id);
-            if (!p || slot == slots_.end())
+            Slot *slot = slots_.find(id);
+            if (!p || !slot)
                 return false;
-            slot->second.policy = *p;
+            slot->policy = *p;
             continue;
         }
         bool handled = false;
@@ -459,8 +481,8 @@ void Engine::set_meta(PatchMeta meta, std::optional<PanelSettings> panel)
 
 const std::string *Engine::widget(NodeId id) const
 {
-    const auto it = slots_.find(id);
-    return it == slots_.end() || !it->second.widget ? nullptr : &*it->second.widget;
+    const Slot *s = slots_.find(id);
+    return s && s->widget ? &*s->widget : nullptr;
 }
 
 void Engine::ui_input(NodeId id, Value value)
@@ -471,11 +493,11 @@ void Engine::ui_input(NodeId id, Value value)
 
 std::optional<Value> Engine::ui_state(NodeId id)
 {
-    const auto it = slots_.find(id);
-    if (it == slots_.end())
+    Slot *s = slots_.find(id);
+    if (!s)
         return std::nullopt;
     try {
-        return it->second.node->ui_state();
+        return s->node->ui_state();
     } catch (const std::exception &e) { // T7
         set_error(id, e.what());
     } catch (...) {
@@ -495,11 +517,11 @@ std::vector<std::pair<NodeId, Value>> Engine::take_ui_updates()
 
 std::vector<std::pair<NodeId, Value>> Engine::all_ui_states()
 {
-    std::vector<NodeId> ids;
-    for (const auto &[id, slot] : slots_)
+    std::vector<NodeId> ids; // ascending: for_each walks the ids in order
+    slots_.for_each([&ids](NodeId id, const Slot &slot) {
         if (slot.widget)
             ids.push_back(id);
-    std::ranges::sort(ids);
+    });
     std::vector<std::pair<NodeId, Value>> out;
     for (const NodeId id : ids)
         if (auto v = ui_state(id))
@@ -554,11 +576,9 @@ std::expected<NodeDef, EngineError> Engine::remove_node(NodeId id)
         return std::unexpected(from_graph(def.error()));
     drop_children(id);
     forget(id);
-    if (const auto it = slots_.find(id); it != slots_.end()) {
-        Slot slot = std::move(it->second);
-        slots_.erase(it);
+    if (const std::unique_ptr<Slot> slot = slots_.take(id)) {
         unlisten_all(id);
-        stop_slot(slot);
+        stop_slot(*slot);
     }
     ui_dirty_.erase(id);
     rebuild_routes();
@@ -567,17 +587,17 @@ std::expected<NodeDef, EngineError> Engine::remove_node(NodeId id)
 
 std::expected<void, EngineError> Engine::check_ports(PortRef from, PortRef to) const
 {
-    const auto src = slots_.find(from.node);
-    if (src == slots_.end())
+    const Slot *src = slots_.find(from.node);
+    if (!src)
         return std::unexpected(no_node(from.node));
-    const auto dst = slots_.find(to.node);
-    if (dst == slots_.end())
+    const Slot *dst = slots_.find(to.node);
+    if (!dst)
         return std::unexpected(no_node(to.node));
-    if (from.port >= src->second.ports.outlets.size())
+    if (from.port >= src->ports.outlets.size())
         return std::unexpected(EngineError{EngineError::Kind::NoOutlet,
                                            "node " + node_label(from.node) + " has no outlet " +
                                                std::to_string(from.port)});
-    if (to.port >= dst->second.ports.inlets.size())
+    if (to.port >= dst->ports.inlets.size())
         return std::unexpected(EngineError{EngineError::Kind::NoInlet,
                                            "node " + node_label(to.node) + " has no inlet " +
                                                std::to_string(to.port)});
@@ -643,83 +663,86 @@ std::vector<std::pair<TapId, Value>> Engine::take_tap_values()
 
 void Engine::set_error(NodeId id, std::string message)
 {
-    const auto it = slots_.find(id);
-    if (it == slots_.end() || it->second.error == message)
+    if (Slot *s = slots_.find(id))
+        set_error(id, *s, std::move(message));
+}
+
+void Engine::set_error(NodeId id, Slot &slot, std::string message)
+{
+    if (slot.error == message)
         return;
-    it->second.error = message;
+    slot.error = message;
     events_.push_back(EngineEvent::node_error(id, std::move(message)));
 }
 
-std::vector<Emit> Engine::invoke(NodeId id, const std::function<void(Node &, Ctx &)> &f)
-{
-    std::vector<Emit> out;
-    const auto it = slots_.find(id);
-    if (it == slots_.end())
-        return out;
-    Slot &slot = it->second;
-    Ctx ctx(CtxParts{id, slot.generation, slot.inputs, slot.ports, slot.policy, out, sched_,
-                     events_, slot.error, slot.status, ui_dirty_, buses_, vars_, &io_,
-                     &slot.tasks});
-    guarded_call(ctx, [&] { f(*slot.node, ctx); }); // T7
-    return out;
-}
-
-void Engine::push_emits(NodeId from, std::vector<Emit> emits, std::vector<Delivery> &stack)
+void Engine::push_emits(NodeId from, Slot *src, std::vector<Emit> &emits,
+                        std::vector<Delivery> &stack)
 {
     const std::size_t base = stack.size();
-    const auto src = slots_.find(from);
-    const std::size_t n_out = src == slots_.end() ? 0 : src->second.ports.outlets.size();
+    const std::size_t n_out = src ? src->ports.outlets.size() : 0;
     for (Emit &e : emits) {
         if (e.kind == Emit::Kind::Out) {
             if (e.outlet >= n_out) {
-                set_error(from, "internal: emit to nonexistent outlet " + std::to_string(e.outlet));
+                if (src)
+                    set_error(from, *src,
+                              "internal: emit to nonexistent outlet " + std::to_string(e.outlet));
                 continue;
             }
-            const PortRef port{from,
-                               static_cast<std::uint16_t>(std::min<std::size_t>(e.outlet, 0xFFFF))};
             if (!taps_.empty()) {
+                const PortRef port{
+                    from, static_cast<std::uint16_t>(std::min<std::size_t>(e.outlet, 0xFFFF))};
                 if (const auto t = taps_.find(port); t != taps_.end())
                     for (const TapId id : t->second)
                         tap_values_.insert_or_assign(id, e.value);
             }
-            if (const auto r = routes_.find(port); r != routes_.end())
-                for (const PortRef &target : r->second)
-                    stack.emplace_back(PortDelivery{target, e.value});
+            if (e.outlet < src->routes.size()) {
+                const std::vector<PortRef> &targets = src->routes[e.outlet];
+                // a copy for every target but the last, which takes the value itself
+                for (std::size_t i = 0; i + 1 < targets.size(); ++i)
+                    stack.emplace_back(targets[i], e.value, Symbol(), false);
+                if (!targets.empty())
+                    stack.emplace_back(targets.back(), std::move(e.value), Symbol(), false);
+            }
         } else if (const auto b = buses_.find(e.bus); b != buses_.end()) {
+            const Symbol bus = Symbol::intern(e.bus);
             for (const NodeId node : b->second)
-                stack.emplace_back(BusDelivery{node, e.bus, e.value});
+                stack.emplace_back(PortRef{node, 0}, e.value, bus, true);
         }
     }
+    emits.clear();
     // The first emitted, first connected goes on top.
     std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(base), stack.end());
 }
 
-std::vector<Emit> Engine::deliver(PortRef to, Value value)
+void Engine::deliver(PortRef to, Slot &slot, Value &&value, std::vector<Emit> &out)
 {
-    const auto it = slots_.find(to.node);
-    if (it == slots_.end())
-        return {}; // removed while the cascade ran: skipped silently
     const std::size_t inlet = to.port;
-    if (inlet >= it->second.ports.inlets.size()) {
-        set_error(to.node, "no inlet " + std::to_string(inlet));
-        return {};
+    if (inlet >= slot.ports.inlets.size()) {
+        set_error(to.node, slot, "no inlet " + std::to_string(inlet));
+        return;
     }
-    const PortSpec spec = it->second.ports.inlets[inlet];
-    auto coerced = coerce(spec.ty, std::move(value));
-    if (!coerced) {
-        set_error(to.node, "inlet " + std::to_string(inlet) + " `" + spec.name + "` expects " +
-                               std::string(port_type_name(coerced.error().expected)) + ", got " +
-                               std::string(coerced.error().value.type_name()));
-        return {};
+    const PortSpec &spec = slot.ports.inlets[inlet];
+    // `any` takes every value as it is, `number` every number: no round trip through coerce
+    if (spec.ty != PortType::Any && !(spec.ty == PortType::Number && value.is_number())) {
+        auto coerced = coerce(spec.ty, std::move(value));
+        if (!coerced) {
+            set_error(to.node, slot,
+                      "inlet " + std::to_string(inlet) + " `" + spec.name + "` expects " +
+                          std::string(port_type_name(coerced.error().expected)) + ", got " +
+                          std::string(coerced.error().value.type_name()));
+            return;
+        }
+        value = std::move(*coerced);
     }
-    return invoke(to.node, [&](Node &n, Ctx &ctx) { n.on_input(ctx, inlet, std::move(*coerced)); });
+    invoke_into(to.node, slot, out,
+                [&](Node &n, Ctx &ctx) { n.on_input(ctx, inlet, std::move(value)); });
 }
 
 void Engine::cascade(NodeId origin, std::vector<Emit> emits)
 {
     std::vector<Delivery> stack = std::exchange(stack_, {});
     stack.clear();
-    push_emits(origin, std::move(emits), stack);
+    push_emits(origin, slots_.find(origin), emits, stack);
     run_stack(std::move(stack));
 }
 
@@ -727,7 +750,7 @@ void Engine::cascade_from(PortRef to, Value value)
 {
     std::vector<Delivery> stack = std::exchange(stack_, {});
     stack.clear();
-    stack.emplace_back(PortDelivery{to, std::move(value)});
+    stack.emplace_back(to, std::move(value), Symbol(), false);
     run_stack(std::move(stack));
 }
 
@@ -735,50 +758,49 @@ void Engine::run_stack(std::vector<Delivery> stack)
 {
     ++metrics_.cascades;
     std::uint64_t deliveries = 0;
+    // One buffer for what every callback of the cascade emits (taken, not shared: a cascade
+    // started from inside one would get a fresh one).
+    std::vector<Emit> emits = std::exchange(emits_, {});
     while (!stack.empty()) {
-        Delivery d = std::move(stack.back());
+        Delivery &top = stack.back();
+        const PortRef to = top.to;
+        const bool on_bus = top.on_bus;
+        Value value = std::move(top.value);
+        const Symbol bus = top.bus;
         stack.pop_back();
         ++deliveries;
         if (deliveries > limits_.max_deliveries || stack.size() >= limits_.max_stack) {
             ++metrics_.aborted_cascades;
-            const NodeId node = std::visit(
-                [](const auto &x) {
-                    if constexpr (std::is_same_v<std::decay_t<decltype(x)>, PortDelivery>)
-                        return x.to.node;
-                    else
-                        return x.node;
-                },
-                d);
-            set_error(node, "cascade aborted after " + std::to_string(deliveries) +
-                                " deliveries (stack " + std::to_string(stack.size()) +
-                                "): feedback loop?");
+            set_error(to.node, "cascade aborted after " + std::to_string(deliveries) +
+                                   " deliveries (stack " + std::to_string(stack.size()) +
+                                   "): feedback loop?");
             stack.clear();
             break;
         }
-        if (const auto *pd = std::get_if<PortDelivery>(&d)) {
-            if (auto targets = redirect(pd->to)) {
-                // an inlet of a subpatch: on to the `inlet` nodes inside (first copy first)
-                for (auto it = targets->rbegin(); it != targets->rend(); ++it)
-                    stack.emplace_back(PortDelivery{*it, pd->value});
-                continue;
-            }
-        }
-        NodeId node;
-        std::vector<Emit> emits;
-        if (auto *p = std::get_if<PortDelivery>(&d)) {
-            node = p->to.node;
-            emits = deliver(p->to, std::move(p->value));
+        Slot *slot = slots_.find(to.node);
+        if (!slot)
+            continue; // removed while the cascade ran: skipped silently
+        if (on_bus) {
+            invoke_into(to.node, *slot, emits,
+                        [&](Node &n, Ctx &ctx) { n.on_named(ctx, bus.view(), std::move(value)); });
         } else {
-            auto &b = std::get<BusDelivery>(d);
-            node = b.node;
-            emits = invoke(node,
-                           [&](Node &n, Ctx &ctx) { n.on_named(ctx, b.name, std::move(b.value)); });
+            if (slot->proxy) {
+                if (auto targets = redirect(*slot, to)) {
+                    // an inlet of a subpatch: on to the `inlet` nodes inside (first copy first)
+                    for (auto it = targets->rbegin(); it != targets->rend(); ++it)
+                        stack.emplace_back(*it, value, Symbol(), false);
+                    continue;
+                }
+            }
+            deliver(to, *slot, std::move(value), emits);
         }
-        push_emits(node, std::move(emits), stack);
+        push_emits(to.node, slot, emits, stack);
         metrics_.max_stack = std::max(metrics_.max_stack, stack.size());
     }
     metrics_.deliveries += deliveries;
     stack_ = std::move(stack);
+    emits.clear();
+    emits_ = std::move(emits);
 }
 
 void Engine::send(PortRef to, Value value)
@@ -794,8 +816,8 @@ void Engine::send_at(Time at, PortRef to, Value value)
 void Engine::dispatch(Entry entry)
 {
     if (auto *t = std::get_if<TimerEvent>(&entry.event)) {
-        const auto it = slots_.find(t->node);
-        if (it != slots_.end() && it->second.generation == t->generation) {
+        const Slot *slot = slots_.find(t->node);
+        if (slot && slot->generation == t->generation) {
             const std::uint64_t token = t->token;
             auto emits = invoke(t->node, [token](Node &n, Ctx &ctx) { n.on_timer(ctx, token); });
             cascade(t->node, std::move(emits));
@@ -809,8 +831,8 @@ void Engine::dispatch(Entry entry)
 void Engine::handle_inbox(InboxMsg msg)
 {
     if (auto *a = std::get_if<AsyncInbox>(&msg)) {
-        const auto it = slots_.find(a->node);
-        if (it == slots_.end() || it->second.generation != a->generation)
+        const Slot *slot = slots_.find(a->node);
+        if (!slot || slot->generation != a->generation)
             return; // the node is gone or was recreated: the late message is dropped
         auto emits =
             invoke(a->node, [&](Node &n, Ctx &ctx) { n.on_async(ctx, std::move(a->msg)); });

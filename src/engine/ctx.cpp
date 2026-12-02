@@ -48,7 +48,9 @@ bool Ctx::accept(std::size_t inlet, Value v)
 
 void Ctx::emit(std::size_t outlet, Value v)
 {
-    p_.out.push_back({Emit::Kind::Out, outlet, {}, std::move(v)});
+    Emit &e = p_.out.emplace_back();
+    e.outlet = outlet;
+    e.value = std::move(v);
 }
 
 void Ctx::send_bus(std::string_view name, Value v)
