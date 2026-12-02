@@ -488,6 +488,32 @@ private Q_SLOTS:
                 w->poll();
                 QTest::qWait(150);
                 check(w.get(), "panel-mode");
+                // the four states of a note on the panel: N3 of the mock-up
+                w->panel_view()->grab();
+                QTest::mouseDClick(w->panel_view(), Qt::LeftButton, {},
+                                   QPoint(w->panel_view()->width() / 2 - 80, 150));
+                for (int i = 0; i < 40 && !w->panel_view()->note_editor(); ++i) {
+                    w->poll();
+                    QTest::qWait(20);
+                }
+                if (w->panel_view()->note_editor()) {
+                    QTest::qWait(100);
+                    check(w.get(), "note-1-create");
+                    w->panel_view()->note_bar()->size_chosen(2);
+                    QTest::keyClicks(w->panel_view()->note_editor(), "Metronome and noise");
+                    QTest::qWait(100);
+                    check(w.get(), "note-2-edit");
+                    QTest::keyClick(w->panel_view()->note_editor(), Qt::Key_Escape);
+                    for (int i = 0; i < 6; ++i)
+                        w->poll();
+                    QTest::qWait(100);
+                    check(w.get(), "note-3-selected");
+                    w->trigger("view.run_mode"); // lock
+                    w->set_present(true);
+                    QTest::qWait(100);
+                    check(w.get(), "note-4-present");
+                    w->set_present(false);
+                }
                 w->set_mode(ModePill::Mode::Patch);
                 w->poll();
                 QTest::qWait(50);
@@ -769,9 +795,9 @@ private Q_SLOTS:
         QCOMPARE(w->panel_canvas()->selected, std::optional<NodeId>(sl));
         QVERIFY(e.selection == std::set<NodeId>{sl});
         QVERIFY(w->inspector_window()->caption().contains("slider"));
-        // the button for notes is there and waits for M12-05
+        // the button for notes is there; an editor may press it (M12-05)
         QVERIFY(list->note_button() != nullptr);
-        QVERIFY(!list->note_button()->isEnabled());
+        QVERIFY(list->note_button()->isEnabled());
         QTest::mouseClick(list->go_button(), Qt::LeftButton);
         QVERIFY(w->mode() == ModePill::Mode::Patch);
         // a viewer sees the list but cannot flip the flags
@@ -785,6 +811,8 @@ private Q_SLOTS:
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
+        w->activateWindow(); // shortcuts need the active window
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
         w->editor()->add_object("toggle", {0, 0});
         w->poll();
         const NodeId t = *w->editor()->selection.begin();
@@ -803,8 +831,6 @@ private Q_SLOTS:
         QVERIFY(pc->arrange);
         QVERIFY(!w->mode_pill()->run());
         QVERIFY(!w->editor()->run_mode); // the patch's own lock is untouched
-        w->activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(w.get()));
         QTest::keyClick(w.get(), Qt::Key_E, Qt::ControlModifier);
         QVERIFY(!pc->arrange);
         QVERIFY(w->mode_pill()->run());
@@ -812,22 +838,17 @@ private Q_SLOTS:
         QVERIFY(pc->arrange);
         // the right button offers only "Remove from panel": nothing is created from the panel
         QTRY_VERIFY(w->panel_view()->width() > 300);
+        w->panel_view()->grab(); // the sheet is fitted when it is painted
         const Rect r = pc->rect_of(*w->session()->snapshot.node(t));
-        QStringList offered;
-        QTimer::singleShot(150, [&] {
-            for (QWidget *top : QApplication::topLevelWidgets())
-                if (auto *menu = qobject_cast<QMenu *>(top); menu && menu->isVisible()) {
-                    for (QAction *a : menu->actions())
-                        offered << a->text();
-                    menu->close();
-                }
-        });
-        QContextMenuEvent ev(QContextMenuEvent::Mouse,
-                             QPoint(static_cast<int>(r.x + 2), static_cast<int>(r.y + 2)),
-                             w->panel_view()->mapToGlobal(
-                                 QPoint(static_cast<int>(r.x + 2), static_cast<int>(r.y + 2))));
-        QApplication::sendEvent(w->panel_view(), &ev);
+        const QPoint over(static_cast<int>(r.x + 2), static_cast<int>(r.y + 2));
+        const QStringList offered = w->panel_view()->context_actions(over);
         QCOMPARE(offered, QStringList{"Remove from panel"});
+        QVERIFY(w->panel_view()->context_actions(QPoint(5, 5)).isEmpty()); // off the widgets: none
+        QTest::mouseClick(w->mode_pill(), Qt::LeftButton, {},
+                          w->mode_pill()->part_rect(ModePill::Part::Run).center()); // locked again
+        QVERIFY(w->panel_view()->context_actions(over).isEmpty()); // nothing in run mode
+        QTest::mouseClick(w->mode_pill(), Qt::LeftButton, {},
+                          w->mode_pill()->part_rect(ModePill::Part::Run).center());
         // on a viewer's panel nothing is arranged
         auto v = window(protocol::Role::Viewer);
         click_pill(*v, ModePill::Part::Panel);
@@ -989,6 +1010,407 @@ private Q_SLOTS:
         QVERIFY(w->panel_window() == nullptr);
         w->open_panel(false);
         QVERIFY(w->panel_window() != nullptr);
+    }
+
+    // ------------------------------------------------------------------ notes on the panel
+    // (M12-05)
+
+    /// The panel mode, arranged and fitted, ready for double clicks.
+    static void to_arranged_panel(MainWindow &w)
+    {
+        click_pill(w, ModePill::Part::Panel);
+        w.trigger("view.run_mode"); // arrange
+        w.panel_view()->grab();     // fits the sheet
+    }
+    static const protocol::NodeView *the_note(MainWindow &w)
+    {
+        for (const auto &n : w.session()->snapshot.nodes)
+            if (n.ty == "note")
+                return &n;
+        return nullptr;
+    }
+
+    void a_double_click_on_the_sheet_makes_a_note_and_opens_the_editor_over_it()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        to_arranged_panel(*w);
+        QVERIFY(w->panel_view()->note_editor() == nullptr);
+        // not in Arrange nothing happens
+        w->trigger("view.run_mode");
+        QTest::mouseDClick(w->panel_view(), Qt::LeftButton, {}, QPoint(300, 200));
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QVERIFY(the_note(*w) == nullptr);
+        w->trigger("view.run_mode");
+        // a double click on the bare sheet
+        QTest::mouseDClick(w->panel_view(), Qt::LeftButton, {}, QPoint(300, 200));
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->panel_view()->note_editor() != nullptr), 3000);
+        const auto *note = the_note(*w);
+        QVERIFY(note != nullptr);
+        QVERIFY(note->panel.has_value());
+        // at a point of the grid of 20 panel units, 300 wide, one line high
+        QCOMPARE(std::fmod(note->panel->pos[0], 20.0f), 0.0f);
+        QCOMPARE(std::fmod(note->panel->pos[1], 20.0f), 0.0f);
+        QCOMPARE(note->panel->size, (std::array<float, 2>{300, 31}));
+        // the editor lies over the note and says what to do
+        NoteEditor *ed = w->panel_view()->note_editor();
+        const Rect r = w->panel_canvas()->rect_of(*note);
+        QCOMPARE(ed->x(), static_cast<int>(r.x));
+        QCOMPARE(ed->y(), static_cast<int>(r.y));
+        QCOMPARE(ed->width(), static_cast<int>(r.w));
+        QCOMPARE(ed->placeholderText(), QString("Type a note…"));
+        QVERIFY(ed->hasFocus() || ed->isVisible());
+        // the note is selected: the inspector shows it, and the format bar stands over it
+        QCOMPARE(w->panel_canvas()->selected, std::optional<NodeId>(note->id));
+        QVERIFY(w->panel_view()->note_bar()->isVisible());
+        QVERIFY(w->panel_view()->note_bar()->y() < ed->y() ||
+                w->panel_view()->note_bar()->y() > ed->y());
+        QCOMPARE(w->panel_view()->note_bar()->current_size(), 0); // S: a paragraph
+        // write: three lines make the editor grow
+        const int h0 = ed->height();
+        QTest::keyClicks(ed, "Hello");
+        QTest::keyClick(ed, Qt::Key_Return);
+        QTest::keyClicks(ed, "second line");
+        QTest::keyClick(ed, Qt::Key_Return);
+        QTest::keyClicks(ed, "third");
+        QTRY_VERIFY(ed->height() > h0 + 20);
+        // Esc is "done": the text and the measured height are sent
+        QTest::keyClick(ed, Qt::Key_Escape);
+        QVERIFY(w->panel_view()->note_editor() == nullptr);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        const auto *done = the_note(*w);
+        QVERIFY(note_markdown(*done).find("Hello") != std::string::npos);
+        QVERIFY(note_markdown(*done).find("third") != std::string::npos);
+        QVERIFY2(done->panel->size[1] > 60,
+                 qPrintable(QString::number(static_cast<double>(done->panel->size[1]))));
+        QCOMPARE(done->panel->size[0], 300.0f); // the width is the user's
+        // a click anywhere else is "done" too: write again with a double click on the note
+        QTest::mouseDClick(w->panel_view(), Qt::LeftButton, {},
+                           QPoint(static_cast<int>(r.x + 20), static_cast<int>(r.y + 10)));
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->panel_view()->note_editor() != nullptr), 2000);
+        QTest::keyClicks(w->panel_view()->note_editor(), " more");
+        QTest::mouseClick(w->panel_view(), Qt::LeftButton, {},
+                          QPoint(w->panel_view()->width() - 30, w->panel_view()->height() - 30));
+        QVERIFY(w->panel_view()->note_editor() == nullptr);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QVERIFY(note_markdown(*the_note(*w)).find("more") != std::string::npos);
+        // a viewer cannot write on the panel
+        auto v = window(protocol::Role::Viewer);
+        click_pill(*v, ModePill::Part::Panel);
+        QTest::mouseDClick(v->panel_view(), Qt::LeftButton, {}, QPoint(300, 200));
+        QVERIFY(v->panel_view()->note_editor() == nullptr);
+    }
+
+    void the_format_bar_sets_the_size_of_a_paragraph_the_tone_and_deletes_the_note()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        to_arranged_panel(*w);
+        QTest::mouseDClick(w->panel_view(), Qt::LeftButton, {}, QPoint(300, 200));
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->panel_view()->note_editor() != nullptr), 3000);
+        NoteBar *bar = w->panel_view()->note_bar();
+        NoteEditor *ed = w->panel_view()->note_editor();
+        QCOMPARE(bar->size(), QSize(236, 28));
+        // the sizes: S is a paragraph, M ###, L ##, XL #; they act on the paragraph being written
+        QTest::keyClicks(ed, "Title");
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->size_rect(2).center()); // L
+        QCOMPARE(ed->size(), 2);
+        QTest::keyClick(ed, Qt::Key_Return); // a heading is left behind by Enter
+        QTest::keyClicks(ed, "body text");
+        QCOMPARE(ed->size(), 0);
+        QVERIFY(bar->current_size() >= 0);
+        QTest::keyClick(ed, Qt::Key_Escape);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        const auto *n = the_note(*w);
+        QVERIFY2(QString::fromStdString(note_markdown(*n)).startsWith("## Title"),
+                 qPrintable(QString::fromStdString(note_markdown(*n))));
+        QVERIFY(QString::fromStdString(note_markdown(*n)).contains("body text"));
+        QCOMPARE(note_heading_level(note_markdown(*n)), 2);
+        // the four sizes differ clearly: the taller the heading, the taller the text
+        std::vector<double> heights;
+        for (const int level : {0, 3, 2, 1})
+            heights.push_back(
+                note_text_height(QString::fromStdString(note_with_heading("Title", level)), 300));
+        QVERIFY(heights[0] < heights[1] && heights[1] < heights[2] && heights[2] < heights[3]);
+        // not writing, a selected note: the bar stands over it; XL changes its first line
+        const NodeId id = n->id;
+        w->panel_canvas()->selected = id;
+        w->panel_view()->refresh();
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->current_size(), 2); // L: the title is `##`
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->size_rect(3).center());
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QCOMPARE(note_heading_level(note_markdown(*w->session()->snapshot.node(id))), 1);
+        QVERIFY(note_markdown(*w->session()->snapshot.node(id)).find("body text") !=
+                std::string::npos);
+        // the height follows the larger title
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->session()->snapshot.node(id)->panel->size[1] > 60),
+                                 2000);
+        // the tone: three dots, the text, weak and dim
+        QCOMPARE(bar->tone(), QString("text"));
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->tone_rect(1).center());
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QCOMPARE(QString::fromStdString(note_tone(*w->session()->snapshot.node(id))),
+                 QString("weak"));
+        w->panel_view()->refresh();
+        QCOMPARE(bar->tone(), QString("weak"));
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->tone_rect(2).center());
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QCOMPARE(QString::fromStdString(note_tone(*w->session()->snapshot.node(id))),
+                 QString("dim"));
+        // the bin deletes the node; undo brings it back
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->bin_rect().center());
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QVERIFY(w->session()->snapshot.node(id) == nullptr);
+        QVERIFY(!bar->isVisible());
+        w->trigger("edit.undo");
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QVERIFY(w->session()->snapshot.node(id) != nullptr);
+    }
+
+    void a_selected_note_has_a_frame_markers_at_the_sides_and_the_width_in_a_chip()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("note", {0, 0});
+        w->poll();
+        const NodeId id = *w->editor()->selection.begin();
+        w->session()->req(
+            protocol::req::SetAttr{id, "text", Value::string("A note\nof two lines")});
+        w->session()->req(protocol::req::SetPanel{id, PanelPlacement{{100, 80}, {300, 50}}});
+        w->poll();
+        w->poll();
+        to_arranged_panel(*w);
+        auto *pc = w->panel_canvas();
+        const Look look = w->view()->look();
+        const auto selection_pixels = [&](const QRect &around) {
+            const QImage img = w->panel_view()->grab().toImage();
+            int n = 0;
+            for (int y = std::max(0, around.top()); y < std::min(img.height(), around.bottom());
+                 ++y)
+                for (int x = std::max(0, around.left()); x < std::min(img.width(), around.right());
+                     ++x)
+                    n += img.pixelColor(x, y) ==
+                         QColor(look.selection.r, look.selection.g, look.selection.b);
+            return n;
+        };
+        const Rect r = pc->rect_of(*w->session()->snapshot.node(id));
+        const QRect around(static_cast<int>(r.x) - 10, static_cast<int>(r.y) - 10,
+                           static_cast<int>(r.w) + 100, static_cast<int>(r.h) + 20);
+        // not selected: only the dashed frame (translucent), no solid selection colour near it
+        QCOMPARE(selection_pixels(around), 0);
+        // a click selects it: a frame, two markers, a chip with "300 px"
+        QTest::mouseClick(w->panel_view(), Qt::LeftButton, {},
+                          QPoint(static_cast<int>(r.x + 20), static_cast<int>(r.y + 10)));
+        QCOMPARE(pc->selected, std::optional<NodeId>(id));
+        QVERIFY(selection_pixels(around) > 400);
+        QVERIFY(w->panel_view()->note_bar()->isVisible());
+        // the markers change the width
+        const Rect rm = pc->note_marker(*w->session()->snapshot.node(id), false);
+        const QPoint right(static_cast<int>(rm.x + rm.w / 2), static_cast<int>(rm.y + rm.h / 2));
+        QTest::mousePress(w->panel_view(), Qt::LeftButton, {}, right);
+        QTest::mouseMove(w->panel_view(), right + QPoint(60, 0));
+        QTest::mouseRelease(w->panel_view(), Qt::LeftButton, {}, right + QPoint(60, 0));
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        const float width = w->session()->snapshot.node(id)->panel->size[0];
+        QVERIFY2(width > 300, qPrintable(QString::number(static_cast<double>(width))));
+        // the text reflows: the height was measured again
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (w->poll(), w->session()->snapshot.node(id)->panel->size[1] != 50.0f), 2000);
+        // in Present: the text and nothing else, no frame, no bar, no clicks
+        w->trigger("view.run_mode"); // lock
+        w->set_present(true);
+        QVERIFY(w->presenting());
+        QCOMPARE(selection_pixels(QRect(0, 0, w->panel_view()->width(), w->panel_view()->height())),
+                 0);
+        QVERIFY(!w->panel_view()->note_bar()->isVisible());
+        const Rect pr = pc->rect_of(*w->session()->snapshot.node(id));
+        QTest::mouseClick(w->panel_view(), Qt::LeftButton, {},
+                          QPoint(static_cast<int>(pr.x + 20), static_cast<int>(pr.y + 10)));
+        QVERIFY(w->panel_view()->note_editor() == nullptr);
+        w->set_present(false);
+    }
+
+    void the_widgets_window_lists_notes_and_its_note_button_writes_a_new_one()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("note", {0, 0});
+        w->poll();
+        const NodeId id = *w->editor()->selection.begin();
+        w->session()->req(
+            protocol::req::SetAttr{id, "text", Value::string("## Metronome and noise\nbody")});
+        w->poll();
+        click_pill(*w, ModePill::Part::Panel);
+        w->poll();
+        WidgetsList *list = w->widgets_list();
+        QCOMPARE(list->row_count(), std::size_t{1});
+        QCOMPARE(list->row_texts().front(), QString("Metronome and noise")); // its first line
+        // the flag puts it on the panel, 300 wide; its height follows its text at once
+        QVERIFY(list->checkbox(id) != nullptr);
+        list->checkbox(id)->click();
+        for (int i = 0; i < 6; ++i)
+            w->poll();
+        const auto *n = w->session()->snapshot.node(id);
+        QVERIFY(n->panel.has_value());
+        QCOMPARE(n->panel->size[0], 300.0f);
+        w->panel_view()->grab();
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->session()->snapshot.node(id)->panel->size[1] > 40),
+                                 2000);
+        // "+ Note": a new note at the free place, opened for writing
+        QVERIFY(list->note_button()->isEnabled());
+        QTest::mouseClick(list->note_button(), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->panel_view()->note_editor() != nullptr), 3000);
+        int notes = 0;
+        for (const auto &m : w->session()->snapshot.nodes)
+            notes += m.ty == "note";
+        QCOMPARE(notes, 2);
+        // the new note is under the first one with the usual gap
+        float lowest_first = 0;
+        const auto *first = w->session()->snapshot.node(id);
+        lowest_first = first->panel->pos[1] + first->panel->size[1];
+        for (const auto &m : w->session()->snapshot.nodes)
+            if (m.ty == "note" && m.id != id)
+                QVERIFY(m.panel->pos[1] >= lowest_first);
+        QTest::keyClicks(w->panel_view()->note_editor(), "second");
+        QTest::keyClick(w->panel_view()->note_editor(), Qt::Key_Escape);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QCOMPARE(list->row_count(), std::size_t{2});
+        // a viewer has no Note button to press
+        auto v = window(protocol::Role::Viewer);
+        click_pill(*v, ModePill::Part::Panel);
+        v->poll();
+        QVERIFY(!v->widgets_list()->note_button()->isEnabled());
+    }
+
+    void the_inspector_of_a_note_has_text_tone_and_panel_and_no_ports()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("note", {0, 0});
+        w->poll();
+        const NodeId id = *w->editor()->selection.begin();
+        w->session()->req(protocol::req::SetAttr{id, "text", Value::string("# Hello")});
+        w->poll();
+        w->poll();
+        InspectorView *in = w->inspector();
+        QVERIFY(in->note_text_edit() != nullptr);
+        QVERIFY(in->text_edit() == nullptr); // the box text is not a line: the Markdown is a box
+        QCOMPARE(in->note_text_edit()->toPlainText(), QString("# Hello"));
+        QCOMPARE(in->tone_box()->currentText(), QString("text"));
+        QStringList sections;
+        for (QLabel *l : in->findChildren<QLabel *>("section"))
+            sections << l->text();
+        QVERIFY(sections.contains("TEXT") && sections.contains("@TONE") &&
+                sections.contains("PANEL"));
+        QVERIFY(!sections.contains("INLETS") && !sections.contains("OUTLETS")); // no ports
+        // the flag On panel works for a note now
+        QVERIFY(in->on_panel_box() != nullptr);
+        in->on_panel_box()->click();
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QVERIFY(w->session()->snapshot.node(id)->panel.has_value());
+        QCOMPARE(w->session()->snapshot.node(id)->panel->size, (std::array<float, 2>{300, 31}));
+        // the text: Ctrl+Enter sends it
+        in->note_text_edit()->setPlainText("# Changed\nmore");
+        QTest::keyClick(in->note_text_edit(), Qt::Key_Return, Qt::ControlModifier);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QCOMPARE(QString::fromStdString(note_markdown(*w->session()->snapshot.node(id))),
+                 QString("# Changed\nmore"));
+        // the tone: the box sends @tone
+        w->poll();
+        in = w->inspector();
+        in->tone_box()->setCurrentText("dim");
+        QMetaObject::invokeMethod(in->tone_box(), "activated", Q_ARG(int, 2));
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        QCOMPARE(QString::fromStdString(note_tone(*w->session()->snapshot.node(id))),
+                 QString("dim"));
+        // in the patch mode no x/y/w/h; in the panel mode there are, and "Show node in patch"
+        QVERIFY(w->inspector()->panel_field(0) == nullptr);
+        click_pill(*w, ModePill::Part::Panel);
+        w->editor()->selection = {id};
+        w->poll();
+        w->poll();
+        in = w->inspector();
+        QVERIFY(in->panel_field(0) != nullptr);
+        QCOMPARE(in->panel_field(2)->text(), QString("300"));
+        in->panel_field(0)->setText("140");
+        in->panel_field(1)->setText("38");
+        in->panel_field(2)->setText("320");
+        QTest::keyClick(in->panel_field(2), Qt::Key_Return);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        const auto *n = w->session()->snapshot.node(id);
+        QCOMPARE(n->panel->pos, (std::array<float, 2>{140, 38}));
+        QCOMPARE(n->panel->size[0], 320.0f);
+        QVERIFY(w->inspector()->show_in_patch_button() != nullptr);
+        QTest::mouseClick(w->inspector()->show_in_patch_button(), Qt::LeftButton);
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
+        QVERIFY(w->editor()->selection == std::set<NodeId>{id});
+    }
+
+    void the_tone_colours_the_note_on_the_patch_and_a_widget_on_the_panel_has_a_sign_in_the_patch()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        const Look look = w->view()->look();
+        w->editor()->add_object("note", {40, 40});
+        w->poll();
+        const NodeId id = *w->editor()->selection.begin();
+        w->session()->req(protocol::req::SetAttr{id, "text", Value::string("Tone test")});
+        w->session()->req(protocol::req::SetPanel{id, PanelPlacement{{20, 20}, {300, 31}}});
+        w->poll();
+        w->poll();
+        // a note in the patch: its text takes the colour of the tone (the brightest text pixel)
+        const auto brightest = [&](const QImage &img, const QRect &box) {
+            int best = 0;
+            for (int y = box.top(); y < box.bottom(); ++y)
+                for (int x = box.left(); x < box.right(); ++x)
+                    best = std::max(best, img.pixelColor(x, y).lightness());
+            return best;
+        };
+        const Rect r = node_rect(*w->session()->snapshot.node(id), w->editor()->view);
+        const QRect inside(static_cast<int>(r.x) + 16, static_cast<int>(r.y) + 14,
+                           static_cast<int>(r.w) - 32, static_cast<int>(r.h) - 28);
+        const int plain = brightest(w->view()->grab().toImage(), inside);
+        w->session()->req(protocol::req::SetAttr{id, "tone", Value::symbol("dim")});
+        w->poll();
+        w->poll();
+        const int dim = brightest(w->view()->grab().toImage(), inside);
+        QVERIFY2(dim < plain, qPrintable(QStringLiteral("%1 vs %2").arg(dim).arg(plain)));
+        QCOMPARE(plain, QColor(look.text.r, look.text.g, look.text.b).lightness());
+        // a widget on the panel carries a sign of it under its lower right corner in the patch
+        w->editor()->add_object("toggle", {300, 300});
+        w->poll();
+        const NodeId t = *w->editor()->selection.begin();
+        w->editor()->clear_selection();
+        w->poll();
+        const Rect tr = node_rect(*w->session()->snapshot.node(t), w->editor()->view);
+        const QRect under(static_cast<int>(tr.right()) - 14, static_cast<int>(tr.bottom()) + 2, 16,
+                          14);
+        const QImage before = w->view()->grab().toImage();
+        w->session()->place_on_panel(t, {24, 24});
+        w->poll();
+        w->poll();
+        const QImage after = w->view()->grab().toImage();
+        int changed = 0;
+        for (int y = under.top(); y < under.bottom(); ++y)
+            for (int x = under.left(); x < under.right(); ++x)
+                changed += before.pixel(x, y) != after.pixel(x, y);
+        QVERIFY2(changed > 8, qPrintable(QString::number(changed)));
     }
 
     // ------------------------------------------------------------------ the shell (M12-02)

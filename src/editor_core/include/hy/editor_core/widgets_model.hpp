@@ -31,6 +31,25 @@ std::string widget_unit(const Attrs &attrs);
 /// when absent or unknown.
 Rgba widget_color(const Attrs &attrs, Rgba dflt);
 
+// ----------------------------------------------------------------- notes (M12-05)
+
+/// The Markdown of a note: `@text`, else the arguments joined by spaces.
+std::string note_markdown(const protocol::NodeView &n);
+/// What a list shows for a note: its first non-empty line without the heading marks.
+std::string note_title(const protocol::NodeView &n);
+/// `@tone`: `text` (the default), `weak` or `dim`; anything else is `text`.
+std::string note_tone(const protocol::NodeView &n);
+/// The sizes of the format bar of a note: S M L XL are a paragraph, `###`, `##`, `#`.
+inline constexpr int note_size_count = 4;
+/// The heading level (0 = a paragraph, 1…3) a size stands for, and back (levels above 3 count as
+/// XL).
+int note_level_of_size(int size) noexcept;
+int note_size_of_level(int level) noexcept;
+/// The heading level of the first line of a Markdown text (0 = a paragraph).
+int note_heading_level(const std::string &markdown);
+/// The same text with its first line made a heading of `level` (0 = a paragraph).
+std::string note_with_heading(const std::string &markdown, int level);
+
 /// Kinds whose gestures produce values: button toggle number slider knob radio video.
 bool mouse_driven(std::string_view kind) noexcept;
 

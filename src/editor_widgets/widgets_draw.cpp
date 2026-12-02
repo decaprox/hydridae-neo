@@ -643,19 +643,14 @@ void draw_textlog(Ctx &c)
 /// The text of a note: `@text`, else the arguments joined by spaces.
 QString note_text(const NodeView &n)
 {
-    const auto str = [](const Value &v) {
-        if (const auto *s = v.get_if<StringPtr>())
-            return QString::fromStdString(**s);
-        if (const auto *y = v.get_if<Symbol>())
-            return QString::fromStdString(std::string(y->view()));
-        return QString::fromStdString(to_string(v));
-    };
-    if (const auto it = n.attrs.find("text"); it != n.attrs.end())
-        return str(it->second);
-    QStringList parts;
-    for (const Value &a : n.args)
-        parts << str(a);
-    return parts.join(QLatin1Char(' '));
+    return QString::fromStdString(note_markdown(n));
+}
+
+/// The colour a note's `@tone` names on this theme.
+QColor tone_color(const NodeView &n, const Look &look)
+{
+    const std::string tone = note_tone(n);
+    return qc(tone == "weak" ? look.weak : tone == "dim" ? look.dim : look.text);
 }
 
 } // namespace
@@ -680,24 +675,11 @@ QString note_display_markdown(const QString &markdown)
 
 namespace {
 
-/// A Markdown note: a solid frame and the rendered text, clipped to the frame (it never
-/// spills over the neighbours; the canvas also draws notes before every other object).
-void draw_note(Ctx &c)
+/// The Markdown of a note laid out for a width and a font size; a small cache: parsing Markdown on
+/// every repaint would be wasteful.
+QTextDocument *note_document(const QString &text, int w, int px)
 {
-    QColor fill = qc(c.look.node);
-    fill.setAlpha(110);
-    c.p.setBrush(fill);
-    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, c.z)));
-    c.p.drawRect(c.r);
-    const QString text = note_text(c.n);
-    if (text.isEmpty())
-        return;
-    const QRectF in = c.r.adjusted(14 * c.z, 12 * c.z, -14 * c.z, -12 * c.z);
-    if (in.width() < 4 || in.height() < 4)
-        return;
-    // a small cache: parsing Markdown on every repaint would be wasteful
     static std::map<std::tuple<QString, int, int>, std::unique_ptr<QTextDocument>> cache;
-    const int w = static_cast<int>(in.width()), px = std::max(6, static_cast<int>(note_px * c.z));
     const auto key = std::make_tuple(text, w, px);
     auto it = cache.find(key);
     if (it == cache.end()) {
@@ -712,15 +694,39 @@ void draw_note(Ctx &c)
         doc->setDocumentMargin(0);
         it = cache.emplace(key, std::move(doc)).first;
     }
-    c.p.save();
-    c.p.setClipRect(in);
-    c.p.translate(in.topLeft());
+    return it->second.get();
+}
+
+/// Draws `text` into `in`, clipped, in the colour `ink`.
+void draw_note_body(QPainter &p, const QRectF &in, const QString &text, const QColor &ink,
+                    const QColor &link, double z)
+{
+    if (text.isEmpty() || in.width() < 4 || in.height() < 4)
+        return;
+    QTextDocument *doc = note_document(text, static_cast<int>(in.width()),
+                                       std::max(6, static_cast<int>(note_px * z)));
+    p.save();
+    p.setClipRect(in);
+    p.translate(in.topLeft());
     QAbstractTextDocumentLayout::PaintContext ctx;
-    ctx.palette.setColor(QPalette::Text, qc(c.look.text));
-    ctx.palette.setColor(QPalette::Link, qc(c.look.selection));
+    ctx.palette.setColor(QPalette::Text, ink);
+    ctx.palette.setColor(QPalette::Link, link);
     ctx.clip = QRectF(0, 0, in.width(), in.height());
-    it->second->documentLayout()->draw(&c.p, ctx);
-    c.p.restore();
+    doc->documentLayout()->draw(&p, ctx);
+    p.restore();
+}
+
+/// A Markdown note: a solid frame and the rendered text, clipped to the frame (it never
+/// spills over the neighbours; the canvas also draws notes before every other object).
+void draw_note(Ctx &c)
+{
+    QColor fill = qc(c.look.node);
+    fill.setAlpha(110);
+    c.p.setBrush(fill);
+    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, c.z)));
+    c.p.drawRect(c.r);
+    draw_note_body(c.p, c.r.adjusted(14 * c.z, 12 * c.z, -14 * c.z, -12 * c.z), note_text(c.n),
+                   tone_color(c.n, c.look), qc(c.look.selection), c.z);
 }
 
 void draw_logic(Ctx &c)
@@ -863,6 +869,30 @@ double FlashTracker::level(std::uint64_t id, const Value *state)
     }
     active_ = true;
     return t;
+}
+
+void draw_note_text(QPainter &p, const NodeView &n, const QRectF &rect, const Look &look,
+                    double zoom)
+{
+    draw_note_body(
+        p,
+        rect.adjusted(note_pad_x * zoom, note_pad_y * zoom, -note_pad_x * zoom, -note_pad_y * zoom),
+        QString::fromStdString(note_markdown(n)), tone_color(n, look), qc(look.selection), zoom);
+}
+
+double note_text_height(const QString &markdown, double width)
+{
+    if (markdown.trimmed().isEmpty())
+        return note_line_height_units();
+    QTextDocument *doc =
+        note_document(markdown, static_cast<int>(std::max(4.0, width - 2 * note_pad_x)),
+                      static_cast<int>(note_px));
+    return std::max(note_line_height_units(), doc->size().height() + 2 * note_pad_y);
+}
+
+QColor note_tone_color(const std::string &tone, const Look &look)
+{
+    return qc(tone == "weak" ? look.weak : tone == "dim" ? look.dim : look.text);
 }
 
 } // namespace hy::editor_widgets

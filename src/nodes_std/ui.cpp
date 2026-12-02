@@ -177,13 +177,14 @@ private:
 };
 
 /// A text note in Markdown (an editor-only addition, no Rust counterpart): no ports, nothing runs.
-/// The clients draw `@text` (else the arguments) under the other objects.
+/// The clients draw `@text` (else the arguments) under the other objects, in the colour that
+/// `@tone` (`text`, `weak`, `dim`) names; a note can be on the front panel like any widget.
 class Note final : public Node
 {
 public:
     bool on_attr(Ctx &, std::string_view name, const Value &) override
     {
-        return name == "text" || is_presentation(name);
+        return name == "text" || name == "tone" || is_presentation(name);
     }
 };
 
@@ -890,7 +891,7 @@ void register_ui(Registry &r)
                   .with_widget("scope");
           });
     r.add(doc("note", "Text note in Markdown: @text \"# Title\\nbody\" (or the arguments). Drawn "
-                      "under the other objects. @size w h"),
+                      "under the other objects. @size w h @tone text|weak|dim"),
           [](std::span<const Value>, const Attrs &) -> Created {
               return Instance::make<Note>(Ports()).with_widget("note");
           });

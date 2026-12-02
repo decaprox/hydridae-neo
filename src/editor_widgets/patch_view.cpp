@@ -312,6 +312,19 @@ void PatchView::draw_nodes(QPainter &p)
                                   static_cast<qreal>(r.w), static_cast<qreal>(r.h)),
                            Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
             }
+            // a widget on the front panel carries a small sign of it under its lower right corner
+            if (n.panel && n.widget) {
+                const double u = static_cast<double>(v.zoom);
+                const QRectF sign(static_cast<qreal>(r.right()) - 12 * u,
+                                  static_cast<qreal>(r.bottom()) + 4 * u, 12 * u, 10 * u);
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(qc(look_.weak), std::max(1.0, u)));
+                p.drawRect(sign);
+                p.drawLine(QPointF(sign.left(), sign.top() + 3 * u),
+                           QPointF(sign.right(), sign.top() + 3 * u));
+                p.drawLine(QPointF(sign.left() + 4 * u, sign.top() + 3 * u),
+                           QPointF(sign.left() + 4 * u, sign.bottom()));
+            }
             // ports: hot inlets filled, cold ones outlined, outlets filled
             for (std::size_t i = 0; i < n.ports.inlets.size(); ++i) {
                 const Vec2 c = inlet_pos(r, i, n.ports.inlets.size(), v.zoom);

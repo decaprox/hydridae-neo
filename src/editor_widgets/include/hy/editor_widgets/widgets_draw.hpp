@@ -22,6 +22,22 @@ namespace hy::editor_widgets {
 void draw_widget(QPainter &p, const protocol::NodeView &n, const QRectF &rect, const Value *state,
                  const editor::Look &look, double zoom, bool selected = false, double flash = 0);
 
+/// A note as it lies on the panel (M12-05): only the text, in the colour of its `@tone`, inset by
+/// `note_pad_x`/`note_pad_y` panel units; no frame (Arrange draws its own dashed one).
+void draw_note_text(QPainter &p, const protocol::NodeView &n, const QRectF &rect,
+                    const editor::Look &look, double zoom);
+/// How high the text of a note is when laid out for `width` panel units, with the insets: what the
+/// panel sets as its height once the user is done writing. At least one line.
+double note_text_height(const QString &markdown, double width);
+/// The insets of the text of a note on the panel, and the height of one line, in panel units.
+inline constexpr double note_pad_x = 6, note_pad_y = 4;
+inline constexpr double note_line_height_units()
+{
+    return 31;
+}
+/// The colour of a tone (`text`, `weak`, `dim`) on a theme.
+QColor note_tone_color(const std::string &tone, const editor::Look &look);
+
 /// Remembers the last state of buttons and tells how bright each one flashes now: a press (the
 /// state, a counter, changes) lights it and the light fades in 250 ms.
 class FlashTracker

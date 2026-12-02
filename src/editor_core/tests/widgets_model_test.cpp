@@ -161,3 +161,80 @@ TEST_CASE("a number box changes by the drag, finer with shift", "[widgets]")
     WidgetGesture gs("number", {0, 0, 80, 22}, 1, s, 0, F(0), {40, 100});
     REQUIRE(near(gs.on_move({40, 96}, false)->as_f64().value(), 2.0));
 }
+
+// ------------------------------------------------------------------ notes (M12-05)
+
+namespace {
+protocol::NodeView note_node(Attrs attrs, std::vector<Value> args = {})
+{
+    protocol::NodeView n;
+    n.ty = "note";
+    n.widget = "note";
+    n.attrs = std::move(attrs);
+    n.args = std::move(args);
+    return n;
+}
+} // namespace
+
+TEST_CASE("a note's text is @text, else its arguments; the list shows its first line",
+          "[widgets_model]")
+{
+    Attrs a;
+    a["text"] = Value::string("## Metronome and noise\n\nTurn the knob.");
+    const auto n = note_node(a);
+    REQUIRE(note_markdown(n) == "## Metronome and noise\n\nTurn the knob.");
+    REQUIRE(note_title(n) == "Metronome and noise");
+    // without @text the arguments, joined
+    const auto m = note_node({}, {Value::symbol("hello"), Value::string("world")});
+    REQUIRE(note_markdown(m) == "hello world");
+    REQUIRE(note_title(m) == "hello world");
+    // blank lines and marks do not make a title
+    Attrs b;
+    b["text"] = Value::string("\n\n#\n# \n### Third\nx");
+    REQUIRE(note_title(note_node(b)) == "Third");
+    REQUIRE(note_title(note_node({})).empty());
+}
+
+TEST_CASE("@tone is text, weak or dim, and text for anything else", "[widgets_model]")
+{
+    REQUIRE(note_tone(note_node({})) == "text");
+    for (const char *t : {"text", "weak", "dim"}) {
+        Attrs a;
+        a["tone"] = Value::symbol(t);
+        REQUIRE(note_tone(note_node(a)) == t);
+    }
+    Attrs odd;
+    odd["tone"] = Value::symbol("red");
+    REQUIRE(note_tone(note_node(odd)) == "text");
+    Attrs str;
+    str["tone"] = Value::string("dim"); // a string works as a symbol
+    REQUIRE(note_tone(note_node(str)) == "dim");
+}
+
+TEST_CASE("the sizes S M L XL are a paragraph, ###, ## and #", "[widgets_model]")
+{
+    REQUIRE(note_level_of_size(0) == 0);
+    REQUIRE(note_level_of_size(1) == 3);
+    REQUIRE(note_level_of_size(2) == 2);
+    REQUIRE(note_level_of_size(3) == 1);
+    for (int size = 0; size < note_size_count; ++size)
+        REQUIRE(note_size_of_level(note_level_of_size(size)) == size);
+    REQUIRE(note_size_of_level(5) == 3); // deeper headings count as the largest
+    REQUIRE(note_heading_level("plain") == 0);
+    REQUIRE(note_heading_level("# one") == 1);
+    REQUIRE(note_heading_level("### three\nbody") == 3);
+    REQUIRE(note_heading_level("#hash is not a heading") == 0);
+    REQUIRE(note_heading_level("") == 0);
+}
+
+TEST_CASE("a size is put on the first line only", "[widgets_model]")
+{
+    REQUIRE(note_with_heading("Title\nbody", 1) == "# Title\nbody");
+    REQUIRE(note_with_heading("# Title\nbody", 3) == "### Title\nbody");
+    REQUIRE(note_with_heading("## Title\n# keeps", 0) == "Title\n# keeps");
+    REQUIRE(note_with_heading("", 2) == "## ");
+    REQUIRE(note_with_heading("word", 0) == "word");
+    // a size and back leaves the text as it was
+    const std::string text = "Hello there\n\nsecond";
+    REQUIRE(note_with_heading(note_with_heading(text, 2), 0) == text);
+}

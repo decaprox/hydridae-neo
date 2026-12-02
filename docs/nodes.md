@@ -2333,7 +2333,7 @@ Message box: a click (or any input) sends its arguments; `bang` sends a bang, se
 
 `note`
 
-Text note in Markdown: @text "# Title\nbody" (or the arguments). Drawn under the other objects. @size w h
+Text note in Markdown: @text "# Title\nbody" (or the arguments). Drawn under the other objects. @size w h @tone text|weak|dim
 
 No inlets or outlets.
 

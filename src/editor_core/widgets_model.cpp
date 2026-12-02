@@ -184,4 +184,120 @@ std::optional<Value> WidgetGesture::on_release(Vec2 pos)
     return std::nullopt;
 }
 
+// ----------------------------------------------------------------- notes
+
+std::string note_markdown(const protocol::NodeView &n)
+{
+    const auto str = [](const Value &v) {
+        if (const auto *s = v.get_if<StringPtr>())
+            return std::string(**s);
+        if (const auto *y = v.get_if<Symbol>())
+            return std::string(y->view());
+        return to_string(v);
+    };
+    if (const auto it = n.attrs.find("text"); it != n.attrs.end())
+        return str(it->second);
+    std::string out;
+    for (const Value &a : n.args) {
+        if (!out.empty())
+            out += ' ';
+        out += str(a);
+    }
+    return out;
+}
+
+namespace {
+
+/// The length of the heading marks at the start of a line: "## x" -> 3 (marks and the space).
+std::size_t marks_len(const std::string &line, int &level)
+{
+    std::size_t i = 0;
+    while (i < line.size() && line[i] == '#')
+        ++i;
+    level = 0;
+    if (i == 0 || i > 6 || (i < line.size() && line[i] != ' '))
+        return 0;
+    level = static_cast<int>(i);
+    return i < line.size() ? i + 1 : i;
+}
+
+} // namespace
+
+std::string note_title(const protocol::NodeView &n)
+{
+    const std::string md = note_markdown(n);
+    std::size_t pos = 0;
+    while (pos <= md.size()) {
+        const std::size_t end = md.find('\n', pos);
+        std::string line = md.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+        int level = 0;
+        line = line.substr(marks_len(line, level));
+        const auto first = line.find_first_not_of(" \t");
+        if (first != std::string::npos)
+            return line.substr(first);
+        if (end == std::string::npos)
+            break;
+        pos = end + 1;
+    }
+    return {};
+}
+
+std::string note_tone(const protocol::NodeView &n)
+{
+    if (const auto it = n.attrs.find("tone"); it != n.attrs.end()) {
+        const std::string t = text_of(it->second);
+        if (t == "weak" || t == "dim")
+            return t;
+    }
+    return "text";
+}
+
+int note_level_of_size(int size) noexcept
+{
+    switch (size) {
+    case 1:
+        return 3; // M: ###
+    case 2:
+        return 2; // L: ##
+    case 3:
+        return 1; // XL: #
+    default:
+        return 0; // S: a paragraph
+    }
+}
+
+int note_size_of_level(int level) noexcept
+{
+    switch (level) {
+    case 3:
+        return 1;
+    case 2:
+        return 2;
+    case 1:
+        return 3;
+    default:
+        return level > 3 ? 3 : 0;
+    }
+}
+
+int note_heading_level(const std::string &markdown)
+{
+    const std::string line = markdown.substr(0, markdown.find('\n'));
+    int level = 0;
+    marks_len(line, level);
+    return level;
+}
+
+std::string note_with_heading(const std::string &markdown, int level)
+{
+    const std::size_t end = markdown.find('\n');
+    std::string line = markdown.substr(0, end);
+    const std::string rest = end == std::string::npos ? std::string() : markdown.substr(end);
+    int old = 0;
+    line = line.substr(marks_len(line, old));
+    if (level > 0)
+        line = std::string(static_cast<std::size_t>(std::min(level, 6)), '#') + ' ' + line;
+    return line + rest;
+}
+
 } // namespace hy::editor

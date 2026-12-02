@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "note help",
-    "description": "Text note in Markdown: @text \"# Title\\nbody\" (or the arguments). Drawn under the other objects. @size w h",
+    "description": "Text note in Markdown: @text \"# Title\\nbody\" (or the arguments). Drawn under the other objects. @size w h @tone text|weak|dim",
     "saved_with": ""
   },
   "nodes": [

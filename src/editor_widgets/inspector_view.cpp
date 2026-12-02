@@ -1,13 +1,20 @@
 #include "hy/editor_widgets/inspector_view.hpp"
 
+#include <cmath>
+#include <functional>
+
 #include <QCheckBox>
 #include <QFontDatabase>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QVBoxLayout>
 
 #include "hy/editor_core/geometry.hpp"
 #include "hy/editor_core/inspector_model.hpp"
+#include "hy/editor_core/panel_canvas.hpp"
+#include "hy/editor_core/widgets_model.hpp"
 #include "hy/editor_widgets/python_highlighter.hpp"
 
 namespace hy::editor_widgets {
@@ -20,6 +27,41 @@ QString q(const std::string &s)
 {
     return QString::fromStdString(s);
 }
+
+/// x y w h of the place of a node on the panel, if it is there.
+std::optional<std::array<float, 4>> place_of(const NodeView &n)
+{
+    if (!n.panel)
+        return std::nullopt;
+    return std::array<float, 4>{n.panel->pos[0], n.panel->pos[1], n.panel->size[0],
+                                n.panel->size[1]};
+}
+
+/// A plain-text field that says "done" when it loses the focus or gets Ctrl+Enter.
+class CommitEdit : public QPlainTextEdit
+{
+public:
+    using QPlainTextEdit::QPlainTextEdit;
+    std::function<void()> on_commit;
+
+protected:
+    void focusOutEvent(QFocusEvent *e) override
+    {
+        QPlainTextEdit::focusOutEvent(e);
+        if (on_commit)
+            on_commit();
+    }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
+            e->modifiers().testFlag(Qt::ControlModifier)) {
+            if (on_commit)
+                on_commit();
+            return;
+        }
+        QPlainTextEdit::keyPressEvent(e);
+    }
+};
 
 QColor qc(editor::Rgba c)
 {
@@ -100,6 +142,14 @@ void InspectorView::set_look(const Look &look)
     rebuild();
 }
 
+void InspectorView::set_panel_mode(bool on)
+{
+    if (panel_mode_ == on)
+        return;
+    panel_mode_ = on;
+    rebuild();
+}
+
 std::vector<PortRef> InspectorView::watched() const
 {
     return watched_;
@@ -119,12 +169,12 @@ void InspectorView::refresh()
 {
     const auto &snap = ed_->session().snapshot;
     const NodeView *n = ed_->selection.size() == 1 ? snap.node(*ed_->selection.begin()) : nullptr;
-    const bool same = shown_selection_ == ed_->selection &&
-                      shown_connection_ == ed_->selected_connection &&
-                      (!n || (shown_text_ == n->text &&
-                              shown_ports_ == n->ports.inlets.size() + n->ports.outlets.size() &&
-                              shown_on_panel_ == n->panel.has_value() &&
-                              shown_code_ == (has_code(n->ty) ? code_text(*n) : std::string())));
+    const bool same =
+        shown_selection_ == ed_->selection && shown_connection_ == ed_->selected_connection &&
+        (!n || (shown_text_ == n->text &&
+                shown_ports_ == n->ports.inlets.size() + n->ports.outlets.size() &&
+                shown_on_panel_ == n->panel.has_value() && shown_place_ == place_of(*n) &&
+                shown_code_ == (has_code(n->ty) ? code_text(*n) : std::string())));
     // the text field keeps what the user typed while the node did not change
     if (!same)
         rebuild();
@@ -167,6 +217,11 @@ void InspectorView::build()
     root_->addWidget(body_);
     text_ = nullptr;
     code_ = nullptr;
+    note_text_ = nullptr;
+    tone_ = nullptr;
+    panel_fields_ = {};
+    show_in_patch_ = nullptr;
+    shown_place_.reset();
     apply_ = revert_ = earlier_ = later_ = nullptr;
     summary_ = nullptr;
     sends_.clear();
@@ -289,13 +344,38 @@ void InspectorView::build()
         lay->addWidget(doc);
     }
     lay->addWidget(section(body_, QStringLiteral("text")));
-    text_ = new QLineEdit(q(n->text), body_);
-    text_->setEnabled(edit);
-    text_->setFixedHeight(24);
-    lay->addWidget(text_);
+    const bool is_note = n->widget && *n->widget == "note";
+    if (is_note) {
+        // a note: the Markdown in a small box (done on Ctrl+Enter or when it loses the focus), the
+        // tone, and the place on the panel; it has no ports
+        auto *box = new CommitEdit(q(note_markdown(*n)), body_);
+        box->setFixedHeight(56);
+        box->setEnabled(edit);
+        box->on_commit = [this] { apply_note_text(); };
+        note_text_ = box;
+        lay->addWidget(note_text_);
+        lay->addWidget(section(body_, QStringLiteral("@tone")));
+        tone_ = new QComboBox(body_);
+        tone_->addItems({QStringLiteral("text"), QStringLiteral("weak"), QStringLiteral("dim")});
+        tone_->setCurrentText(q(note_tone(*n)));
+        tone_->setEnabled(edit);
+        tone_->setFixedHeight(24);
+        lay->addWidget(tone_);
+        const NodeId id = n->id;
+        connect(tone_, &QComboBox::activated, this, [this, id](int) {
+            ed_->session().req(protocol::req::SetAttr{
+                id, "tone", Value::symbol(tone_->currentText().toStdString())});
+        });
+    } else {
+        text_ = new QLineEdit(q(n->text), body_);
+        text_->setEnabled(edit);
+        text_->setFixedHeight(24);
+        lay->addWidget(text_);
+    }
     shown_on_panel_ = n->panel.has_value();
+    shown_place_ = place_of(*n);
     on_panel_ = nullptr;
-    if (n->widget && *n->widget != "note" && snap.scope.empty()) {
+    if (n->widget && snap.scope.empty()) {
         // a widget property: is it on the front panel?
         lay->addWidget(section(body_, QStringLiteral("panel")));
         on_panel_ = new QCheckBox(QStringLiteral("On panel"), body_);
@@ -303,7 +383,7 @@ void InspectorView::build()
         on_panel_->setEnabled(edit || ed_->session().can_edit());
         lay->addWidget(on_panel_);
         const NodeId id = n->id;
-        const Vec2 size = widget_size(*n);
+        const Vec2 size = is_note ? Vec2{note_width, note_line_height} : widget_size(*n);
         connect(on_panel_, &QCheckBox::clicked, this, [this, id, size](bool on) {
             if (!ed_->session().can_edit())
                 return;
@@ -312,8 +392,38 @@ void InspectorView::build()
             else
                 ed_->session().req(protocol::req::SetPanel{id, std::nullopt});
         });
+        if (panel_mode_ && n->panel) {
+            // in the panel mode: the place of the node on the sheet, x y / w h, and the way back
+            auto *grid = new QWidget(body_);
+            auto *gl = new QGridLayout(grid);
+            gl->setContentsMargins(0, 0, 0, 0);
+            gl->setHorizontalSpacing(6);
+            gl->setVerticalSpacing(6);
+            const char *names[] = {"x", "y", "w", "h"};
+            const auto place = *place_of(*n);
+            for (int i = 0; i < 4; ++i) {
+                auto *cap = new QLabel(QString::fromLatin1(names[i]), grid);
+                cap->setObjectName(QStringLiteral("dim"));
+                auto *field = new QLineEdit(QString::number(static_cast<int>(
+                                                std::lround(place[static_cast<std::size_t>(i)]))),
+                                            grid);
+                field->setFixedHeight(24);
+                field->setEnabled(ed_->session().can_edit());
+                panel_fields_[static_cast<std::size_t>(i)] = field;
+                gl->addWidget(cap, i / 2, (i % 2) * 2);
+                gl->addWidget(field, i / 2, (i % 2) * 2 + 1);
+                connect(field, &QLineEdit::returnPressed, this, [this] { apply_panel_fields(); });
+            }
+            lay->addWidget(grid);
+            show_in_patch_ = new QPushButton(QStringLiteral("Show node in patch"), body_);
+            show_in_patch_->setFixedHeight(24);
+            lay->addWidget(show_in_patch_);
+            connect(show_in_patch_, &QPushButton::clicked, this,
+                    [this, id] { Q_EMIT show_in_patch(id); });
+        }
     }
-    connect(text_, &QLineEdit::returnPressed, this, [this] { apply_text(); });
+    if (text_)
+        connect(text_, &QLineEdit::returnPressed, this, [this] { apply_text(); });
     if (n->error) {
         auto *e = new QLabel(q(*n->error), body_);
         e->setObjectName(QStringLiteral("error")); // the colour comes from the application style
@@ -425,6 +535,35 @@ void InspectorView::build()
         watched_.push_back(PortRef{n->id, static_cast<std::uint16_t>(i)});
     }
     lay->addStretch();
+}
+
+void InspectorView::apply_note_text()
+{
+    if (!note_text_ || ed_->selection.size() != 1 || !ed_->session().can_edit())
+        return;
+    const NodeId id = *ed_->selection.begin();
+    const std::string md = note_text_->toPlainText().toStdString();
+    const NodeView *n = ed_->session().snapshot.node(id);
+    if (n && md != note_markdown(*n))
+        ed_->session().req(protocol::req::SetAttr{id, "text", Value::string(md)});
+}
+
+void InspectorView::apply_panel_fields()
+{
+    if (ed_->selection.size() != 1 || !ed_->session().can_edit())
+        return;
+    std::array<float, 4> v{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        bool ok = false;
+        const double d = panel_fields_[i] ? panel_fields_[i]->text().toDouble(&ok) : 0;
+        if (!ok)
+            return;
+        v[i] = static_cast<float>(std::round(d));
+    }
+    v[2] = std::max(v[2], min_widget_side);
+    v[3] = std::max(v[3], min_widget_side);
+    ed_->session().req(protocol::req::SetPanel{*ed_->selection.begin(),
+                                               PanelPlacement{{v[0], v[1]}, {v[2], v[3]}}});
 }
 
 void InspectorView::apply_text()

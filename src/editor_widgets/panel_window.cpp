@@ -16,6 +16,8 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
+#include "hy/editor_core/widgets_model.hpp"
+
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
@@ -41,15 +43,39 @@ PanelView::PanelView(Editor &editor, PanelCanvas &canvas, QWidget *parent)
     : QWidget(parent)
     , ed_(&editor)
     , pc_(&canvas)
+    , bar_(new NoteBar(this))
 {
     setMinimumSize(240, 160);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    // the format bar of a note: the size of the paragraph, the tone, the bin
+    connect(bar_, &NoteBar::size_chosen, this, [this](int step) {
+        if (note_)
+            note_->set_size(step); // the paragraph being written
+        else if (const auto id = current_note())
+            pc_->set_note_size(*id, step); // the title of the note
+        refresh();
+    });
+    connect(bar_, &NoteBar::tone_chosen, this, [this](const QString &tone) {
+        if (const auto id = current_note())
+            pc_->set_note_tone(*id, tone.toStdString());
+        if (note_)
+            note_->set_tone(tone);
+        update_bar();
+    });
+    connect(bar_, &NoteBar::delete_requested, this, [this] {
+        const auto id = current_note();
+        close_note_editor(false);
+        if (id)
+            pc_->delete_node(*id);
+        refresh();
+    });
 }
 
 void PanelView::set_look(const Look &look)
 {
     look_ = look;
+    bar_->set_look(look);
     update();
 }
 
@@ -58,10 +84,12 @@ void PanelView::set_present(bool on)
     present_ = on;
     pc_->present = on;
     if (on) {
+        close_note_editor(true);
         pc_->arrange = false;
         pc_->selected.reset();
     }
     fit();
+    update_bar(); // no bar while presenting
     update();
 }
 
@@ -79,9 +107,152 @@ void PanelView::resizeEvent(QResizeEvent *)
 
 void PanelView::refresh()
 {
+    pc_->poll(); // a note the user has just made is opened for writing
     if (pc_->number_edit && !number_)
         open_number_editor();
+    if (pc_->note_edit && !note_)
+        open_note_editor();
+    fit_notes();
+    place_note_editor();
+    update_bar();
     update();
+}
+
+// ------------------------------------------------------------------ notes (M12-05)
+
+std::optional<NodeId> PanelView::current_note() const
+{
+    if (pc_->note_edit)
+        return pc_->note_edit;
+    if (pc_->arrange && pc_->selected)
+        if (const auto *n = ed_->session().snapshot.node(*pc_->selected);
+            n && PanelCanvas::is_note(*n))
+            return pc_->selected;
+    return std::nullopt;
+}
+
+void PanelView::open_note_editor()
+{
+    const NodeView *n = ed_->session().snapshot.node(*pc_->note_edit);
+    if (!n) {
+        pc_->cancel_note_edit();
+        return;
+    }
+    if (!n->panel)
+        return; // a note made a moment ago: its place is on its way
+    const Rect r = pc_->rect_of(*n);
+    note_ = std::make_unique<NoteEditor>(QString::fromStdString(note_markdown(*n)), look_,
+                                         static_cast<double>(pc_->zoom), this, true,
+                                         QString::fromStdString(note_tone(*n)));
+    note_->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
+                       static_cast<int>(r.h));
+    note_->show();
+    note_->setFocus();
+    connect(note_.get(), &NoteEditor::finished, this, [this] { close_note_editor(true); });
+    connect(note_.get(), &NoteEditor::content_height_changed, this,
+            [this] { place_note_editor(); });
+    place_note_editor();
+}
+
+void PanelView::place_note_editor()
+{
+    if (!note_ || !pc_->note_edit)
+        return;
+    const NodeView *n = ed_->session().snapshot.node(*pc_->note_edit);
+    if (!n || !n->panel)
+        return;
+    // the editor has the place of the note and grows downwards with the text
+    const Rect r = pc_->rect_of(*n);
+    note_->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
+                       std::max(static_cast<int>(r.h), note_->content_height()));
+}
+
+void PanelView::close_note_editor(bool commit)
+{
+    if (!note_)
+        return;
+    const QString md = note_->markdown();
+    NoteEditor *dying = note_.release(); // not deleted inside its own key handler
+    dying->hide();
+    dying->deleteLater();
+    if (commit && pc_->note_edit) {
+        const NodeView *n = ed_->session().snapshot.node(*pc_->note_edit);
+        // the height of the text as it will be drawn there: what the panel keeps from now on
+        const double w = n && n->panel ? static_cast<double>(n->panel->size[0]) : note_width;
+        pc_->commit_note_edit(md.toStdString(), static_cast<float>(note_text_height(md, w)));
+    } else {
+        pc_->cancel_note_edit();
+    }
+    setFocus();
+    update_bar();
+    update();
+}
+
+// The notes whose height must follow their text (put on the panel, resized, a size chosen).
+void PanelView::fit_notes()
+{
+    // a note put on the panel from elsewhere (the flag of the Widgets window or of the inspector)
+    // has the default size: its height follows its text from the first moment
+    for (const NodeView *n : pc_->panel_nodes())
+        if (PanelCanvas::is_note(*n) && n->panel->size[0] == note_width &&
+            n->panel->size[1] == note_line_height)
+            pc_->fit_requests.insert(n->id);
+    const std::set<NodeId> todo = pc_->fit_requests;
+    for (const NodeId id : todo) {
+        const NodeView *n = ed_->session().snapshot.node(id);
+        if (!n || !PanelCanvas::is_note(*n)) {
+            pc_->fit_requests.erase(id);
+            pc_->fit_text.erase(id);
+            pc_->fit_width.erase(id);
+            continue;
+        }
+        // wait for what the request is about to be in the snapshot (the engine answers a moment
+        // later)
+        if (const auto t = pc_->fit_text.find(id);
+            t != pc_->fit_text.end() && note_markdown(*n) != t->second)
+            continue;
+        if (const auto wd = pc_->fit_width.find(id);
+            wd != pc_->fit_width.end() && n->panel && n->panel->size[0] != wd->second)
+            continue;
+        if (!n->panel || (note_ && pc_->note_edit == id))
+            continue; // not placed yet, or the user is writing: it is measured when done
+        const float h = static_cast<float>(note_text_height(
+            QString::fromStdString(note_markdown(*n)), static_cast<double>(n->panel->size[0])));
+        if (std::fabs(h - n->panel->size[1]) > 0.5f && ed_->session().can_edit())
+            ed_->session().req(
+                protocol::req::SetPanel{id, PanelPlacement{n->panel->pos, {n->panel->size[0], h}}});
+        pc_->fit_requests.erase(id);
+        pc_->fit_text.erase(id);
+        pc_->fit_width.erase(id);
+    }
+}
+
+// The format bar: over the note, or under it when there is no room above.
+void PanelView::update_bar()
+{
+    const auto id = current_note();
+    const NodeView *n = id ? ed_->session().snapshot.node(*id) : nullptr;
+    if (!n || !n->panel || present_) {
+        bar_->hide();
+        return;
+    }
+    const std::string md = note_markdown(*n);
+    bar_->set_state(note_ ? note_->size() : note_size_of_level(note_heading_level(md)),
+                    QString::fromStdString(note_tone(*n)));
+    Rect r = pc_->rect_of(*n);
+    if (const auto live = pc_->live_rect(*n))
+        r = *live;
+    const QSize bs = NoteBar::bar_size();
+    const double h =
+        note_ ? std::max(static_cast<double>(r.h), static_cast<double>(note_->content_height()))
+              : static_cast<double>(r.h);
+    int y = static_cast<int>(r.y) - bs.height() - 6;
+    if (y < 0)
+        y = static_cast<int>(static_cast<double>(r.y) + h) + 6;
+    const int x = std::clamp(static_cast<int>(r.x), 0, std::max(0, width() - bs.width()));
+    bar_->move(x, y);
+    bar_->show();
+    bar_->raise();
 }
 
 namespace {
@@ -128,17 +299,49 @@ void PanelView::paintEvent(QPaintEvent *)
         if (const auto live = pc_->live_rect(*n))
             r = *live;
         const bool sel = pc_->arrange && pc_->selected == n->id;
+        const bool is_note = PanelCanvas::is_note(*n);
         const Value *st = ed_->session().widget_state(n->id);
-        draw_widget(p, *n, qr(r), st, look_, z, sel,
-                    n->widget && (*n->widget == "button" || *n->widget == "message")
-                        ? flash_.level(n->id.v, st)
-                        : 0.0);
-        if (pc_->arrange && !sel) { // every widget shows its frame, so that it can be grabbed
+        if (is_note) { // the text alone, in the colour of its tone (no frame, no fill)
+            if (!(note_ && pc_->note_edit == n->id))
+                draw_note_text(p, *n, qr(r), look_, z);
+        } else {
+            draw_widget(p, *n, qr(r), st, look_, z, sel,
+                        n->widget && (*n->widget == "button" || *n->widget == "message")
+                            ? flash_.level(n->id.v, st)
+                            : 0.0);
+        }
+        if (is_note && sel) { // a selected note: a frame of 1.5 px, markers at the sides, the width
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(qcol(look_.selection), 1.5));
+            p.drawRect(qr(r));
+            for (const bool at_left : {true, false}) {
+                const QRectF m(static_cast<qreal>(at_left ? r.x : r.right()) - 4,
+                               static_cast<qreal>(r.y + r.h / 2) - 4, 8, 8);
+                p.setBrush(qcol(look_.bg));
+                p.drawRect(m);
+            }
+            QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+            f.setPixelSize(11);
+            f.setBold(true);
+            p.setFont(f);
+            const QString chip =
+                QStringLiteral("%1 px").arg(static_cast<int>(std::lround(r.w / pc_->zoom)));
+            const QFontMetrics fm(f);
+            const QRectF cr(static_cast<qreal>(r.right()) + 12,
+                            static_cast<qreal>(r.y + r.h / 2) - 9, fm.horizontalAdvance(chip) + 16,
+                            18);
+            p.setPen(Qt::NoPen);
+            p.setBrush(qcol(look_.selection));
+            p.drawRect(cr);
+            p.setPen(qcol(look_.bg));
+            p.drawText(cr, Qt::AlignCenter, chip);
+        } else if (pc_->arrange &&
+                   !sel) { // every widget shows its frame, so that it can be grabbed
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(qcol(look_.selection, 120), 1, Qt::DashLine));
             p.drawRect(qr(r).adjusted(-2, -2, 2, 2));
         }
-        if (sel) {
+        if (sel && !is_note) {
             p.setPen(Qt::NoPen);
             p.setBrush(qcol(look_.selection));
             p.drawRect(QRectF(static_cast<qreal>(r.right() - 7), static_cast<qreal>(r.bottom() - 7),
@@ -206,23 +409,30 @@ void PanelView::wheelEvent(QWheelEvent *e)
     e->accept();
 }
 
-void PanelView::contextMenuEvent(QContextMenuEvent *e)
+QStringList PanelView::context_actions(const QPoint &pos) const
 {
     // Arrange: take the widget under the pointer off the panel (nothing is created here: a widget
     // gets on the panel from the patch, with the flag On panel)
-    if (!pc_->arrange || !ed_->session().can_edit())
+    if (pc_->arrange && ed_->session().can_edit() && pc_->widget_at(v2(pos)))
+        return {QStringLiteral("Remove from panel")};
+    return {};
+}
+
+void PanelView::contextMenuEvent(QContextMenuEvent *e)
+{
+    if (context_actions(e->pos()).isEmpty())
         return;
-    if (const auto *n = pc_->widget_at(v2(e->pos()))) {
-        const NodeId id = n->id;
-        QMenu menu(this);
-        menu.addAction(QStringLiteral("Remove from panel"), this,
-                       [this, id] { pc_->remove_from_panel(id); });
-        menu.exec(e->globalPos());
-    }
+    const NodeId id = pc_->widget_at(v2(e->pos()))->id;
+    QMenu menu(this);
+    menu.addAction(QStringLiteral("Remove from panel"), this,
+                   [this, id] { pc_->remove_from_panel(id); });
+    menu.exec(e->globalPos());
 }
 
 void PanelView::mousePressEvent(QMouseEvent *e)
 {
+    if (note_) // a click anywhere else is "done"
+        close_note_editor(true);
     if (number_) {
         QLineEdit *dying = number_.release();
         dying->hide();

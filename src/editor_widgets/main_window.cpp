@@ -188,6 +188,13 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     shell_->log_mark()->set_lines({});
     inspector_ = new InspectorView(*editor_, inspector_scroll_);
     inspector_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+    inspector_->set_panel_mode(mode_ == ModePill::Mode::Panel);
+    connect(inspector_, &InspectorView::show_in_patch, this, [this](NodeId id) {
+        set_mode(ModePill::Mode::Patch);
+        if (editor_ && view_)
+            editor_->focus_node(
+                id, {static_cast<float>(view_->width()), static_cast<float>(view_->height())});
+    });
     inspector_scroll_->setWidget(inspector_);
     inspector_->show(); // created after the window was shown
     had_target_ = true; // the first poll folds the window while nothing is selected
@@ -252,6 +259,8 @@ void MainWindow::apply_mode()
         inspector_window_->set_collapsed(!had_target_);
     }
     shell_->mode_pill()->set_mode(mode_);
+    if (inspector_)
+        inspector_->set_panel_mode(panel);
 }
 
 QString MainWindow::layout_key(const FloatingWindow *w) const
@@ -470,6 +479,11 @@ void MainWindow::build_windows()
         editor_->selection = {id}; // the inspector shows it
     });
     connect(widgets_, &WidgetsList::go_to_patch, this, [this] { set_mode(ModePill::Mode::Patch); });
+    connect(widgets_, &WidgetsList::note_requested, this, [this] {
+        // a note at the free place under the other objects, then opened for writing
+        if (panel_canvas_)
+            panel_canvas_->new_note_free();
+    });
 
     // the full log: hidden until View → Log window (the log in the corner of the canvas shows only
     // the last lines, M12-02)
@@ -952,6 +966,7 @@ void MainWindow::poll()
         widgets_->set_rows(panel_canvas_->widget_rows());
         widgets_->set_selected(panel_canvas_->selected);
         widgets_->set_editable(session_->can_edit());
+        widgets_->set_note_enabled(session_->can_edit());
     }
     if (inspector_) { // it follows the local selection too
         inspector_->refresh();

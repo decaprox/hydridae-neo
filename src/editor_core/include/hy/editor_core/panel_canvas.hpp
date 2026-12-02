@@ -3,7 +3,10 @@
 // of the panel is fitted into the view (`fit`), the wheel zooms, the left button pans. Qt-free.
 #pragma once
 
+#include <map>
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "hy/editor_core/editor.hpp"
@@ -17,6 +20,8 @@ inline constexpr float panel_margin = 10;
 inline constexpr float min_sheet_w = 600, min_sheet_h = 400;
 /// The step of the dot grid of Arrange, in panel units.
 inline constexpr float panel_grid = 20;
+/// A note on the panel: the width it gets, the height of one line, the least width (panel units).
+inline constexpr float note_width = 300, note_line_height = 31, note_min_width = 40;
 
 /// A widget of the patch for the "Widgets" window (M12-04).
 struct WidgetRow
@@ -63,7 +68,7 @@ public:
     /// The widgets of the patch (not the notes) for the "Widgets" window, in id order.
     std::vector<WidgetRow> widget_rows() const;
 
-    /// The nodes that are on the panel, in id order.
+    /// The nodes that are on the panel, in id order; the notes first: they lie under the others.
     std::vector<const protocol::NodeView *> panel_nodes() const;
     /// The widget under the point (the topmost), or nullptr.
     const protocol::NodeView *widget_at(Vec2 pos) const { return hit(pos); }
@@ -82,9 +87,39 @@ public:
     bool put_on_panel(NodeId id);
     bool remove_from_panel(NodeId id);
 
+    // ------------------------------------------------------------- notes (M12-05)
+    /// The note being written in place: the view opens the editor over it. The answer is
+    /// `commit_note_edit` with the Markdown and the height of the text, or `cancel_note_edit`.
+    std::optional<NodeId> note_edit;
+    void commit_note_edit(const std::string &markdown, float height);
+    void cancel_note_edit() { note_edit.reset(); }
+    /// A new note at a point of the screen (a double click on the sheet in Arrange): a node `note`
+    /// is made in the patch, below everything, put on the panel at the grid point, and opened for
+    /// writing. Or at the free place under the other objects (the Note button of Widgets).
+    bool new_note_at(Vec2 screen);
+    bool new_note_free();
+    /// Takes the note the engine has just created for the user (the view calls it on every
+    /// refresh).
+    void poll();
+    /// `@tone` of a note: `text`, `weak` or `dim`.
+    bool set_note_tone(NodeId id, const std::string &tone);
+    /// The size of the first line of a note (0..3 for S M L XL), for a note not being written.
+    bool set_note_size(NodeId id, int size);
+    /// The bin of the format bar: the node goes (undo brings it back).
+    bool delete_node(NodeId id);
+    /// Notes whose height must follow their text: the view measures them and sends `SetPanel`.
+    /// A request waits for what it was made for to reach the snapshot: the new text of a note
+    /// whose size was chosen (`fit_text`), the new width of a note resized (`fit_width`).
+    std::set<NodeId> fit_requests;
+    std::map<NodeId, std::string> fit_text;
+    std::map<NodeId, float> fit_width;
+    /// The side markers of a selected note, which change its width.
+    Rect note_marker(const protocol::NodeView &n, bool left) const;
+    static bool is_note(const protocol::NodeView &n) { return n.widget && *n.widget == "note"; }
+
     struct Drag
     {
-        enum class Kind { None, Move, Resize, Pan } kind = Kind::None;
+        enum class Kind { None, Move, Resize, Pan, WidthLeft, WidthRight } kind = Kind::None;
         Vec2 start;
         Vec2 now;
         Vec2 base_pos, base_size;

@@ -45,6 +45,7 @@ struct Rig
         step();
         return id;
     }
+    void release_all() { pc.release({0, 0}); }
     Vec2 centre(NodeId id)
     {
         const Rect r = pc.rect_of(*s.snapshot.node(id));
@@ -168,10 +169,13 @@ TEST_CASE("the Widgets window lists the widgets of the patch, with the flag On p
     const NodeId sl = *r.ed.selection.begin();
     r.ed.add_object("print", {0, 200}); // not a widget
     r.step();
-    r.ed.add_object("note # hello", {0, 300}); // a note is not a widget of the panel yet
+    r.ed.add_object("note # hello", {0, 300}); // a note is a row like the widgets (M12-05)
     r.step();
     const auto rows = r.pc.widget_rows();
-    REQUIRE(rows.size() == 2);
+    REQUIRE(rows.size() == 3);
+    REQUIRE(rows[2].kind == "note");
+    REQUIRE(rows[2].text == "hello"); // the first line of its text, without the heading mark
+    REQUIRE_FALSE(rows[2].on_panel);
     REQUIRE(rows[0].id == k);
     REQUIRE(rows[0].kind == "knob");
     REQUIRE(rows[0].on_panel);
@@ -275,4 +279,206 @@ TEST_CASE("a viewer neither arranges nor, without the engine's permission, opera
     s2.poll();
     a.flush();
     REQUIRE(a.s.ui_states.at(t) == Value::from(false));
+}
+
+// ------------------------------------------------------------------ notes (M12-05)
+
+TEST_CASE("a note on the panel lies under the other widgets and is not operated", "[panel][note]")
+{
+    Rig r;
+    const NodeId t = r.widget("toggle", 100, 50, 24, 24);
+    const NodeId n = r.widget("note # hello", 90, 40, 300, 40); // under the toggle
+    const auto nodes = r.pc.panel_nodes();
+    REQUIRE(nodes.size() == 2);
+    REQUIRE(nodes[0]->id == n); // the note first: drawn first, hit last
+    REQUIRE(nodes[1]->id == t);
+    REQUIRE(r.pc.widget_at(r.centre(t))->id == t);
+    // a click on the note operates nothing and Arrange selects it
+    const Vec2 outside_toggle{r.pc.rect_of(*r.s.snapshot.node(n)).x + 200,
+                              r.pc.rect_of(*r.s.snapshot.node(n)).y + 10};
+    r.pc.press(outside_toggle, true);
+    r.pc.release(outside_toggle);
+    r.flush();
+    REQUIRE_FALSE(r.pc.selected.has_value());
+    r.pc.arrange = true;
+    r.pc.press(outside_toggle, true);
+    r.pc.release(outside_toggle);
+    REQUIRE(r.pc.selected == std::optional<NodeId>(n));
+    REQUIRE(r.ed.selection == std::set<NodeId>{n});
+}
+
+TEST_CASE("a note gets on the panel from the patch with the flag, 300 wide, one line high",
+          "[panel][note]")
+{
+    Rig r;
+    REQUIRE(r.ed.add_object("note # hi", {0, 0}));
+    r.step();
+    const NodeId n = *r.ed.selection.begin();
+    REQUIRE(r.pc.put_on_panel(n));
+    r.step();
+    r.step();
+    const auto *node = r.s.snapshot.node(n);
+    REQUIRE(node->panel.has_value());
+    REQUIRE(node->panel->size == std::array<float, 2>{note_width, note_line_height});
+    REQUIRE(r.pc.fit_requests.contains(n)); // its height follows the text: the view measures
+    // the Widgets window lists it with the first line of its text
+    const auto rows = r.pc.widget_rows();
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows[0].kind == "note");
+    REQUIRE(rows[0].on_panel);
+    REQUIRE(r.pc.remove_from_panel(n));
+}
+
+TEST_CASE("a double click on the bare sheet makes a note at the grid and opens it for writing",
+          "[panel][note]")
+{
+    Rig r;
+    // not in Arrange: nothing
+    r.pc.press({123, 57}, true, true);
+    r.step();
+    REQUIRE(r.pc.panel_nodes().empty());
+    r.pc.arrange = true;
+    r.widget("slider", 400, 300, 100, 22); // something else on the sheet
+    r.pc.press({123, 57}, true, true);     // panel point (113, 47): the grid of 20
+    r.release_all();
+    r.step();
+    r.step();
+    r.step();
+    r.pc.poll();
+    // a node `note` is in the patch (under everything else), on the panel at the grid point
+    const protocol::NodeView *note = nullptr;
+    for (const protocol::NodeView &n : r.s.snapshot.nodes)
+        if (n.ty == "note")
+            note = &n;
+    REQUIRE(note != nullptr);
+    REQUIRE(note->panel.has_value());
+    REQUIRE(note->panel->pos == std::array<float, 2>{120, 40});
+    REQUIRE(note->panel->size == std::array<float, 2>{note_width, note_line_height});
+    // selected, and opened for writing (the view opens the editor)
+    REQUIRE(r.pc.selected == std::optional<NodeId>(note->id));
+    REQUIRE(r.pc.note_edit == std::optional<NodeId>(note->id));
+    REQUIRE(r.ed.selection == std::set<NodeId>{note->id});
+    // done writing: the text and the measured height are sent
+    r.pc.commit_note_edit("# Hello\nworld", 77);
+    r.step();
+    r.step();
+    REQUIRE(r.pc.note_edit == std::nullopt);
+    const protocol::NodeView *done = r.s.snapshot.node(note->id);
+    REQUIRE(note_markdown(*done) == "# Hello\nworld");
+    REQUIRE(done->panel->size == std::array<float, 2>{note_width, 77});
+    REQUIRE(done->panel->pos == std::array<float, 2>{120, 40}); // it did not move
+    // a viewer cannot make one
+    LoopbackTransport t2(r.hub, r.engine, 2, Role::Viewer);
+    client::Session s2(t2, "v");
+    Editor ed2(s2);
+    PanelCanvas pc2(ed2);
+    s2.poll();
+    ed2.sync();
+    pc2.arrange = true;
+    REQUIRE_FALSE(pc2.new_note_at({200, 200}));
+    REQUIRE_FALSE(pc2.new_note_free());
+}
+
+TEST_CASE("a double click on a note in Arrange writes it; the Note button puts one below the rest",
+          "[panel][note]")
+{
+    Rig r;
+    r.pc.arrange = true;
+    const NodeId n = r.widget("note # hi", 40, 40, 300, 40);
+    r.pc.press(r.centre(n), true, true);
+    REQUIRE(r.pc.note_edit == std::optional<NodeId>(n));
+    r.pc.cancel_note_edit();
+    REQUIRE_FALSE(r.pc.note_edit.has_value());
+    // a double click on another widget writes nothing
+    const NodeId s = r.widget("slider", 40, 200, 140, 22);
+    r.pc.press(r.centre(s), true, true);
+    REQUIRE_FALSE(r.pc.note_edit.has_value());
+    // the button of the Widgets window: at the free place under everything, no click point needed
+    r.pc.arrange = false;
+    REQUIRE(r.pc.new_note_free());
+    r.step();
+    r.step();
+    r.step();
+    r.pc.poll();
+    REQUIRE(r.pc.note_edit.has_value());
+    const protocol::NodeView *made = r.s.snapshot.node(*r.pc.note_edit);
+    REQUIRE(made != nullptr);
+    REQUIRE(made->panel->pos[0] == 20);
+    REQUIRE(made->panel->pos[1] == 200 + 22 + 24); // under the slider with the usual gap
+}
+
+TEST_CASE("tone, size and the bin of the format bar", "[panel][note]")
+{
+    Rig r;
+    const NodeId n = r.widget("note # hi", 40, 40, 300, 40);
+    REQUIRE(r.pc.set_note_tone(n, "weak"));
+    REQUIRE_FALSE(r.pc.set_note_tone(n, "red"));
+    r.step();
+    r.step();
+    REQUIRE(note_tone(*r.s.snapshot.node(n)) == "weak");
+    // a size changes the first line only and asks the view to measure the note again
+    r.s.req(protocol::req::SetAttr{n, "text", Value::string("Title\nbody")});
+    r.step();
+    r.step();
+    REQUIRE(r.pc.set_note_size(n, 3)); // XL: #
+    r.step();
+    r.step();
+    REQUIRE(note_markdown(*r.s.snapshot.node(n)) == "# Title\nbody");
+    REQUIRE(r.pc.fit_requests.contains(n));
+    REQUIRE(r.pc.set_note_size(n, 0)); // S: a paragraph again
+    r.step();
+    r.step();
+    REQUIRE(note_markdown(*r.s.snapshot.node(n)) == "Title\nbody");
+    REQUIRE_FALSE(r.pc.set_note_size(r.widget("slider", 0, 0, 10, 10), 1)); // not a note
+    // the bin deletes the node, and undo brings it back
+    r.pc.selected = n;
+    REQUIRE(r.pc.delete_node(n));
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.node(n) == nullptr);
+    REQUIRE_FALSE(r.pc.selected.has_value());
+    r.ed.undo();
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.node(n) != nullptr);
+}
+
+TEST_CASE("the side markers of a selected note change its width, the left one moves its edge",
+          "[panel][note]")
+{
+    Rig r;
+    r.pc.arrange = true;
+    const NodeId n = r.widget("note # hi", 100, 100, 300, 40);
+    r.pc.press(r.centre(n), true); // select it
+    r.pc.release(r.centre(n));
+    REQUIRE(r.pc.selected == std::optional<NodeId>(n));
+    // the right marker: 50 units wider
+    const Rect rm = r.pc.note_marker(*r.s.snapshot.node(n), false);
+    const Vec2 right{rm.x + rm.w / 2, rm.y + rm.h / 2};
+    r.pc.press(right, true);
+    r.pc.move({right.x + 50, right.y});
+    const auto live = r.pc.live_rect(*r.s.snapshot.node(n));
+    REQUIRE(live.has_value());
+    REQUIRE(live->w == 350);
+    r.pc.release({right.x + 50, right.y});
+    r.step();
+    REQUIRE(r.s.snapshot.node(n)->panel->size == std::array<float, 2>{350, 40});
+    REQUIRE(r.s.snapshot.node(n)->panel->pos == std::array<float, 2>{100, 100});
+    REQUIRE(r.pc.fit_requests.contains(n)); // the text reflows: the height follows
+    // the left marker: the left edge moves, the right one stays
+    const Rect lm = r.pc.note_marker(*r.s.snapshot.node(n), true);
+    const Vec2 left{lm.x + lm.w / 2, lm.y + lm.h / 2};
+    r.pc.press(left, true);
+    r.pc.move({left.x - 40, left.y});
+    r.pc.release({left.x - 40, left.y});
+    r.step();
+    REQUIRE(r.s.snapshot.node(n)->panel->pos[0] == 60);
+    REQUIRE(r.s.snapshot.node(n)->panel->size[0] == 390);
+    // never narrower than the least width
+    const Rect rm2 = r.pc.note_marker(*r.s.snapshot.node(n), false);
+    const Vec2 right2{rm2.x + rm2.w / 2, rm2.y + rm2.h / 2};
+    r.pc.press(right2, true);
+    r.pc.release({right2.x - 5000, right2.y});
+    r.step();
+    REQUIRE(r.s.snapshot.node(n)->panel->size[0] == note_min_width);
 }

@@ -11,6 +11,8 @@
 
 #include "hy/editor_core/look.hpp"
 #include "hy/editor_core/panel_canvas.hpp"
+#include "hy/editor_widgets/note_bar.hpp"
+#include "hy/editor_widgets/note_editor.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 class QLineEdit;
@@ -24,6 +26,9 @@ public:
     PanelView(editor::Editor &editor, editor::PanelCanvas &canvas, QWidget *parent = nullptr);
     void set_look(const editor::Look &look);
     QLineEdit *number_editor() const noexcept { return number_.get(); }
+    /// The editor of a note being written in place (M12-05), and the format bar over the note.
+    NoteEditor *note_editor() const noexcept { return note_.get(); }
+    NoteBar *note_bar() const noexcept { return bar_; }
     void refresh();
     /// Whether the corner of the view says which mode it is in (only in the window of its own,
     /// which has no switch; never while presenting).
@@ -36,6 +41,9 @@ public:
     void set_present(bool on);
     bool presenting() const noexcept { return present_; }
     editor::PanelCanvas &canvas() noexcept { return *pc_; }
+    /// What the right button offers at a point: "Remove from panel" over a widget in Arrange, and
+    /// nothing else (a widget gets on the panel from the patch; nothing is created here).
+    QStringList context_actions(const QPoint &pos) const;
     /// The pixels around the sheet that the rulers need (left and above).
     static constexpr float ruler_margin = 44;
 
@@ -51,6 +59,12 @@ protected:
 
 private:
     void open_number_editor();
+    void open_note_editor();
+    void close_note_editor(bool commit);
+    void place_note_editor();
+    void fit_notes();
+    void update_bar();
+    std::optional<NodeId> current_note() const;
     void fit();
     void draw_rulers(QPainter &p);
 
@@ -59,6 +73,8 @@ private:
     editor::PanelCanvas *pc_;
     editor::Look look_ = editor::Look::dark();
     std::unique_ptr<QLineEdit> number_;
+    std::unique_ptr<NoteEditor> note_;
+    NoteBar *bar_;
     bool hint_ = false;
     bool present_ = false;
 };

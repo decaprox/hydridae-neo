@@ -4,7 +4,11 @@
 // document. Compact: 12 px text, fields and rows 24 px, sections told by dim capitals.
 #pragma once
 
+#include <array>
+#include <optional>
+
 #include <QCheckBox>
+#include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -46,11 +50,28 @@ public:
     QLineEdit *send_field(std::size_t i) const;
     /// The live value text of outlet `i`.
     QString outlet_value(std::size_t i) const;
+    // a note has no ports: its text, its tone and its place on the panel (M12-05)
+    QPlainTextEdit *note_text_edit() const noexcept { return note_text_; }
+    QComboBox *tone_box() const noexcept { return tone_; }
+    /// The fields x, y, w, h of the place on the panel (0..3), in the panel mode for a node that is
+    /// on the panel; nullptr elsewhere. "Show node in patch" leaves the panel for the node.
+    QLineEdit *panel_field(int i) const
+    {
+        return i >= 0 && i < 4 ? panel_fields_[static_cast<std::size_t>(i)] : nullptr;
+    }
+    QPushButton *show_in_patch_button() const noexcept { return show_in_patch_; }
+    void set_panel_mode(bool on);
     QPushButton *earlier_button() const noexcept { return earlier_; }
     QPushButton *later_button() const noexcept { return later_; }
 
+Q_SIGNALS:
+    /// "Show node in patch": the panel mode ends and the patch centres on the node.
+    void show_in_patch(NodeId id);
+
 private:
     void rebuild();
+    void apply_note_text();
+    void apply_panel_fields();
     void build();
     void apply_text();
     void apply_code();
@@ -65,6 +86,12 @@ private:
     QLineEdit *text_ = nullptr;
     QCheckBox *on_panel_ = nullptr;
     QPlainTextEdit *code_ = nullptr;
+    QPlainTextEdit *note_text_ = nullptr;
+    QComboBox *tone_ = nullptr;
+    std::array<QLineEdit *, 4> panel_fields_{};
+    QPushButton *show_in_patch_ = nullptr;
+    bool panel_mode_ = false;
+    std::optional<std::array<float, 4>> shown_place_; // x y w h of the panel place being shown
     QPushButton *apply_ = nullptr, *revert_ = nullptr, *earlier_ = nullptr, *later_ = nullptr;
     std::vector<QLineEdit *> sends_;
     std::vector<QLabel *> values_;

@@ -1,7 +1,9 @@
 #include "hy/editor_widgets/note_editor.hpp"
 
+#include <QAbstractTextDocumentLayout>
 #include <QKeyEvent>
 
+#include "hy/editor_core/widgets_model.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 #include <QRegularExpression>
 #include <QTextBlock>
@@ -11,13 +13,13 @@
 namespace hy::editor_widgets {
 
 NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double zoom,
-                       QWidget *parent)
+                       QWidget *parent, bool panel, const QString &tone)
     : QTextEdit(parent)
     , base_px_(14 * zoom)
+    , look_(look)
+    , panel_(panel)
+    , zoom_(zoom)
 {
-    const auto css = [](editor::Rgba c) {
-        return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.r).arg(c.g).arg(c.b).arg(c.a / 255.0);
-    };
     setObjectName(QStringLiteral("noteeditor"));
     setAcceptRichText(true);
     setFrameShape(QFrame::NoFrame);
@@ -26,14 +28,48 @@ NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double
     document()->setDefaultFont(f);
     setFont(f);
     document()->setDocumentMargin(0);
-    setStyleSheet(QStringLiteral("QTextEdit#noteeditor { background: %1; color: %2; border: 1px "
-                                 "solid %3; padding: %5px %6px; selection-background-color: %3; "
-                                 "selection-color: %4; }")
-                      .arg(css(look.node), css(look.text), css(look.selection), css(look.bg))
-                      .arg(static_cast<int>(12 * zoom))
-                      .arg(static_cast<int>(14 * zoom)));
+    if (panel_) {
+        setPlaceholderText(QStringLiteral("Type a note…"));
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
+    style(tone);
     setMarkdown(note_display_markdown(markdown));
     moveCursor(QTextCursor::End);
+    if (panel_)
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, [this] { Q_EMIT content_height_changed(); });
+}
+
+void NoteEditor::style(const QString &tone)
+{
+    const auto css = [](editor::Rgba c) {
+        return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.r).arg(c.g).arg(c.b).arg(c.a / 255.0);
+    };
+    const editor::Rgba ink = tone == QStringLiteral("weak")  ? look_.weak
+                             : tone == QStringLiteral("dim") ? look_.dim
+                                                             : look_.text;
+    // on the panel the text has small insets (as drawn there) and the frame is 1.5 px thick
+    const int px = static_cast<int>((panel_ ? 4 : 12) * zoom_);
+    const int py = static_cast<int>((panel_ ? 6 : 14) * zoom_);
+    setStyleSheet(QStringLiteral("QTextEdit#noteeditor { background: %1; color: %2; border: %7px "
+                                 "solid %3; padding: %5px %6px; selection-background-color: %3; "
+                                 "selection-color: %4; }")
+                      .arg(css(look_.node), css(ink), css(look_.selection), css(look_.bg))
+                      .arg(px)
+                      .arg(py)
+                      .arg(panel_ ? QStringLiteral("1.5") : QStringLiteral("1")));
+}
+
+void NoteEditor::set_tone(const QString &tone)
+{
+    style(tone);
+}
+
+int NoteEditor::content_height() const
+{
+    const int pad = static_cast<int>((panel_ ? 4 : 12) * zoom_);
+    return static_cast<int>(document()->size().height()) + 2 * pad + 3;
 }
 
 QString NoteEditor::markdown() const
@@ -73,17 +109,9 @@ bool NoteEditor::markdown_shortcut()
         c.beginEditBlock();
         c.movePosition(QTextCursor::StartOfBlock, QTextCursor::KeepAnchor);
         c.removeSelectedText();
-        QTextBlockFormat bf = c.blockFormat();
-        bf.setHeadingLevel(level);
-        c.setBlockFormat(bf);
-        QTextCharFormat cf;
-        static const double scale[] = {1.0, 1.6, 1.35, 1.15};
-        cf.setProperty(QTextFormat::FontPixelSize, static_cast<int>(base_px_ * scale[level]));
-        cf.setFontWeight(QFont::Bold);
-        c.setBlockCharFormat(cf);
+        apply_heading(c, level);
         c.endEditBlock();
         setTextCursor(c);
-        setCurrentCharFormat(cf);
         return true;
     }
     if (bullet.match(before).hasMatch() || number.match(before).hasMatch()) {
@@ -97,6 +125,42 @@ bool NoteEditor::markdown_shortcut()
         return true;
     }
     return false;
+}
+
+// A block is a heading of `level` (0: a paragraph): its level, the size and the weight of its text.
+void NoteEditor::apply_heading(QTextCursor &c, int level)
+{
+    QTextBlockFormat bf = c.blockFormat();
+    bf.setHeadingLevel(level);
+    c.setBlockFormat(bf);
+    QTextCharFormat cf;
+    static const double scale[] = {1.0, 1.6, 1.35, 1.15};
+    cf.setProperty(QTextFormat::FontPixelSize,
+                   static_cast<int>(base_px_ * scale[std::clamp(level, 0, 3)]));
+    cf.setFontWeight(level > 0 ? QFont::Bold : QFont::Normal);
+    // the text already in the block takes the new size too
+    QTextCursor all = c;
+    all.select(QTextCursor::BlockUnderCursor);
+    c.setBlockCharFormat(cf);
+    QTextCursor block(c.block());
+    block.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    block.mergeCharFormat(cf);
+    setCurrentCharFormat(cf);
+}
+
+int NoteEditor::size() const
+{
+    return editor::note_size_of_level(textCursor().blockFormat().headingLevel());
+}
+
+void NoteEditor::set_size(int size)
+{
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    apply_heading(c, editor::note_level_of_size(size));
+    c.endEditBlock();
+    setTextCursor(c);
+    setFocus();
 }
 
 void NoteEditor::keyPressEvent(QKeyEvent *e)

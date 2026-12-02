@@ -40,10 +40,12 @@ struct Pending
         Clipboard, // put the copied fragment on the system clipboard
         Duplicate, // paste the copied fragment right away, shifted
         Files,
-        OnPanel, // select the created widget and put it on the front panel (`size`)
+        OnPanel,     // select the created widget and put it on the front panel (`size`)
+        NoteOnPanel, // the same at `pos`, and tell the editor to open the note for writing
     };
     Kind kind = Kind::Plain;
     std::array<float, 2> size{};
+    std::array<float, 2> pos{}; // NoteOnPanel
     friend bool operator==(const Pending &, const Pending &) = default;
 };
 
@@ -79,6 +81,8 @@ public:
     std::optional<std::pair<std::string, std::vector<protocol::FileEntry>>> files;
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
+    /// A note the user created on the panel: the panel opens it for writing (consumed there).
+    std::optional<NodeId> new_note;
     /// Text the UI should put on the clipboard.
     std::optional<std::string> clipboard;
     /// Widget states from the engine.

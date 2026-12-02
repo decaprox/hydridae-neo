@@ -175,6 +175,12 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
         } else if (pending.kind == Pending::Kind::OnPanel) {
             select = std::vector<NodeId>{c->node};
             place_on_panel(c->node, pending.size);
+        } else if (pending.kind == Pending::Kind::NoteOnPanel) {
+            select = std::vector<NodeId>{c->node};
+            const PanelPlacement place{pending.pos, pending.size};
+            reserved_panel.insert_or_assign(c->node, place);
+            req(req::SetPanel{c->node, place});
+            new_note = c->node;
         }
     } else if (auto *p = std::get_if<res::Pasted>(&result)) {
         select = std::move(p->nodes);

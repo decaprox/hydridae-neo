@@ -76,6 +76,29 @@ TEST_CASE("an attribute change keeps the widget state", "[ui]")
     REQUIRE(hh.engine.ui_state(s) == std::optional<Value>(I(5)));
 }
 
+TEST_CASE("a note takes @text and @tone in place and says so in its description", "[ui]")
+{
+    // M12-05: the tone of a note (text, weak, dim) is an attribute like @text; no ports, no state
+    Harness hh = h();
+    const NodeId n = hh.add("note");
+    REQUIRE(hh.engine.ui_state(n) == std::nullopt);
+    Graph g = hh.engine.patch().graph;
+    NodeDef *def = g.node_mut(n);
+    REQUIRE(def != nullptr);
+    def->attrs["text"] = Value::string("# Title\nbody");
+    def->attrs["tone"] = Value::symbol("dim");
+    def->attrs["size"] = Value::list({I(300), I(31)});
+    hh.engine.apply_graph(g);
+    REQUIRE(hh.engine.patch().graph.node(n)->attrs.at("tone") == Value::symbol("dim"));
+    const auto reg = make_registry();
+    const NodeDoc *d = nullptr;
+    for (const NodeDoc *doc : reg.docs())
+        if (doc->name == "note")
+            d = doc;
+    REQUIRE(d != nullptr);
+    REQUIRE(d->description.find("@tone text|weak|dim") != std::string::npos);
+}
+
 TEST_CASE("toggle, button, menu", "[ui]")
 {
     Harness hh = h();
