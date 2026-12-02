@@ -139,6 +139,12 @@ void PatchView::set_theme(Theme t)
     update();
 }
 
+void PatchView::set_lock_key(const QKeySequence &key)
+{
+    lock_key_ = key;
+    update(); // the corner label names it
+}
+
 void PatchView::refresh()
 {
     ed_->sync();
@@ -184,7 +190,8 @@ void PatchView::paintEvent(QPaintEvent *)
         p.drawText(rect().adjusted(0, 4, -8, 0), Qt::AlignTop | Qt::AlignRight, "read-only");
     if (ed_->locked())
         p.drawText(rect().adjusted(8, 4, 0, 0), Qt::AlignTop | Qt::AlignLeft,
-                   "locked (Ctrl+E to edit)");
+                   QStringLiteral("locked (%1 to edit)")
+                       .arg(lock_key_.toString(QKeySequence::NativeText)));
 }
 
 void PatchView::draw_grid(QPainter &p)
@@ -652,6 +659,15 @@ void PatchView::wheelEvent(QWheelEvent *e)
 
 void PatchView::keyPressEvent(QKeyEvent *e)
 {
+    // the lock key (Settings::lock_key); in the main window its menu action takes it first
+    const Qt::KeyboardModifiers mods = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier |
+                                                         Qt::AltModifier | Qt::MetaModifier);
+    if (!lock_key_.isEmpty() &&
+        QKeyCombination(mods, static_cast<Qt::Key>(e->key())) == lock_key_[0]) {
+        ed_->toggle_run_mode();
+        refresh();
+        return;
+    }
     if (const auto k = key_of(e->key())) {
         if (canvas_.key(*k, mods_of(e->modifiers()), v2(cursor_))) {
             refresh();

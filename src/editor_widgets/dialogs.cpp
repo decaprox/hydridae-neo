@@ -1,5 +1,6 @@
 #include "hy/editor_widgets/dialogs.hpp"
 
+#include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -136,6 +137,54 @@ void FileDialog::accept_name()
         return;
     path_ = q(join_path(dir_.toStdString(), name_->text().trimmed().toStdString()));
     accept();
+}
+
+LockKeyDialog::LockKeyDialog(const QKeySequence &current,
+                             std::function<QString(const QKeySequence &)> taken, QWidget *parent)
+    : QDialog(parent)
+    , taken_(std::move(taken))
+{
+    setWindowTitle(QStringLiteral("Lock key"));
+    auto *root = new QVBoxLayout(this);
+    root->addWidget(new QLabel(
+        QStringLiteral("Press the key that locks and unlocks the patch and the panel:"), this));
+    edit_ = new QKeySequenceEdit(current, this);
+    edit_->setMaximumSequenceLength(1); // one combination, not a chord of several
+    edit_->setClearButtonEnabled(true);
+    root->addWidget(edit_);
+    problem_ = new QLabel(this);
+    problem_->setObjectName(QStringLiteral("weak"));
+    root->addWidget(problem_);
+    auto *buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults, this);
+    ok_ = buttons->button(QDialogButtonBox::Ok);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this,
+            [this] { edit_->setKeySequence(QKeySequence(QStringLiteral("Ctrl+E"))); });
+    root->addWidget(buttons);
+    connect(edit_, &QKeySequenceEdit::keySequenceChanged, this, [this] { check(); });
+    check();
+    edit_->setFocus();
+}
+
+QKeySequence LockKeyDialog::key() const
+{
+    return edit_->keySequence();
+}
+
+void LockKeyDialog::check()
+{
+    QString why;
+    const QKeySequence k = key();
+    if (k.isEmpty())
+        why = QStringLiteral("Press a key.");
+    else if (k[0].key() == Qt::Key_Escape)
+        why = QStringLiteral("Esc leaves Present and editors; choose another key.");
+    else if (const QString owner = taken_ ? taken_(k) : QString(); !owner.isEmpty())
+        why = QStringLiteral("Already used: %1.").arg(owner);
+    problem_->setText(why);
+    ok_->setEnabled(why.isEmpty());
 }
 
 } // namespace hy::editor_widgets

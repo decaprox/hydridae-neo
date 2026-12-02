@@ -7,6 +7,8 @@
 
 #include <memory>
 
+#include <QKeySequence>
+#include <QShortcut>
 #include <QWidget>
 
 #include "hy/editor_core/look.hpp"
@@ -38,6 +40,12 @@ public:
     void set_mode_hint(bool on)
     {
         hint_ = on;
+        update();
+    }
+    /// The lock key, for the words in the corner (Settings::lock_key).
+    void set_lock_key(const QKeySequence &key)
+    {
+        lock_key_ = key;
         update();
     }
     /// Present: the sheet fills the view, no rulers, no grid, no frames.
@@ -84,6 +92,7 @@ private:
     AlignBar *align_;
     bool hint_ = false;
     bool present_ = false;
+    QKeySequence lock_key_{QStringLiteral("Ctrl+E")};
 };
 
 /// The panel in a window of its own. The window holds the view for as long as it lives; the main
@@ -99,9 +108,11 @@ public:
     /// F11: only the sheet, full screen; Esc leaves.
     void set_present(bool on);
     bool presenting() const noexcept { return present_; }
+    /// The key that locks and arranges the panel in this window (Settings::lock_key).
+    void set_lock_key(const QKeySequence &key);
 
 Q_SIGNALS:
-    /// Ctrl+E in this window: lock the panel / arrange it (the main window owns the state).
+    /// The lock key in this window: lock the panel / arrange it (the main window owns the state).
     void toggle_arrange_requested();
     /// The window was closed: the panel goes back into the main window.
     void attach_requested();
@@ -112,6 +123,7 @@ protected:
 
 private:
     PanelView *view_;
+    QShortcut *lock_ = nullptr;
     bool present_ = false;
 };
 

@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -29,6 +30,9 @@ public:
     editor::Canvas &canvas() noexcept { return canvas_; }
     const editor::Look &look() const noexcept { return look_; }
     void set_theme(editor::Theme t);
+    /// The key that locks and unlocks the canvas (Settings::lock_key); also in the corner label.
+    void set_lock_key(const QKeySequence &key);
+    const QKeySequence &lock_key() const noexcept { return lock_key_; }
     /// To call after the session was polled: updates the selection and repaints.
     void refresh();
     /// The box editor over the canvas, if it is open.
@@ -82,6 +86,7 @@ private:
     editor::Editor *ed_;
     editor::Canvas canvas_;
     editor::Look look_ = editor::Look::dark();
+    QKeySequence lock_key_{QStringLiteral("Ctrl+E")};
     AlignBar *align_bar_ = nullptr;
     std::unique_ptr<QLineEdit> box_;
     std::unique_ptr<NoteEditor> note_;

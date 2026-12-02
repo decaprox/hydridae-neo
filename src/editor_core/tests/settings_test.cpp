@@ -115,3 +115,34 @@ TEST_CASE("the layout of floating windows is a new optional key, written last", 
     REQUIRE(odd.layout.at("d").collapsed);
     fs::remove_all(dir);
 }
+
+TEST_CASE("the lock key is a new optional key, written only when it is not Ctrl+E", "[settings]")
+{
+    const fs::path dir = fs::temp_directory_path() / "hy-settings-test-lock";
+    fs::remove_all(dir);
+    const fs::path file = dir / "editor.json";
+    Settings s;
+    REQUIRE(s.lock_key == "Ctrl+E");
+    REQUIRE(s.save(file));
+    {
+        std::ifstream in(file);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        REQUIRE(text.find("lock_key") == std::string::npos); // the Rust file stays as it was
+    }
+    s.lock_key = "F4";
+    s.layout["palette"] = WindowLayout{};
+    REQUIRE(s.save(file));
+    REQUIRE(Settings::load(file).lock_key == "F4");
+    {
+        std::ifstream in(file);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        REQUIRE(text.find("\"scale\"") < text.find("\"lock_key\""));
+        REQUIRE(text.find("\"lock_key\"") < text.find("\"layout\""));
+    }
+    {
+        std::ofstream out(file);
+        out << R"({"addr": "x:1", "lock_key": ""})"; // empty: the default
+    }
+    REQUIRE(Settings::load(file).lock_key == "Ctrl+E");
+    fs::remove_all(dir);
+}

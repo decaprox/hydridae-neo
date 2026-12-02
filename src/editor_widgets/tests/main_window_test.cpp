@@ -885,6 +885,63 @@ private Q_SLOTS:
         QVERIFY(!pal->isVisible());
     }
 
+    void the_lock_key_is_set_in_the_settings()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->activateWindow(); // shortcuts need the active window
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        QCOMPARE(w->lock_key(), QKeySequence(QStringLiteral("Ctrl+E")));
+        w->set_lock_key(QKeySequence(QStringLiteral("F4")));
+        QCOMPARE(w->action("view.run_mode")->shortcut(), QKeySequence(QStringLiteral("F4")));
+        QCOMPARE(w->view()->lock_key(), QKeySequence(QStringLiteral("F4")));
+        // the new key locks and unlocks the patch; the old one does nothing now
+        QTest::keyClick(w.get(), Qt::Key_F4);
+        QVERIFY(w->editor()->run_mode);
+        QVERIFY(!w->palette_window()->isVisible());
+        const QString shot = QString::fromUtf8(qgetenv("HY_SHOT")); // for a look by eye
+        if (!shot.isEmpty())
+            w->grab(QRect(0, 0, 360, 80)).save(shot + "-f4-locked.png");
+        QTest::keyClick(w.get(), Qt::Key_F4);
+        QVERIFY(!w->editor()->run_mode);
+        QTest::keyClick(w->view(), Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(!w->editor()->run_mode);
+        // and the panel
+        click_pill(*w, ModePill::Part::Panel);
+        QVERIFY(!w->panel_canvas()->arrange);
+        QTest::keyClick(w.get(), Qt::Key_F4);
+        QVERIFY(w->panel_canvas()->arrange);
+        QTest::keyClick(w.get(), Qt::Key_F4);
+        QVERIFY(!w->panel_canvas()->arrange);
+        // the detached panel's window takes it too
+        w->trigger("view.detach_panel");
+        QVERIFY(w->panel_window() != nullptr);
+        w->panel_window()->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w->panel_window()));
+        QTest::keyClick(w->panel_window(), Qt::Key_F4);
+        QVERIFY(w->panel_canvas()->arrange);
+        w->trigger("view.detach_panel");
+        // what is taken is named; Esc and empty are refused
+        QCOMPARE(w->key_owner(QKeySequence(QStringLiteral("Ctrl+S"))), QString("Save"));
+        QVERIFY(!w->key_owner(QKeySequence(QStringLiteral("N"))).isEmpty());
+        QVERIFY(w->key_owner(QKeySequence(QStringLiteral("Ctrl+L"))).isEmpty());
+        LockKeyDialog d(w->lock_key(), [&w](const QKeySequence &k) { return w->key_owner(k); });
+        QVERIFY(d.ok()->isEnabled());
+        d.edit()->setKeySequence(QKeySequence(QStringLiteral("Ctrl+S")));
+        QVERIFY(!d.ok()->isEnabled());
+        QVERIFY(d.problem().contains(QStringLiteral("Save")));
+        if (!shot.isEmpty()) {
+            d.show();
+            d.grab().save(shot + "-dialog-taken.png");
+        }
+        d.edit()->setKeySequence(QKeySequence(Qt::Key_Escape));
+        QVERIFY(!d.ok()->isEnabled());
+        d.edit()->setKeySequence(QKeySequence(QStringLiteral("Ctrl+L")));
+        QVERIFY(d.ok()->isEnabled());
+        QCOMPARE(d.key(), QKeySequence(QStringLiteral("Ctrl+L")));
+        w->set_lock_key(QKeySequence(QStringLiteral("Ctrl+E")));
+    }
+
     void ctrl_e_arranges_and_locks_the_panel_and_arrange_creates_nothing()
     {
         auto w = window();

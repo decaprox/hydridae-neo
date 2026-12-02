@@ -50,6 +50,9 @@ Settings Settings::load(const fs::path &path)
             s.theme = j["theme"];
         if (j.contains("scale") && j["scale"].is_number())
             s.scale = j["scale"];
+        if (j.contains("lock_key") && j["lock_key"].is_string() &&
+            !j["lock_key"].get<std::string>().empty())
+            s.lock_key = j["lock_key"];
         if (j.contains("layout") && j["layout"].is_object())
             for (const auto &[id, w] : j["layout"].items()) {
                 if (!w.is_object())
@@ -85,6 +88,8 @@ bool Settings::save(const fs::path &path) const
     j["recent"] = recent;
     j["theme"] = theme;
     j["scale"] = scale;
+    if (lock_key != default_lock_key) // new optional keys come last, and only when set
+        j["lock_key"] = lock_key;
     if (!layout.empty()) { // new optional keys come last; the ones above keep their order
         nlohmann::ordered_json l = nlohmann::ordered_json::object();
         for (const auto &[id, w] : layout) {

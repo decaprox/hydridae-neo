@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace hy::editor {
@@ -22,6 +23,8 @@ struct WindowLayout
     friend bool operator==(const WindowLayout &, const WindowLayout &) = default;
 };
 
+inline constexpr std::string_view default_lock_key = "Ctrl+E";
+
 struct Settings
 {
     std::string addr = "127.0.0.1:7477";
@@ -30,6 +33,10 @@ struct Settings
     std::vector<std::string> recent;
     std::string theme = "Dark"; // "Dark" | "Light" | "System"
     double scale = 1.0;         // 0.75 … 2.0
+    /// The key that locks and unlocks the patch (run mode) and the panel (Arrange), in Qt's
+    /// portable text (`Ctrl+E`, `F4`, `Ctrl+Shift+L`). A new optional key, written only when it is
+    /// not the default; the Rust editor ignores it.
+    std::string lock_key = std::string(default_lock_key);
     /// Floating windows by id ("palette", "inspector", "log"…). A new optional key, written last
     /// and only when not empty; the Rust editor ignores it.
     std::map<std::string, WindowLayout> layout;

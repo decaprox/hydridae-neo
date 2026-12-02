@@ -11,8 +11,9 @@ namespace hy::editor {
 
 struct MenuState
 {
-    bool can_edit = false; // the client holds the edit lock
-    bool locked = false;   // run mode (Ctrl+E): the canvas is locked
+    bool can_edit = false;           // the client holds the edit lock
+    bool locked = false;             // run mode (the lock key): the canvas is locked
+    std::string lock_key = "Ctrl+E"; // Settings::lock_key, shown next to Run mode
     bool can_undo = false;
     bool can_redo = false;
     std::size_t selected = 0; // selected nodes
@@ -44,6 +45,8 @@ enum class Menu { File, Edit, View, Help };
 std::vector<MenuItem> menu_items(Menu menu, const MenuState &s);
 
 /// `ctrl_` shortcuts of the three groups for the "Keyboard shortcuts" window.
-std::vector<std::pair<std::string, std::string>> shortcut_list();
+/// The Keyboard shortcuts window; `lock_key` is Settings::lock_key.
+std::vector<std::pair<std::string, std::string>>
+shortcut_list(std::string_view lock_key = "Ctrl+E");
 
 } // namespace hy::editor

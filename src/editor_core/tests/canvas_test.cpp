@@ -311,7 +311,8 @@ TEST_CASE("keys: N, Enter, Ctrl combinations", "[canvas]")
     REQUIRE(r.s.snapshot.nodes.size() == 2);
     REQUIRE(r.cv.key(Key::A, ctrl, {}));
     REQUIRE(r.ed.selection.size() == 2);
-    REQUIRE(r.cv.key(Key::E, ctrl, {}));
+    REQUIRE_FALSE(r.cv.key(Key::E, ctrl, {})); // the lock key is the view's (Settings::lock_key)
+    r.ed.toggle_run_mode();
     REQUIRE(r.ed.run_mode);
     REQUIRE_FALSE(r.cv.key(Key::N, {}, {})); // locked
     REQUIRE_FALSE(r.cv.key(Key::Delete, {}, {}));
@@ -394,10 +395,7 @@ TEST_CASE("in run mode the widgets react to the mouse and send values to the eng
     const NodeId t = r.add("toggle", 0, 60);
     const NodeId b = r.add("button", 100, 60);
     const NodeId n = r.add("number @max 100", 0, 120);
-    REQUIRE_FALSE(r.cv.key(Key::E, {}, {})); // without Ctrl: nothing
-    Mods ctrl;
-    ctrl.ctrl = true;
-    REQUIRE(r.cv.key(Key::E, ctrl, {}));
+    r.ed.toggle_run_mode(); // what the lock key does (PatchView)
     REQUIRE(r.ed.run_mode);
     r.step();
 

@@ -94,6 +94,12 @@ public:
     /// The full log (the "Log window"; hidden until View → Log window).
     QPlainTextEdit *console() noexcept { return console_; }
     FloatingWindow *log_window() noexcept { return log_window_; }
+    /// The key that locks and unlocks the canvas (Settings::lock_key): the Run mode command, the
+    /// patch view, the panel view and its window, the words in their corners. Saved.
+    void set_lock_key(const QKeySequence &key);
+    QKeySequence lock_key() const;
+    /// What already uses `key` (a command of the menus or a key of the canvas); "" if nothing.
+    QString key_owner(const QKeySequence &key) const;
     FloatingWindow *palette_window() noexcept { return palette_window_; }
     FloatingWindow *inspector_window() noexcept { return inspector_window_; }
     QAction *action(const QString &id) const;
@@ -132,6 +138,8 @@ private:
     void apply_theme();
     void update_crumbs();
     void apply_scale();
+    /// Gives Settings::lock_key to the Run mode command and the views.
+    void apply_lock_key();
 
     editor::Settings settings_;
     bool persist_;

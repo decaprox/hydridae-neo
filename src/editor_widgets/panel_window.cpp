@@ -362,8 +362,9 @@ void PanelView::paintEvent(QPaintEvent *)
         p.setFont(f);
         p.setPen(qcol(look_.weak));
         p.drawText(rect().adjusted(8, 4, -8, 0), Qt::AlignTop | Qt::AlignRight,
-                   pc_->arrange ? QStringLiteral("arrange  (Ctrl+E to lock)")
-                                : QStringLiteral("locked  (Ctrl+E to arrange)"));
+                   (pc_->arrange ? QStringLiteral("arrange  (%1 to lock)")
+                                 : QStringLiteral("locked  (%1 to arrange)"))
+                       .arg(lock_key_.toString(QKeySequence::NativeText)));
     }
     if (flash_.active())
         QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
@@ -578,10 +579,17 @@ PanelWindow::PanelWindow(PanelView *view, QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->addWidget(view_);
     view_->set_mode_hint(true); // this window has no switch: the corner says the mode
-    // Ctrl+E locks and unlocks the panel, wherever the focus is in this window
-    auto *sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+E")), this);
-    sc->setContext(Qt::WindowShortcut);
-    connect(sc, &QShortcut::activated, this, [this] { Q_EMIT toggle_arrange_requested(); });
+    // the lock key locks and unlocks the panel, wherever the focus is in this window
+    lock_ = new QShortcut(QKeySequence(QStringLiteral("Ctrl+E")), this);
+    lock_->setContext(Qt::WindowShortcut);
+    connect(lock_, &QShortcut::activated, this, [this] { Q_EMIT toggle_arrange_requested(); });
+}
+
+void PanelWindow::set_lock_key(const QKeySequence &key)
+{
+    lock_->setKey(key);
+    if (view_)
+        view_->set_lock_key(key);
 }
 
 PanelView *PanelWindow::release_view()

@@ -66,6 +66,7 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     apply_scale();
     apply_theme();
     apply_layouts();
+    apply_lock_key();
     // no tooltip stays on the screen once the application loses the focus
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [](Qt::ApplicationState st) {
         if (st != Qt::ApplicationActive)
@@ -179,6 +180,7 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     panel_view_ = new PanelView(*editor_, *panel_canvas_, stack_);
     panel_view_->set_look(view_->look());
     stack_->addWidget(panel_view_);
+    apply_lock_key();
     mode_ = ModePill::Mode::Patch;
     stack_->setCurrentWidget(view_);
     logged_ = 0;
@@ -262,6 +264,56 @@ void MainWindow::apply_mode()
         inspector_->set_panel_mode(panel);
 }
 
+QKeySequence MainWindow::lock_key() const
+{
+    const QKeySequence k(QString::fromStdString(settings_.lock_key), QKeySequence::PortableText);
+    return k.isEmpty()
+               ? QKeySequence(QString::fromLatin1(default_lock_key.data(),
+                                                  static_cast<qsizetype>(default_lock_key.size())))
+               : k;
+}
+
+void MainWindow::apply_lock_key()
+{
+    const QKeySequence k = lock_key();
+    if (QAction *a = action(QStringLiteral("view.run_mode")))
+        a->setShortcut(k);
+    if (view_)
+        view_->set_lock_key(k);
+    if (panel_view_)
+        panel_view_->set_lock_key(k);
+    if (panel_)
+        panel_->set_lock_key(k);
+}
+
+void MainWindow::set_lock_key(const QKeySequence &key)
+{
+    if (key.isEmpty())
+        return;
+    settings_.lock_key = key.toString(QKeySequence::PortableText).toStdString();
+    apply_lock_key();
+    if (persist_)
+        settings_.save(Settings::default_path());
+    update_menus();
+}
+
+QString MainWindow::key_owner(const QKeySequence &key) const
+{
+    for (const auto &[id, a] : actions_)
+        if (id != QStringLiteral("view.run_mode") && !a->shortcut().isEmpty() &&
+            a->shortcut() == key)
+            return a->text().remove(QLatin1Char('&'));
+    // the keys of the canvas and the window that are not menu commands (N, B, F11, Esc…)
+    for (const auto &[keys, what] : shortcut_list(settings_.lock_key)) {
+        if (keys == settings_.lock_key)
+            continue;
+        for (const QString &one : QString::fromStdString(keys).split(QStringLiteral(" / ")))
+            if (QKeySequence(one.trimmed(), QKeySequence::PortableText) == key)
+                return QString::fromStdString(what);
+    }
+    return {};
+}
+
 bool MainWindow::locked() const
 {
     // the patch in run mode, the panel out of Arrange (Ctrl+E either way)
@@ -311,6 +363,7 @@ void MainWindow::detach_panel(bool on)
                 [this] { toggle_panel_arrange(); });
         connect(panel_.get(), &PanelWindow::attach_requested, this,
                 [this] { detach_panel(false); });
+        panel_->set_lock_key(lock_key());
         panel_->show();
         panel_->raise();
     } else {
@@ -711,6 +764,7 @@ void MainWindow::update_menus()
     st.panel_detached = panel_ != nullptr;
     st.snap_on = !view_ || view_->canvas().snapping;
     st.log_shown = shell_->log_shown();
+    st.lock_key = settings_.lock_key;
     st.log_window_open = log_window_ && log_window_->shown();
     st.palette_open = palette_window_ && palette_window_->shown();
     st.inspector_open = inspector_window_ && inspector_window_->shown();
@@ -722,7 +776,8 @@ void MainWindow::update_menus()
                 a->setEnabled(it.enabled &&
                               (editor_ != nullptr || it.id.starts_with("file.quit") ||
                                it.id.starts_with("help.") || it.id.starts_with("view.log") ||
-                               it.id == "view.palette" || it.id == "view.inspector"));
+                               it.id == "view.palette" || it.id == "view.inspector" ||
+                               it.id == "view.lock_key"));
                 if (it.checkable)
                     a->setChecked(it.checked);
             }
@@ -820,9 +875,15 @@ void MainWindow::trigger(const QString &id)
         update_menus();
         return;
     }
+    if (id == QStringLiteral("view.lock_key")) {
+        LockKeyDialog d(lock_key(), [this](const QKeySequence &k) { return key_owner(k); }, this);
+        if (d.exec() == QDialog::Accepted)
+            set_lock_key(d.key());
+        return;
+    }
     if (id == QStringLiteral("help.shortcuts")) {
         QString text;
-        for (const auto &[keys, what] : shortcut_list())
+        for (const auto &[keys, what] : shortcut_list(settings_.lock_key))
             text += QString::fromStdString(keys) + QStringLiteral("\t") +
                     QString::fromStdString(what) + QLatin1Char('\n');
         QMessageBox::information(this, QStringLiteral("Keyboard shortcuts"), text);

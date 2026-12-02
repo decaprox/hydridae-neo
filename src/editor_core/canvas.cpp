@@ -386,9 +386,6 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
             return ed_->redo();
         case Key::S:
             return ed_->save();
-        case Key::E:
-            ed_->toggle_run_mode();
-            return true;
         case Key::G:
             return ed_->encapsulate_selection();
         case Key::Down:

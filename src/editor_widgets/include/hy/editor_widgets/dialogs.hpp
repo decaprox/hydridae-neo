@@ -1,10 +1,14 @@
 // The Devices window and the file dialog over the engine's files (06-editor §2, §10).
 #pragma once
 
+#include <functional>
+
 #include <QDialog>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
 #include <QTableWidget>
 
 #include "hy/client/session.hpp"
@@ -54,6 +58,28 @@ private:
     QString path_;
     QListWidget *list_;
     QLineEdit *name_;
+};
+
+/// View → Lock key…: press the key that locks and unlocks the canvas (Settings::lock_key). One
+/// key combination; OK is off while it is empty or taken by another command (`taken` names it).
+class LockKeyDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    LockKeyDialog(const QKeySequence &current, std::function<QString(const QKeySequence &)> taken,
+                  QWidget *parent = nullptr);
+    QKeySequence key() const;
+    QKeySequenceEdit *edit() noexcept { return edit_; }
+    QPushButton *ok() noexcept { return ok_; }
+    /// Why OK is off ("" when it is on).
+    QString problem() const { return problem_->text(); }
+
+private:
+    void check();
+    std::function<QString(const QKeySequence &)> taken_;
+    QKeySequenceEdit *edit_;
+    QLabel *problem_;
+    QPushButton *ok_;
 };
 
 } // namespace hy::editor_widgets
