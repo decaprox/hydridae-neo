@@ -250,6 +250,88 @@ std::optional<std::size_t> hit_node(const std::vector<NodeView> &nodes, const Vi
     return std::nullopt;
 }
 
+DimensionLine dimension_line(Vec2 a, Vec2 b)
+{
+    DimensionLine d;
+    d.vertical = std::fabs(b.y - a.y) > std::fabs(b.x - a.x);
+    if (d.vertical ? b.y < a.y : b.x < a.x)
+        std::swap(a, b);
+    d.a = a;
+    d.b = b;
+    const float length = d.vertical ? b.y - a.y : b.x - a.x;
+    d.arrows = length >= dim_arrows_min;
+    // `along` runs from a to b, `across` is at a right angle to it
+    const Vec2 along = d.vertical ? Vec2{0, 1} : Vec2{1, 0};
+    const Vec2 across = d.vertical ? Vec2{1, 0} : Vec2{0, 1};
+    const auto at = [&](Vec2 from, float u, float v) {
+        return Vec2{from.x + along.x * u + across.x * v, from.y + along.y * u + across.y * v};
+    };
+    for (int end = 0; end < 2; ++end) {
+        const Vec2 tip = end == 0 ? a : b;
+        const float in = end == 0 ? dim_arrow_length : -dim_arrow_length;
+        const auto i = static_cast<std::size_t>(end);
+        d.arrow[i] = {tip, at(tip, in, -dim_arrow_width / 2), at(tip, in, dim_arrow_width / 2)};
+        d.tick[i] = {at(tip, 0, -dim_tick / 2), at(tip, 0, dim_tick / 2)};
+    }
+    const Vec2 mid{(a.x + b.x) / 2, (a.y + b.y) / 2};
+    d.label = at(mid, 0, -dim_text_gap);
+    return d;
+}
+
+ObjectDimensions object_dimensions(const Rect &r, const Rect &view, float below, float beside)
+{
+    float y = r.bottom() + below;
+    if (y + dim_tick / 2 > view.bottom())
+        y = r.y - below;
+    float x = r.right() + beside;
+    if (x + dim_tick / 2 > view.right())
+        x = r.x - beside;
+    return {dimension_line({r.x, y}, {r.right(), y}), dimension_line({x, r.y}, {x, r.bottom()})};
+}
+
+std::vector<std::vector<Hop>> wire_hops(const std::vector<std::vector<Vec2>> &routes, float radius)
+{
+    constexpr float flat = 0.5f; // how far from level a segment may be
+    struct Upright
+    {
+        std::size_t route;
+        float x, top, bottom;
+    };
+    std::vector<Upright> uprights;
+    for (std::size_t r = 0; r < routes.size(); ++r)
+        for (std::size_t i = 0; i + 1 < routes[r].size(); ++i) {
+            const Vec2 a = routes[r][i], b = routes[r][i + 1];
+            if (std::fabs(a.x - b.x) < flat && std::fabs(a.y - b.y) >= flat)
+                uprights.push_back({r, a.x, std::min(a.y, b.y), std::max(a.y, b.y)});
+        }
+    std::ranges::sort(uprights, {}, &Upright::x);
+    std::vector<std::vector<Hop>> out(routes.size());
+    for (std::size_t r = 0; r < routes.size(); ++r)
+        for (std::size_t i = 0; i + 1 < routes[r].size(); ++i) {
+            const Vec2 a = routes[r][i], b = routes[r][i + 1];
+            if (std::fabs(a.y - b.y) >= flat || std::fabs(a.x - b.x) < flat)
+                continue;
+            const float lo = std::min(a.x, b.x) + radius, hi = std::max(a.x, b.x) - radius;
+            std::vector<float> xs;
+            for (auto it = std::ranges::upper_bound(uprights, lo, {}, &Upright::x);
+                 it != uprights.end() && it->x < hi; ++it)
+                if (it->route != r && a.y > it->top + flat && a.y < it->bottom - flat)
+                    xs.push_back(it->x);
+            if (b.x < a.x) // in the order of the walk
+                std::ranges::reverse(xs);
+            bool any = false;
+            float last = 0;
+            for (const float x : xs) {
+                if (any && std::fabs(x - last) < 2 * radius)
+                    continue;
+                out[r].push_back({i, {x, a.y}});
+                any = true;
+                last = x;
+            }
+        }
+    return out;
+}
+
 PortClass port_class(PortType t) noexcept
 {
     switch (t) {

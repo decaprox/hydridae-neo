@@ -1,6 +1,7 @@
 #include "hy/editor_widgets/patch_view.hpp"
 
 #include "hy/editor_widgets/align_bar.hpp"
+#include "hy/editor_widgets/drawing.hpp"
 #include "hy/editor_widgets/layout_aids.hpp"
 
 #include <algorithm>
@@ -159,8 +160,8 @@ void PatchView::paintEvent(QPaintEvent *)
     draw_grid(p);
     draw_connections(p);
     draw_nodes(p);
+    update_align_bar(); // the dimensions of a group keep clear of the bar
     draw_aids(p);
-    update_align_bar();
     draw_flash_timer();
     draw_gestures(p);
     if (!ghost_type_.isEmpty()) { // a palette entry on its way: where it would land
@@ -169,7 +170,7 @@ void PatchView::paintEvent(QPaintEvent *)
             QSizeF(std::max(60.0, 9.0 * static_cast<double>(ghost_type_.size()) + 12), 22));
         p.setOpacity(0.6);
         p.setBrush(qc(look_.node));
-        p.setPen(QPen(qc(look_.selection), 1.5, Qt::DashLine));
+        p.setPen(QPen(qc(look_.selection), static_cast<qreal>(line_normal)));
         p.drawRect(g);
         p.setPen(qc(look_.text));
         p.drawText(g, Qt::AlignCenter, ghost_type_);
@@ -198,7 +199,7 @@ void PatchView::draw_grid(QPainter &p)
     p.setBrush(Qt::NoBrush);
     for (int pass = 0; pass < 2; ++pass) {
         const bool major = pass == 1;
-        p.setPen(QPen(qc(major ? look_.grid_major : look_.grid), 1));
+        p.setPen(QPen(qc(major ? look_.grid_major : look_.grid), static_cast<qreal>(line_thin)));
         for (float x = x0 - step * static_cast<float>(look_.grid_major_every);
              x < static_cast<float>(width()); x += step) {
             const int i = static_cast<int>(std::lround((x - origin.x) / step));
@@ -224,7 +225,14 @@ void PatchView::draw_connections(QPainter &p)
     const auto layout = layout_connections(
         *ed_, moving ? std::set<NodeId>(ed_->selection) : std::set<NodeId>{},
         moving ? Vec2{canvas_.move_offset().x * z, canvas_.move_offset().y * z} : Vec2{});
+    std::vector<std::vector<Vec2>> routes;
+    routes.reserve(layout.size());
+    for (const ConnLayout &l : layout)
+        routes.push_back(l.path);
+    const auto hops = wire_hops(routes); // a level run passes over an upright one
+    std::size_t index = 0;
     for (const ConnLayout &l : layout) {
+        const std::vector<Hop> &over = hops[index++];
         const NodeView *a = snap.node(l.conn->from.node);
         const PortType ty = l.conn->from.port < a->ports.outlets.size()
                                 ? a->ports.outlets[l.conn->from.port].ty
@@ -234,13 +242,10 @@ void PatchView::draw_connections(QPainter &p)
         const bool selected = ed_->selected_connection &&
                               ed_->selected_connection->first == l.conn->from &&
                               ed_->selected_connection->second == l.conn->to;
-        QPainterPath pp(qp(path[0]));
-        for (std::size_t i = 1; i < path.size(); ++i)
-            pp.lineTo(qp(path[i]));
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(selected ? qc(look_.selection) : col,
-                      selected ? 3.0 : 1.5 * std::sqrt(static_cast<double>(z))));
-        p.drawPath(pp);
+                      static_cast<qreal>(selected ? line_heavy : line_normal)));
+        p.drawPath(wire_path(path, over));
         // the arrow at the inlet
         p.setPen(Qt::NoPen);
         p.setBrush(selected ? qc(look_.selection) : col);
@@ -251,7 +256,7 @@ void PatchView::draw_connections(QPainter &p)
             const QPointF mid((static_cast<qreal>(path[1].x) + static_cast<qreal>(path[2].x)) / 2,
                               static_cast<qreal>(path[1].y));
             p.setBrush(qc(look_.bg));
-            p.setPen(QPen(qc(look_.selection), 1.5));
+            p.setPen(QPen(qc(look_.selection), static_cast<qreal>(line_normal)));
             p.drawRect(QRectF(mid.x() - 4, mid.y() - 4, 8, 8));
         }
         // the branch point: a dot where the wires of one outlet part
@@ -267,7 +272,7 @@ void PatchView::draw_connections(QPainter &p)
             const float dx = std::min(26.0f, run / 2) * (e.x >= s0.x ? 1.0f : -1.0f);
             const QPointF at(static_cast<qreal>(s0.x + dx), static_cast<qreal>(s0.y));
             const qreal radius = 7 * std::sqrt(static_cast<double>(z));
-            p.setPen(QPen(col, 1));
+            p.setPen(QPen(col, static_cast<qreal>(line_thin)));
             p.setBrush(qc(look_.bg));
             p.drawEllipse(at, radius, radius);
             p.setPen(qc(look_.text));
@@ -299,28 +304,24 @@ void PatchView::draw_nodes(QPainter &p)
                     r.y += shift.y * v.zoom;
                 }
             }
-            const bool selected = ed_->selection.contains(n.id);
             const bool failing = n.error.has_value();
             if (n.widget) {
                 // a widget shows its state in edit mode too (the reference look, 06 §7)
                 const Value *st = ed_->session().widget_state(n.id);
-                draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom), selected,
+                draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom),
                             (*n.widget == "button" || *n.widget == "message")
                                 ? flash_.level(n.id.v, st)
                                 : 0.0);
                 if (failing) {
                     p.setBrush(Qt::NoBrush);
-                    p.setPen(QPen(qc(look_.error), 1.5));
+                    p.setPen(QPen(qc(look_.error), static_cast<qreal>(line_heavy)));
                     p.drawRect(qr(r));
                 }
             } else {
                 p.setBrush(qc(look_.node));
-                p.setPen(QPen(selected  ? qc(look_.selection)
-                              : failing ? qc(look_.error)
-                                        : qc(look_.frame),
-                              selected  ? 2.0
-                              : failing ? 1.5
-                                        : 1.0));
+                // selection changes nothing in the object itself: it gets dimensions (draw_aids)
+                p.setPen(
+                    QPen(qc(failing ? look_.error : look_.frame), static_cast<qreal>(line_heavy)));
                 p.drawRect(qr(r));
                 p.setPen(qc(look_.text));
                 mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
@@ -335,7 +336,7 @@ void PatchView::draw_nodes(QPainter &p)
                 const QRectF sign(static_cast<qreal>(r.right()) - 12 * u,
                                   static_cast<qreal>(r.bottom()) + 4 * u, 12 * u, 10 * u);
                 p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(qc(look_.weak), std::max(1.0, u)));
+                p.setPen(QPen(qc(look_.weak), static_cast<qreal>(line_thin)));
                 p.drawRect(sign);
                 p.drawLine(QPointF(sign.left(), sign.top() + 3 * u),
                            QPointF(sign.right(), sign.top() + 3 * u));
@@ -352,7 +353,7 @@ void PatchView::draw_nodes(QPainter &p)
                 const bool hov = canvas_.hover && !canvas_.hover->is_outlet &&
                                  canvas_.hover->port == i &&
                                  ed_->nodes()[canvas_.hover->node_index].id == n.id;
-                p.setPen(QPen(hov ? qc(look_.selection) : col, 1));
+                p.setPen(QPen(hov ? qc(look_.selection) : col, static_cast<qreal>(line_normal)));
                 p.setBrush(n.ports.inlets[i].hot ? col : Qt::NoBrush);
                 p.drawRect(pr);
             }
@@ -366,7 +367,7 @@ void PatchView::draw_nodes(QPainter &p)
                 const bool hov = canvas_.hover && canvas_.hover->is_outlet &&
                                  canvas_.hover->port == i &&
                                  ed_->nodes()[canvas_.hover->node_index].id == n.id;
-                p.setPen(QPen(hov ? qc(look_.selection) : col, 1));
+                p.setPen(QPen(hov ? qc(look_.selection) : col, static_cast<qreal>(line_normal)));
                 p.setBrush(col);
                 p.drawRect(pr);
             }
@@ -396,12 +397,12 @@ void PatchView::draw_nodes(QPainter &p)
         }
 }
 
-// The aids of alignment (M12-06): while nodes are dragged, the guides of what they are aligned with
-// and the gaps they would leave; a group of two or more is framed and its gaps to the neighbours
-// shown; a group or a widget carries a chip with its size.
+// What the selection carries (M12-06, M13-06): its dimensions (of one node, or of the whole group),
+// while nodes are dragged the guides of what they are aligned with and the gaps they would leave,
+// and for a group of two or more its gaps to the neighbours.
 void PatchView::draw_aids(QPainter &p)
 {
-    if (!ed_->session().can_edit() || ed_->locked() || ed_->selection.empty())
+    if (ed_->locked() || ed_->selection.empty())
         return;
     const auto mine = ed_->selected_rects();
     if (mine.empty())
@@ -417,21 +418,19 @@ void PatchView::draw_aids(QPainter &p)
     const AidsMap map{static_cast<double>(v.zoom), static_cast<double>(v.offset.x),
                       static_cast<double>(v.offset.y)};
     const QRectF on_screen = map.rect(bbox);
-    if (moving) {
-        draw_guides(p, map, look_, canvas_.move_snap().guides);
-        draw_gaps(p, map, look_, canvas_.move_snap().gaps);
-    } else if (mine.size() >= 2) {
-        draw_gaps(p, map, look_, gaps_of(bbox, ed_->other_rects()));
+    if (ed_->session().can_edit()) {
+        if (moving) {
+            draw_guides(p, map, look_, canvas_.move_snap().guides);
+            draw_gaps(p, map, look_, canvas_.move_snap().gaps);
+        } else if (mine.size() >= 2) {
+            draw_gaps(p, map, look_, gaps_of(bbox, ed_->other_rects()));
+        }
     }
-    if (mine.size() >= 2)
-        draw_group_frame(p, look_, on_screen);
-    bool widget = false;
-    if (mine.size() == 1)
-        if (const NodeView *n = ed_->session().snapshot.node(*ed_->selection.begin()))
-            widget = n->widget.has_value();
-    if (mine.size() >= 2 || widget)
-        draw_size_chip(p, look_, on_screen, QString::fromStdString(size_label(bbox)),
-                       QRectF(rect()));
+    // with the alignment bar under the group the width goes below the bar
+    const bool bar_under = align_bar_->isVisible() && align_bar_->y() > on_screen.top();
+    draw_object_dimensions(p, look_, on_screen, QRectF(rect()),
+                           QSizeF(static_cast<double>(bbox.w), static_cast<double>(bbox.h)),
+                           bar_under ? 50.0f : dim_offset);
 }
 
 // The bar stands over the selection of two or more nodes (under it when there is no room above) and
@@ -475,7 +474,7 @@ void PatchView::draw_gestures(QPainter &p)
         QColor fill = qc(look_.selection);
         fill.setAlpha(26);
         p.setBrush(fill);
-        p.setPen(QPen(qc(look_.selection), 1));
+        p.setPen(QPen(qc(look_.selection), static_cast<qreal>(line_thin)));
         p.drawRect(r);
     } else if (d.kind == Drag::Kind::Connect) {
         const auto *a = ed_->session().snapshot.node(d.from.node);
@@ -492,7 +491,7 @@ void PatchView::draw_gestures(QPainter &p)
         for (std::size_t i = 1; i < path.size(); ++i)
             pp.lineTo(qp(path[i]));
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(qc(look_.selection), 1.5));
+        p.setPen(QPen(qc(look_.selection), static_cast<qreal>(line_normal)));
         p.drawPath(pp);
     }
 }
@@ -729,6 +728,7 @@ void PatchView::open_box_editor()
 {
     const auto &be = *canvas_.box_edit;
     box_ = std::make_unique<QLineEdit>(this);
+    box_->setObjectName(QStringLiteral("boxeditor"));
     QFont mono(QStringLiteral("monospace"));
     mono.setStyleHint(QFont::Monospace);
     box_->setFont(mono);

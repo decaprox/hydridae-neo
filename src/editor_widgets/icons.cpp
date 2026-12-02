@@ -271,7 +271,7 @@ void icon_note(Pen &k)
 void icon_unknown(Pen &k)
 {
     k.faint(1.4);
-    k.p.setPen(QPen(k.weak, 1.4, Qt::DashLine));
+    k.p.setPen(QPen(k.weak, 1.0));
     k.p.drawRoundedRect(QRectF(3, 3, 22, 22), 3, 3);
     k.p.setPen(k.line);
     QFont f = k.p.font();

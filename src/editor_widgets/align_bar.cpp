@@ -3,6 +3,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 
+#include "hy/editor_widgets/drawing.hpp"
+
 namespace hy::editor_widgets {
 
 using editor::Rgba;
@@ -19,7 +21,7 @@ void draw_icon(QPainter &p, int index, const QPointF &c, const QColor &ink)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(ink, 1));
+    p.setPen(QPen(ink, static_cast<qreal>(editor::line_normal)));
     p.setBrush(Qt::NoBrush);
     const auto line = [&](double x0, double y0, double x1, double y1) {
         p.drawLine(QPointF(c.x() + x0, c.y() + y0), QPointF(c.x() + x1, c.y() + y1));
@@ -103,9 +105,8 @@ int AlignBar::button_at(const QPoint &p) const
 void AlignBar::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), qc(look_.panel));
-    p.setPen(QPen(qc(look_.border), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    draw_tray(p, rect(), look_);
+    p.setPen(QPen(qc(look_.border), static_cast<qreal>(editor::line_thin)));
     p.drawLine(72, 5, 72, 22);
     p.drawLine(144, 5, 144, 22);
     for (int i = 0; i < button_count; ++i) {
@@ -113,7 +114,9 @@ void AlignBar::paintEvent(QPaintEvent *)
         if (hover_ == i && enabled_at(i))
             p.fillRect(r, qc(look_.hover));
         draw_icon(p, i, QRectF(r).center() + QPointF(0.5, 0.5),
-                  qc(enabled_at(i) ? look_.text : look_.dim));
+                  qc(!enabled_at(i) ? look_.scroll
+                     : hover_ == i  ? look_.text
+                                    : look_.weak));
     }
 }
 

@@ -24,7 +24,7 @@ std::vector<Rect> align_rects(const std::vector<Rect> &rects, Align how);
 /// three come back as they were. The order of the input is kept.
 std::vector<Rect> distribute_rects(const std::vector<Rect> &rects, Distribute how);
 
-/// A dashed line through aligned edges or centres: `x = at` when `vertical`, else `y = at`; it
+/// A guide line through aligned edges or centres: `x = at` when `vertical`, else `y = at`; it
 /// runs from `from` to `to` along the other axis.
 struct Guide
 {

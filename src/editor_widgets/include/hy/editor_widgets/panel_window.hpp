@@ -67,6 +67,7 @@ private:
     void place_note_editor();
     void fit_notes();
     void update_bar();
+    editor::Rect note_screen_rect(const protocol::NodeView &n) const;
     void draw_aids(QPainter &p);
     void update_align_bar();
     std::optional<NodeId> current_note() const;

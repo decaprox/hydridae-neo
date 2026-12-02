@@ -8,7 +8,8 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QPainterPath>
-#include <QTextDocument>
+#include <QTextBlock>
+#include <QTextCursor>
 
 #include "hy/editor_core/widgets_model.hpp"
 
@@ -19,7 +20,9 @@ using protocol::NodeView;
 
 namespace {
 
-constexpr double note_px = 14; // the text of a note, patch units
+constexpr double thin = static_cast<double>(line_thin);
+constexpr double normal = static_cast<double>(line_normal);
+constexpr double heavy = static_cast<double>(line_heavy);
 
 QColor qc(Rgba c)
 {
@@ -81,7 +84,7 @@ QColor series_ink(const Ctx &c, std::size_t k)
 void frame(Ctx &c, bool fill = true)
 {
     c.p.setBrush(fill ? QBrush(qc(c.look.node)) : QBrush(Qt::NoBrush));
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), heavy)); // the outline of a widget
     c.p.drawRect(c.r);
 }
 
@@ -107,7 +110,7 @@ void draw_button(Ctx &c)
     QColor fill = c.accent();
     fill.setAlphaF(static_cast<float>(std::clamp(c.flash, 0.0, 1.0)));
     c.p.setBrush(c.flash > 0 ? QBrush(fill) : QBrush(Qt::NoBrush));
-    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, 1.4 * c.z)));
+    c.p.setPen(QPen(qc(c.look.frame), heavy));
     c.p.drawEllipse(c.r.center(), rad, rad);
 }
 
@@ -116,7 +119,7 @@ void draw_toggle(Ctx &c)
 {
     frame(c);
     if (c.state && c.state->is_truthy()) {
-        c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::SquareCap));
+        c.p.setPen(QPen(c.accent(), heavy, Qt::SolidLine, Qt::SquareCap));
         const QRectF in = c.r.adjusted(c.r.width() * 0.16, c.r.height() * 0.16, -c.r.width() * 0.16,
                                        -c.r.height() * 0.16);
         c.p.drawLine(in.topLeft(), in.bottomRight());
@@ -140,7 +143,7 @@ void draw_message(Ctx &c)
                                 fill.blueF() * (1 - a.alphaF()) + a.blueF() * a.alphaF());
     }
     c.p.setBrush(fill);
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), heavy));
     c.p.drawPolygon(poly);
     QString text;
     for (const Value &a : c.n.args)
@@ -225,14 +228,8 @@ void draw_scope(Ctx &c)
                                  ypix(ch[start + i]));
                 i == 0 ? path.moveTo(pt) : path.lineTo(pt);
             }
-            QColor glow = series_ink(c, k);
-            glow.setAlpha(60);
             c.p.setBrush(Qt::NoBrush);
-            c.p.setPen(
-                QPen(glow, std::max(3.0, 4 * c.z), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            c.p.drawPath(path);
-            c.p.setPen(QPen(series_ink(c, k), std::max(1.2, 1.5 * c.z), Qt::SolidLine, Qt::RoundCap,
-                            Qt::RoundJoin));
+            c.p.setPen(QPen(series_ink(c, k), normal, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             c.p.drawPath(path);
         }
         ++k;
@@ -298,7 +295,7 @@ void draw_slider(Ctx &c)
     c.p.setBrush(c.accent());
     c.p.drawRect(fill);
     c.p.setBrush(qc(c.look.node));
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), normal));
     c.p.drawRect(handle);
 }
 
@@ -311,17 +308,17 @@ void draw_knob(Ctx &c)
     const double side = std::min(c.r.width(), c.r.height());
     const double rad = side * 0.32;
     // a 270 degree scale from 7:30 to 4:30, clockwise: ticks, the ring and the pointer
-    c.p.setPen(QPen(qc(c.look.weak), 1));
+    c.p.setPen(QPen(qc(c.look.weak), thin));
     for (int i = 0; i <= 10; ++i) {
         const double ta = (225 - 270 * i / 10.0) * M_PI / 180;
         c.p.drawLine(QPointF(m.x() + std::cos(ta) * rad * 1.22, m.y() - std::sin(ta) * rad * 1.22),
                      QPointF(m.x() + std::cos(ta) * rad * 1.4, m.y() - std::sin(ta) * rad * 1.4));
     }
     c.p.setBrush(qc(c.look.node));
-    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, 1.4 * c.z)));
+    c.p.setPen(QPen(qc(c.look.frame), heavy));
     c.p.drawEllipse(m, rad, rad);
     const double a = (225 - 270 * t) * M_PI / 180;
-    c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::RoundCap));
+    c.p.setPen(QPen(c.accent(), heavy, Qt::SolidLine, Qt::RoundCap));
     c.p.drawLine(QPointF(m.x() + std::cos(a) * rad * 0.2, m.y() - std::sin(a) * rad * 0.2),
                  QPointF(m.x() + std::cos(a) * rad, m.y() - std::sin(a) * rad));
 }
@@ -355,7 +352,7 @@ void draw_radio(Ctx &c)
         const double y = c.r.top() + 2 * c.z + row * (static_cast<double>(i) + 0.5);
         const QPointF m(c.r.left() + 10 * c.z, y);
         c.p.setBrush(i == sel ? QBrush(c.accent()) : QBrush(Qt::NoBrush));
-        c.p.setPen(QPen(qc(c.look.frame), 1));
+        c.p.setPen(QPen(qc(c.look.frame), normal));
         c.p.drawEllipse(m, 4 * c.z, 4 * c.z);
         c.text(QRectF(m.x() + 8 * c.z, y - row / 2, c.r.width() - 22 * c.z, row),
                i < c.n.args.size() ? QString::fromStdString(to_string(c.n.args[i])) : QString(),
@@ -371,7 +368,7 @@ void draw_led(Ctx &c)
     if (!on)
         fill = fill.darker(300);
     c.p.setBrush(fill);
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), normal));
     const double rad = std::min(c.r.width(), c.r.height()) * 0.38;
     c.p.drawEllipse(c.r.center(), rad, rad);
 }
@@ -383,10 +380,10 @@ void draw_gauge(Ctx &c)
     const double t = std::clamp((c.num(lo) - lo) / (hi - lo), 0.0, 1.0);
     const QPointF m(c.r.center().x(), c.r.bottom() - 18 * c.z);
     const double rad = std::min(c.r.width() / 2 - 8 * c.z, c.r.height() - 30 * c.z);
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), heavy));
     c.p.setBrush(Qt::NoBrush);
     c.p.drawArc(QRectF(m.x() - rad, m.y() - rad, 2 * rad, 2 * rad), 30 * 16, 120 * 16);
-    c.p.setPen(QPen(qc(c.look.weak), 1));
+    c.p.setPen(QPen(qc(c.look.weak), thin));
     for (int i = 0; i <= 8; ++i) {
         const double ta = (150 - 120 * i / 8.0) * M_PI / 180;
         const double r2 = rad * (i % 4 == 0 ? 0.82 : 0.9);
@@ -394,7 +391,7 @@ void draw_gauge(Ctx &c)
                      QPointF(m.x() + std::cos(ta) * r2, m.y() - std::sin(ta) * r2));
     }
     const double a = (150 - 120 * t) * M_PI / 180;
-    c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::RoundCap));
+    c.p.setPen(QPen(c.accent(), heavy, Qt::SolidLine, Qt::RoundCap));
     c.p.drawLine(m, QPointF(m.x() + std::cos(a) * rad * 0.95, m.y() - std::sin(a) * rad * 0.95));
     c.p.setBrush(qc(c.look.frame));
     c.p.setPen(Qt::NoPen);
@@ -466,14 +463,14 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
                       std::max(1.0, c.r.width() - lw - 8 * c.z),
                       std::max(1.0, c.r.height() - 16 * c.z - fm.height()));
     // a grid: three lines across, as many down; the frame of the axes over it
-    c.p.setPen(QPen(qc(c.look.grid_widget), 1));
+    c.p.setPen(QPen(qc(c.look.grid_widget), thin));
     for (int i = 1; i < 4; ++i) {
         const double y = plot.top() + plot.height() * i / 4;
         c.p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
         const double x = plot.left() + plot.width() * i / 4;
         c.p.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
     }
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), heavy)); // the axes
     c.p.drawLine(plot.bottomLeft(), plot.bottomRight());
     c.p.drawLine(plot.bottomLeft(), plot.topLeft());
     // labels: y at the top, middle and bottom; x at the ends
@@ -508,8 +505,7 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             first = false;
         }
         c.p.setBrush(Qt::NoBrush);
-        c.p.setPen(QPen(series_ink(c, k), std::max(1.2, 1.6 * c.z), Qt::SolidLine, Qt::RoundCap,
-                        Qt::RoundJoin));
+        c.p.setPen(QPen(series_ink(c, k), normal, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         c.p.drawPath(path);
         ++k;
     }
@@ -523,7 +519,7 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             c.p.setPen(qc(c.look.weak));
             c.p.drawText(QPointF(x, plot.top() + fm.ascent() + 2 * c.z), n);
             x -= 16 * c.z;
-            c.p.setPen(QPen(series_ink(c, i), 2));
+            c.p.setPen(QPen(series_ink(c, i), normal));
             c.p.drawLine(QPointF(x, plot.top() + fm.ascent() / 2 + 2 * c.z),
                          QPointF(x + 12 * c.z, plot.top() + fm.ascent() / 2 + 2 * c.z));
             x -= 8 * c.z;
@@ -584,7 +580,7 @@ void draw_histogram(Ctx &c)
         c.p.drawRect(
             QRectF(plot.left() + w * static_cast<double>(i) + 1, plot.bottom() - h, w - 2, h));
     }
-    c.p.setPen(QPen(qc(c.look.frame), 1));
+    c.p.setPen(QPen(qc(c.look.frame), heavy)); // the axes
     c.p.drawLine(plot.bottomLeft(), plot.bottomRight());
     c.p.drawLine(plot.bottomLeft(), plot.topLeft());
     c.p.setFont(c.font(10));
@@ -673,6 +669,52 @@ QString note_display_markdown(const QString &markdown)
     return out;
 }
 
+double note_heading_px(int level, double base)
+{
+    static const double scale[] = {1.0, 3.0, 2.0, 4.0 / 3.0}; // paragraph, #, ##, ###
+    return base * scale[level >= 1 && level <= 3 ? level : 0];
+}
+
+QFont note_font(double px)
+{
+    QFont f(QStringLiteral("monospace"));
+    f.setStyleHint(QFont::Monospace);
+    f.setPixelSize(std::max(6, static_cast<int>(px)));
+    return f;
+}
+
+void style_note_headings(QTextDocument &doc, double base)
+{
+    for (QTextBlock b = doc.begin(); b.isValid(); b = b.next()) {
+        const int level = b.blockFormat().headingLevel();
+        if (level == 0)
+            continue;
+        const auto sized = [&](QTextCharFormat f) {
+            f.clearProperty(QTextFormat::FontSizeAdjustment); // Markdown's relative size
+            f.setProperty(QTextFormat::FontPixelSize,
+                          std::max(6, static_cast<int>(note_heading_px(level, base))));
+            f.setFontWeight(QFont::Normal);
+            return f;
+        };
+        struct Run
+        {
+            int from, length;
+            QTextCharFormat format;
+        };
+        std::vector<Run> runs;
+        for (auto it = b.begin(); !it.atEnd(); ++it)
+            runs.push_back(
+                {it.fragment().position(), it.fragment().length(), it.fragment().charFormat()});
+        QTextCursor c(b);
+        c.setBlockCharFormat(sized(b.charFormat()));
+        for (const Run &r : runs) {
+            c.setPosition(r.from);
+            c.setPosition(r.from + r.length, QTextCursor::KeepAnchor);
+            c.setCharFormat(sized(r.format));
+        }
+    }
+}
+
 namespace {
 
 /// The Markdown of a note laid out for a width and a font size; a small cache: parsing Markdown on
@@ -686,10 +728,9 @@ QTextDocument *note_document(const QString &text, int w, int px)
         if (cache.size() > 64)
             cache.clear();
         auto doc = std::make_unique<QTextDocument>();
-        QFont f = QFont();
-        f.setPixelSize(px);
-        doc->setDefaultFont(f);
+        doc->setDefaultFont(note_font(px));
         doc->setMarkdown(note_display_markdown(text));
+        style_note_headings(*doc, px);
         doc->setTextWidth(w);
         doc->setDocumentMargin(0);
         it = cache.emplace(key, std::move(doc)).first;
@@ -723,7 +764,7 @@ void draw_note(Ctx &c)
     QColor fill = qc(c.look.node);
     fill.setAlpha(110);
     c.p.setBrush(fill);
-    c.p.setPen(QPen(qc(c.look.frame), std::max(1.0, c.z)));
+    c.p.setPen(QPen(qc(c.look.frame), heavy));
     c.p.drawRect(c.r);
     draw_note_body(c.p, c.r.adjusted(14 * c.z, 12 * c.z, -14 * c.z, -12 * c.z), note_text(c.n),
                    tone_color(c.n, c.look), qc(c.look.selection), c.z);
@@ -757,7 +798,7 @@ void draw_logic(Ctx &c)
         if (!bytes || bytes->empty())
             continue;
         const double cw = plot.width() / static_cast<double>(bytes->size());
-        c.p.setPen(QPen(series_ink(c, ch), 1));
+        c.p.setPen(QPen(series_ink(c, ch), normal));
         for (std::size_t i = 0; i < bytes->size(); ++i) {
             const double x = plot.left() + cw * static_cast<double>(i);
             const double hi_y = y0 + rh * 0.2, lo_y = y0 + rh * 0.8;
@@ -775,7 +816,7 @@ void draw_logic(Ctx &c)
 } // namespace
 
 void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value *state,
-                 const Look &look, double zoom, bool selected, double flash)
+                 const Look &look, double zoom, double flash)
 {
     Ctx c{p, n, rect, state, look, zoom, flash};
     p.save();
@@ -830,11 +871,6 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
         frame(c); // video and unknown kinds: a frame with the name
         c.text(c.r, QString::fromStdString(k));
     }
-    if (selected) {
-        p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(qc(look.selection), 2));
-        p.drawRect(rect.adjusted(-2, -2, 2, 2));
-    }
     if (const auto it = n.attrs.find("label"); it != n.attrs.end()) {
         p.setFont(c.font(10));
         p.setPen(qc(look.weak));
@@ -887,7 +923,7 @@ double note_text_height(const QString &markdown, double width)
     QTextDocument *doc =
         note_document(markdown, static_cast<int>(std::max(4.0, width - 2 * note_pad_x)),
                       static_cast<int>(note_px));
-    return std::max(note_line_height_units(), doc->size().height() + 2 * note_pad_y);
+    return doc->size().height() + 2 * note_pad_y;
 }
 
 QColor note_tone_color(const std::string &tone, const Look &look)

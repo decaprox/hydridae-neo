@@ -5,10 +5,12 @@
 #include <QtTest/QtTest>
 
 #include "hy/editor_widgets/align_bar.hpp"
+#include "hy/editor_widgets/palette_view.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 #include "loopback.hpp"
+#include "pen_spy.hpp"
 
 using namespace hy;
 using namespace hy::editor;
@@ -361,7 +363,48 @@ private Q_SLOTS:
         QVERIFY(bar->isVisible());
     }
 
-    void guides_gaps_and_the_size_chip_are_drawn_and_leave_with_the_gesture()
+    static int count_of(const QImage &img, Rgba col, const QRect &in)
+    {
+        int n = 0;
+        const QRect r = in.intersected(img.rect());
+        for (int y = r.top(); y <= r.bottom(); ++y)
+            for (int x = r.left(); x <= r.right(); ++x)
+                n += img.pixelColor(x, y) == QColor(col.r, col.g, col.b);
+        return n;
+    }
+
+    void a_selected_node_carries_its_dimensions_and_no_frame_or_chip()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        const Look look = r.view.look();
+        const NodeId id = add_at(r, "toggle", 200, 150);
+        r.ed.selection = {id};
+        r.pump();
+        const Rect b = node_rect(*r.s.snapshot.node(id), r.ed.view);
+        const QRect box(static_cast<int>(b.x), static_cast<int>(b.y), static_cast<int>(b.w),
+                        static_cast<int>(b.h));
+        const QImage img = r.view.grab().toImage();
+        // the object itself does not change: the outline of the node, no pixel of the selection
+        // on it or just around it
+        QCOMPARE(count_of(img, look.selection, box.adjusted(-2, -2, 2, 2)), 0);
+        QVERIFY(count_of(img, look.frame, box.adjusted(-2, -2, 2, 2)) > 40);
+        // the width under it, 16 px away, and the height to the right of it
+        const QRect width_line(box.left() + 7, static_cast<int>(b.bottom()) + 16, box.width() - 14,
+                               1);
+        const QRect height_line(static_cast<int>(b.right()) + 16, box.top() + 7, 1,
+                                box.height() - 14);
+        QCOMPARE(count_of(img, look.selection, width_line), width_line.width());
+        QCOMPARE(count_of(img, look.selection, height_line), height_line.height());
+        // no chip at the right of the node: no solid plate of the selection
+        const QRect chip(static_cast<int>(b.right()) + 24, box.top(), 60, 18);
+        QCOMPARE(count_of(img, look.selection, chip), 0);
+        // a viewer sees the dimensions of what it selects too; nothing in run mode
+        r.ed.toggle_run_mode();
+        r.pump();
+        QCOMPARE(count_of(r.view.grab().toImage(), look.selection, width_line), 0);
+    }
+
+    void guides_gaps_and_the_dimensions_of_a_group_are_drawn_as_solid_lines()
     {
         Rig r(*this, protocol::Role::Editor);
         const Look look = r.view.look();
@@ -369,18 +412,9 @@ private Q_SLOTS:
         const NodeId moving = add_at(r, "toggle", 400, 250);
         r.ed.selection = {moving};
         r.pump();
-        const auto count = [&](const QImage &img, Rgba col) {
-            int n = 0;
-            for (int y = 0; y < img.height(); ++y)
-                for (int x = 0; x < img.width(); ++x)
-                    n += img.pixelColor(x, y) == QColor(col.r, col.g, col.b);
-            return n;
-        };
-        // a single widget carries a chip with its size, in the colour of the selection
-        const int chip_before = count(r.view.grab().toImage(), look.selection);
-        QVERIFY2(chip_before > 100, qPrintable(QString::number(chip_before)));
+        const QRect all(0, 0, 640, 480);
         // drag it 203 px to the left: its left edge is 3 px from the left edge of `fixed`; it snaps
-        // and a dashed guide in the colour `guide` runs through both
+        // and a solid guide in the colour `guide` runs through both
         const Rect rm = node_rect(*r.s.snapshot.node(moving), r.ed.view);
         const QPoint from(static_cast<int>(rm.x + rm.w / 2), static_cast<int>(rm.y + rm.h / 2));
         QTest::mousePress(&r.view, Qt::LeftButton, {}, from);
@@ -388,22 +422,102 @@ private Q_SLOTS:
         QTest::mouseMove(&r.view, from + QPoint(-203, 0));
         QVERIFY(!r.view.canvas().move_snap().guides.empty());
         const QImage during = r.view.grab().toImage();
-        QVERIFY2(count(during, look.guide) > 30,
-                 qPrintable(QString::number(count(during, look.guide))));
-        // ... and the gap between them is labelled, on a plate of the canvas colour
+        QVERIFY2(count_of(during, look.guide, all) > 80,
+                 qPrintable(QString::number(count_of(during, look.guide, all))));
+        // ... and the gap between them is a dimension line with its value
         QVERIFY(!r.view.canvas().move_snap().gaps.empty());
         QTest::mouseRelease(&r.view, Qt::LeftButton, {}, from + QPoint(-203, 0));
         r.pump();
         QCOMPARE(r.s.snapshot.node(moving)->pos[0], 200.0f);
         // the gesture is over: the guides are gone
-        QVERIFY(count(r.view.grab().toImage(), look.guide) <
+        QVERIFY(count_of(r.view.grab().toImage(), look.guide, all) <
                 10); // a stray anti-aliased pixel at most
-        // a group of two: a dashed frame and gaps to the neighbours, the chip says "w × h"
+        // a group of two: two dimensions of the whole group, no frame around it, and none of the
+        // dimensions of its members
         r.ed.selection = {fixed, moving};
         r.pump();
         const QImage group = r.view.grab().toImage();
-        QVERIFY(count(group, look.selection) > 100);
-        QVERIFY(r.view.align_bar()->isVisible());
+        const auto rects = r.ed.selected_rects();
+        const Rect u = bounds_of(rects);
+        const Rect g{r.ed.view.to_screen({u.x, u.y}).x, r.ed.view.to_screen({u.x, u.y}).y, u.w,
+                     u.h};
+        const AlignBar *bar = r.view.align_bar();
+        QVERIFY(bar->isVisible());
+        const int below = bar->y() > static_cast<int>(g.y) ? 50 : 16;
+        const QRect width_line(static_cast<int>(g.x) + 7, static_cast<int>(g.bottom()) + below,
+                               static_cast<int>(g.w) - 14, 1);
+        QCOMPARE(count_of(group, look.selection, width_line), width_line.width());
+        // where the dashed frame of the group was, 3 px outside: nothing of the selection
+        const QRect left_of_group(static_cast<int>(g.x) - 4, static_cast<int>(g.y), 3,
+                                  static_cast<int>(g.h));
+        QCOMPARE(count_of(group, look.selection, left_of_group), 0);
+        // between the two toggles there is a gap, not the height of the upper one
+        const Rect first = node_rect(*r.s.snapshot.node(fixed), r.ed.view);
+        const QRect own(static_cast<int>(first.x) + 7, static_cast<int>(first.bottom()) + 16,
+                        static_cast<int>(first.w) - 14, 1);
+        QCOMPARE(count_of(group, look.selection, own), 0);
+    }
+
+    void a_level_wire_hops_over_an_upright_one()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        const NodeId a = add_at(r, "metro 100", 100, 40);
+        const NodeId b = add_at(r, "print", 400, 240);
+        const NodeId c = add_at(r, "metro 100", 250, 80);
+        const NodeId d = add_at(r, "print", 250, 300);
+        r.ed.connect(PortRef{a, 0}, PortRef{b, 0});
+        r.ed.connect(PortRef{c, 0}, PortRef{d, 0});
+        r.pump();
+        r.ed.clear_selection();
+        r.pump();
+        const auto layout = layout_connections(r.ed, {}, Vec2{});
+        std::vector<std::vector<Vec2>> routes;
+        for (const auto &l : layout)
+            routes.push_back(l.path);
+        std::vector<Hop> hops;
+        for (const auto &h : wire_hops(routes))
+            hops.insert(hops.end(), h.begin(), h.end());
+        QCOMPARE(hops.size(), std::size_t{1});
+        const QImage img = r.view.grab().toImage();
+        const Rgba wire = r.view.look().port(PortType::Bang);
+        const int x = static_cast<int>(hops[0].at.x), y = static_cast<int>(hops[0].at.y);
+        const auto inked = [&](const QRect &in) {
+            int n = 0;
+            for (int py = in.top(); py <= in.bottom(); ++py)
+                for (int px = in.left(); px <= in.right(); ++px) {
+                    const QColor col = img.pixelColor(px, py);
+                    n += std::abs(col.red() - wire.r) < 60 && std::abs(col.green() - wire.g) < 60 &&
+                         std::abs(col.blue() - wire.b) < 60;
+                }
+            return n;
+        };
+        // the top of the arc, 6 px over the crossing; the level run is not drawn straight through
+        QVERIFY(inked(QRect(x - 1, y - 7, 3, 3)) > 0);
+        QCOMPARE(inked(QRect(x - 4, y, 2, 1)), 0);
+        QVERIFY(inked(QRect(x - 20, y - 1, 8, 3)) > 0);
+    }
+
+    void nothing_on_the_canvas_is_dashed()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        const NodeId a = add_at(r, "metro 100", 100, 40);
+        const NodeId b = add_at(r, "print", 300, 200);
+        add_at(r, "chart", 40, 260);
+        r.ed.connect(PortRef{a, 0}, PortRef{b, 0});
+        r.pump();
+        r.ed.selection = {a, b};
+        r.pump();
+        // a palette entry on its way over the canvas: its ghost
+        QMimeData mime;
+        mime.setData(QString::fromLatin1(node_mime), "toggle");
+        QDragEnterEvent enter(QPoint(200, 100), Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QApplication::sendEvent(&r.view, &enter);
+        QDragMoveEvent move(QPoint(200, 100), Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QApplication::sendEvent(&r.view, &move);
+        PenSpy spy(r.view.size());
+        r.view.render(&spy, {}, {}, QWidget::DrawChildren);
+        QVERIFY(spy.used());
+        QVERIFY(!spy.dashed());
     }
 
     void paint_speed_on_500_nodes()

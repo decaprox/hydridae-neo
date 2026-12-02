@@ -107,6 +107,14 @@ private:
     bool filled_;
 };
 
+/// The font of a field that holds a value or the name of an object (M13-00 §4.12.3).
+QFont value_font()
+{
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    f.setPixelSize(12);
+    return f;
+}
+
 /// A dim capital caption of a section: TEXT, @LABEL, PANEL, INLETS, OUTLETS (10 px).
 QLabel *section(QWidget *parent, const QString &text)
 {
@@ -244,11 +252,12 @@ void InspectorView::build()
         caption_ = QStringLiteral("connection");
         const auto [from, to] = *ed_->selected_connection;
         lay->addWidget(section(body_, QStringLiteral("connection")));
-        lay->addWidget(mono(body_, QStringLiteral("#%1:%2 → #%3:%4")
-                                       .arg(from.node.v)
-                                       .arg(from.port)
-                                       .arg(to.node.v)
-                                       .arg(to.port)));
+        // the ends by their names: the inspector shows no node numbers (M13-00 §4.6)
+        const auto end = [&snap](const PortRef &ref) {
+            const NodeView *m = snap.node(ref.node);
+            return QStringLiteral("%1:%2").arg(m ? q(m->ty) : QStringLiteral("?")).arg(ref.port);
+        };
+        lay->addWidget(mono(body_, end(from) + QStringLiteral(" → ") + end(to)));
         earlier_ = new QPushButton(QStringLiteral("earlier"), body_);
         later_ = new QPushButton(QStringLiteral("later"), body_);
         auto *del = new QPushButton(QStringLiteral("Delete connection"), body_);
@@ -295,8 +304,7 @@ void InspectorView::build()
                 break;
             }
             const NodeView *m = snap.node(id);
-            auto *row = mono(body_, QStringLiteral("#%1  %2").arg(id.v).arg(
-                                        m ? q(m->text.empty() ? m->ty : m->text) : QString()));
+            auto *row = mono(body_, m ? q(m->text.empty() ? m->ty : m->text) : QString());
             row->setObjectName(QStringLiteral("weak"));
             lay->addWidget(row);
         }
@@ -320,7 +328,7 @@ void InspectorView::build()
     }
 
     has_target_ = true;
-    caption_ = QStringLiteral("#%1 %2").arg(n->id.v).arg(q(n->ty));
+    caption_ = q(n->ty);
     shown_text_ = n->text;
     shown_ports_ = n->ports.inlets.size() + n->ports.outlets.size();
     const NodeDoc *d = ed_->session().doc_for(n->ty);
@@ -349,6 +357,7 @@ void InspectorView::build()
         // a note: the Markdown in a small box (done on Ctrl+Enter or when it loses the focus), the
         // tone, and the place on the panel; it has no ports
         auto *box = new CommitEdit(q(note_markdown(*n)), body_);
+        box->setFont(value_font());
         box->setFixedHeight(56);
         box->setEnabled(edit);
         box->on_commit = [this] { apply_note_text(); };
@@ -360,6 +369,7 @@ void InspectorView::build()
         tone_->setCurrentText(q(note_tone(*n)));
         tone_->setEnabled(edit);
         tone_->setFixedHeight(24);
+        tone_->setFont(value_font());
         lay->addWidget(tone_);
         const NodeId id = n->id;
         connect(tone_, &QComboBox::activated, this, [this, id](int) {
@@ -368,6 +378,7 @@ void InspectorView::build()
         });
     } else {
         text_ = new QLineEdit(q(n->text), body_);
+        text_->setFont(value_font());
         text_->setEnabled(edit);
         text_->setFixedHeight(24);
         lay->addWidget(text_);
@@ -408,6 +419,7 @@ void InspectorView::build()
                                                 std::lround(place[static_cast<std::size_t>(i)]))),
                                             grid);
                 field->setFixedHeight(24);
+                field->setFont(value_font());
                 field->setEnabled(ed_->session().can_edit());
                 panel_fields_[static_cast<std::size_t>(i)] = field;
                 gl->addWidget(cap, i / 2, (i % 2) * 2);
@@ -485,6 +497,7 @@ void InspectorView::build()
         rl->addWidget(type);
         auto *field = new QLineEdit(row);
         field->setPlaceholderText(QStringLiteral("send"));
+        field->setFont(value_font());
         field->setToolTip(QStringLiteral("%1 (%2): %3")
                               .arg(QString::fromLatin1(p.hot ? "hot inlet" : "cold inlet"),
                                    q(std::string(port_type_name(p.ty))), q(p.description)));

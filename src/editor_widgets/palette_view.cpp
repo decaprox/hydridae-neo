@@ -13,6 +13,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include "hy/editor_core/palette.hpp"
@@ -303,6 +304,15 @@ PaletteView::PaletteView(QWidget *parent)
     search_->installEventFilter(this); // Up and Down move the current hit
     connect(search_, &QLineEdit::textChanged, this, [this](const QString &t) {
         current_ = 0;
+        // a query: the underline of the field is that of the selection, the text that of names
+        const bool querying = !t.trimmed().isEmpty();
+        if (search_->property("querying").toBool() != querying) {
+            search_->setProperty("querying", querying);
+            search_->setFont(querying ? QFontDatabase::systemFont(QFontDatabase::FixedFont)
+                                      : QApplication::font());
+            search_->style()->unpolish(search_);
+            search_->style()->polish(search_);
+        }
         rebuild();
         Q_EMIT searching(!t.trimmed().isEmpty());
     });

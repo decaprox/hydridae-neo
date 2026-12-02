@@ -32,7 +32,7 @@ void set_data(Look &l, const Hues &h)
 
 } // namespace
 
-// The table of M12-00 §4.11 (see docs/work/M12-assets/T1-tokens.png): a near-black theme and a
+// The table of M13-00 §4.11 (see docs/work/M13-assets/T1-tokens.png): a near-black theme and a
 // light-grey one with white windows.
 Look Look::dark()
 {
@@ -45,7 +45,7 @@ Look Look::dark()
     l.panel = grey(0x14);
     l.hover = grey(0x22);
     l.border = grey(0x2E);
-    l.window_frame = grey(0x6A);
+    l.rule = grey(0x7A);
     l.scroll = grey(0x44);
     l.node = l.bg;
     l.frame = grey(0xD9);
@@ -79,7 +79,7 @@ Look Look::light()
     l.panel = grey(0xFF);
     l.hover = grey(0xE6);
     l.border = grey(0xD2);
-    l.window_frame = grey(0xAF);
+    l.rule = grey(0x85);
     l.scroll = grey(0xBD);
     l.node = l.bg;
     l.frame = grey(0x2B);

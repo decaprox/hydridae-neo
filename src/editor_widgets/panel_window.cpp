@@ -17,6 +17,7 @@
 #include <QWheelEvent>
 
 #include "hy/editor_core/widgets_model.hpp"
+#include "hy/editor_widgets/drawing.hpp"
 #include "hy/editor_widgets/layout_aids.hpp"
 
 #include "hy/editor_widgets/widgets_draw.hpp"
@@ -27,6 +28,7 @@ using namespace hy::editor;
 using protocol::NodeView;
 
 namespace {
+constexpr double dot_step = 10; // the dots of the sheet in Arrange, panel pixels
 Vec2 v2(QPointF p)
 {
     return {static_cast<float>(p.x()), static_cast<float>(p.y())};
@@ -163,8 +165,11 @@ void PanelView::open_note_editor()
     note_->show();
     note_->setFocus();
     connect(note_.get(), &NoteEditor::finished, this, [this] { close_note_editor(true); });
-    connect(note_.get(), &NoteEditor::content_height_changed, this,
-            [this] { place_note_editor(); });
+    connect(note_.get(), &NoteEditor::content_height_changed, this, [this] {
+        place_note_editor();
+        update_bar(); // the bar and the dimensions follow the growing text
+        update();
+    });
     place_note_editor();
 }
 
@@ -241,7 +246,27 @@ void PanelView::fit_notes()
     }
 }
 
-// The format bar: over the note, or under it when there is no room above.
+namespace {
+/// A side marker of a selected note and the distances of its dimensions (M13-00 §4.9, §4.12.4).
+constexpr double marker_side = 7;
+constexpr float note_beside = 26;    // the height keeps clear of the side marker
+constexpr float below_note_bar = 50; // the width goes under the bar when the bar is under
+constexpr int bar_gap = 6;
+} // namespace
+
+// Where the note is on the screen now: being resized, or grown by what is being written.
+Rect PanelView::note_screen_rect(const NodeView &n) const
+{
+    Rect r = pc_->rect_of(n);
+    if (const auto live = pc_->live_rect(n))
+        r = *live;
+    if (note_ && pc_->note_edit == n.id)
+        r.h = std::max(r.h, static_cast<float>(note_->content_height()));
+    return r;
+}
+
+// The format bar: over the note, or under it when there is no room above or another object is
+// there.
 void PanelView::update_bar()
 {
     const auto id = current_note();
@@ -253,17 +278,17 @@ void PanelView::update_bar()
     const std::string md = note_markdown(*n);
     bar_->set_state(note_ ? note_->size() : note_size_of_level(note_heading_level(md)),
                     QString::fromStdString(note_tone(*n)));
-    Rect r = pc_->rect_of(*n);
-    if (const auto live = pc_->live_rect(*n))
-        r = *live;
+    const Rect r = note_screen_rect(*n);
     const QSize bs = NoteBar::bar_size();
-    const double h =
-        note_ ? std::max(static_cast<double>(r.h), static_cast<double>(note_->content_height()))
-              : static_cast<double>(r.h);
-    int y = static_cast<int>(r.y) - bs.height() - 6;
-    if (y < 0)
-        y = static_cast<int>(static_cast<double>(r.y) + h) + 6;
     const int x = std::clamp(static_cast<int>(r.x), 0, std::max(0, width() - bs.width()));
+    int y = static_cast<int>(r.y) - bs.height() - bar_gap;
+    const QRect above(x, y, bs.width(), bs.height());
+    bool taken = y < 0;
+    for (const NodeView *other : pc_->panel_nodes())
+        if (!taken && other->id != n->id)
+            taken = qr(pc_->rect_of(*other)).intersects(QRectF(above));
+    if (taken)
+        y = static_cast<int>(r.bottom()) + bar_gap;
     bar_->move(x, y);
     bar_->show();
     bar_->raise();
@@ -288,21 +313,20 @@ void PanelView::paintEvent(QPaintEvent *)
                          static_cast<qreal>(s1.x - s0.x), static_cast<qreal>(s1.y - s0.y));
     if (present_) { // the sheet and nothing else: the colour of the canvas all over
         p.fillRect(rect(), qcol(look_.bg));
-    } else { // the desk is the colour of the windows, the sheet the colour of the canvas
+    } else { // the sheet is bounded by the hatching around it, not by a frame (M13-00 §4.12.6)
         p.fillRect(rect(), qcol(look_.panel));
+        draw_hatching(p, QRectF(rect()), sheet_r, look_);
         p.fillRect(sheet_r, qcol(look_.bg));
-        p.setPen(QPen(qcol(look_.border), 1));
-        p.drawRect(sheet_r.adjusted(0, 0, -1, -1));
         draw_rulers(p);
     }
-    if (pc_->arrange) { // arranging: a grid of dots on the sheet, a step of 20 panel units
-        const double step = static_cast<double>(panel_grid) * z;
+    if (pc_->arrange) { // arranging: a grid of dots on the sheet, a step of 10 panel pixels
+        const double step = dot_step * z;
         if (step >= 6) {
             p.setPen(Qt::NoPen);
             p.setBrush(qcol(look_.border));
             for (double y = sheet_r.top() + step; y < sheet_r.bottom() - 1; y += step)
                 for (double x = sheet_r.left() + step; x < sheet_r.right() - 1; x += step)
-                    p.drawRect(QRectF(x - 0.75, y - 0.75, 1.5, 1.5));
+                    p.drawRect(QRectF(x - 0.7, y - 0.7, 1.4, 1.4));
         }
     }
     p.save();
@@ -312,50 +336,18 @@ void PanelView::paintEvent(QPaintEvent *)
         Rect r = pc_->rect_of(*n);
         if (const auto live = pc_->live_rect(*n))
             r = *live;
-        const bool sel = pc_->arrange && pc_->selected == n->id;
-        const bool is_note = PanelCanvas::is_note(*n);
         const Value *st = ed_->session().widget_state(n->id);
-        if (is_note) { // the text alone, in the colour of its tone (no frame, no fill)
+        if (PanelCanvas::is_note(*n)) { // the text alone, in the colour of its tone
             if (!(note_ && pc_->note_edit == n->id))
                 draw_note_text(p, *n, qr(r), look_, z);
-        } else {
-            draw_widget(p, *n, qr(r), st, look_, z, sel,
-                        n->widget && (*n->widget == "button" || *n->widget == "message")
-                            ? flash_.level(n->id.v, st)
-                            : 0.0);
+            continue;
         }
-        if (is_note && sel) { // a selected note: a frame of 1.5 px, markers at the sides, the width
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(qcol(look_.selection), 1.5));
-            p.drawRect(qr(r));
-            for (const bool at_left : {true, false}) {
-                const QRectF m(static_cast<qreal>(at_left ? r.x : r.right()) - 4,
-                               static_cast<qreal>(r.y + r.h / 2) - 4, 8, 8);
-                p.setBrush(qcol(look_.bg));
-                p.drawRect(m);
-            }
-            QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-            f.setPixelSize(11);
-            f.setBold(true);
-            p.setFont(f);
-            const QString chip =
-                QStringLiteral("%1 px").arg(static_cast<int>(std::lround(r.w / pc_->zoom)));
-            const QFontMetrics fm(f);
-            const QRectF cr(static_cast<qreal>(r.right()) + 12,
-                            static_cast<qreal>(r.y + r.h / 2) - 9, fm.horizontalAdvance(chip) + 16,
-                            18);
-            p.setPen(Qt::NoPen);
-            p.setBrush(qcol(look_.selection));
-            p.drawRect(cr);
-            p.setPen(qcol(look_.bg));
-            p.drawText(cr, Qt::AlignCenter, chip);
-        } else if (pc_->arrange &&
-                   !sel) { // every widget shows its frame, so that it can be grabbed
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(qcol(look_.selection, 120), 1, Qt::DashLine));
-            p.drawRect(qr(r).adjusted(-2, -2, 2, 2));
-        }
-        if (sel && !is_note) {
+        draw_widget(p, *n, qr(r), st, look_, z,
+                    n->widget && (*n->widget == "button" || *n->widget == "message")
+                        ? flash_.level(n->id.v, st)
+                        : 0.0);
+        // unselected objects are not marked at all; the selected one has a corner to resize by
+        if (pc_->arrange && pc_->selected == n->id) {
             p.setPen(Qt::NoPen);
             p.setBrush(qcol(look_.selection));
             p.drawRect(QRectF(static_cast<qreal>(r.right() - 7), static_cast<qreal>(r.bottom() - 7),
@@ -377,40 +369,60 @@ void PanelView::paintEvent(QPaintEvent *)
         QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
 }
 
-// The aids of alignment on the panel (M12-06), in Arrange: guides and gaps while a group is
-// dragged, a frame and the gaps to the neighbours for a group of two or more, the chip with the
-// size.
+// What the selection carries in Arrange (M12-06, M13): the dimensions of the object or of the whole
+// group, the side markers of a note, guides and gaps while objects are dragged, and the gaps of a
+// group to its neighbours.
 void PanelView::draw_aids(QPainter &p)
 {
-    if (!pc_->arrange || !ed_->session().can_edit() || present_)
+    if (!pc_->arrange || present_)
         return;
-    const auto nodes = pc_->selected_nodes();
+    // a note being written is what is selected, whatever the selection says
+    const NodeView *edited =
+        pc_->note_edit ? ed_->session().snapshot.node(*pc_->note_edit) : nullptr;
+    auto nodes = pc_->selected_nodes();
+    if (edited && edited->panel)
+        nodes = {edited};
     if (nodes.empty())
         return;
-    const Rect units = bounds_of(pc_->selected_rects());
     const AidsMap map{static_cast<double>(pc_->zoom),
                       static_cast<double>(pc_->origin.x + pc_->pan.x),
                       static_cast<double>(pc_->origin.y + pc_->pan.y)};
-    // where the group is on the screen now (a drag in flight is counted)
+    // where the objects are on the screen now (a drag or a resize in flight is counted)
     std::vector<Rect> shown;
     for (const NodeView *n : nodes)
-        shown.push_back(pc_->live_rect(*n).value_or(pc_->rect_of(*n)));
-    const QRectF on_screen = qr(bounds_of(shown));
-    const bool moving = pc_->drag.kind == PanelCanvas::Drag::Kind::Move;
-    if (moving) {
-        draw_guides(p, map, look_, pc_->move_snap().guides);
-        draw_gaps(p, map, look_, pc_->move_snap().gaps);
-    } else if (nodes.size() >= 2) {
-        draw_gaps(p, map, look_, gaps_of(units, pc_->other_rects()));
+        shown.push_back(PanelCanvas::is_note(*n) ? note_screen_rect(*n)
+                                                 : pc_->live_rect(*n).value_or(pc_->rect_of(*n)));
+    const Rect box = bounds_of(shown);
+    const QRectF on_screen = qr(box);
+    if (ed_->session().can_edit()) {
+        if (pc_->drag.kind == PanelCanvas::Drag::Kind::Move) {
+            draw_guides(p, map, look_, pc_->move_snap().guides);
+            draw_gaps(p, map, look_, pc_->move_snap().gaps);
+        } else if (nodes.size() >= 2) {
+            draw_gaps(p, map, look_, gaps_of(bounds_of(pc_->selected_rects()), pc_->other_rects()));
+        }
     }
-    if (nodes.size() >= 2) {
-        draw_group_frame(p, look_, on_screen);
-        draw_size_chip(p, look_, on_screen, QString::fromStdString(size_label(units)),
-                       QRectF(rect()));
-    } else if (!PanelCanvas::is_note(*nodes.front())) { // a note has its own chip: its width
-        draw_size_chip(p, look_, on_screen, QString::fromStdString(size_label(units)),
-                       QRectF(rect()));
+    const bool single_note = nodes.size() == 1 && PanelCanvas::is_note(*nodes.front());
+    // a note alone is marked when it is selected on the panel (it has its markers and its bar)
+    if (single_note && current_note() != nodes.front()->id)
+        return;
+    if (single_note) { // markers at the middle of the sides: they change the width
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setBrush(qcol(look_.bg));
+        p.setPen(QPen(qcol(look_.selection), 1.5));
+        for (const qreal x : {on_screen.left(), on_screen.right()})
+            p.drawRect(QRectF(x - marker_side / 2, on_screen.center().y() - marker_side / 2,
+                              marker_side, marker_side));
+        p.restore();
     }
+    const QWidget *bar =
+        single_note ? static_cast<const QWidget *>(bar_) : static_cast<const QWidget *>(align_);
+    const bool bar_under = !bar->isHidden() && bar->y() > on_screen.top();
+    const double zoom = static_cast<double>(pc_->zoom);
+    draw_object_dimensions(p, look_, on_screen, QRectF(rect()), on_screen.size() / zoom,
+                           bar_under ? below_note_bar : dim_offset,
+                           single_note ? note_beside : dim_offset);
 }
 
 // The bar over a group of two or more (under it when there is no room above); not while it is
@@ -440,40 +452,29 @@ void PanelView::update_align_bar()
     align_->raise();
 }
 
-// The rulers: a line with a tick at each end above and left of the sheet, and the size of the sheet
-// in panel units on it ("600 px" over the top, "400 px" rotated on the left).
+// The rulers are dimension lines in the dim ink, 20 px from the sheet, with extension lines from
+// its edges: the size of the sheet in panel pixels over the top and on the left.
 void PanelView::draw_rulers(QPainter &p)
 {
     const Vec2 sheet = pc_->sheet_size();
     const Vec2 s0 = pc_->to_screen({0, 0}), s1 = pc_->to_screen(sheet);
-    const double gap = 15, tick = 4;
+    constexpr float gap = 20, from = 4, beyond = 8;
+    const float y = std::floor(s0.y - gap) + 0.5f, x = std::floor(s0.x - gap) + 0.5f;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(qcol(look_.dim), 1));
-    const double y = static_cast<double>(s0.y) - gap, x = static_cast<double>(s0.x) - gap;
-    p.drawLine(QPointF(static_cast<qreal>(s0.x), y), QPointF(static_cast<qreal>(s1.x), y));
-    p.drawLine(QPointF(static_cast<qreal>(s0.x), y - tick),
-               QPointF(static_cast<qreal>(s0.x), y + tick));
-    p.drawLine(QPointF(static_cast<qreal>(s1.x), y - tick),
-               QPointF(static_cast<qreal>(s1.x), y + tick));
-    p.drawLine(QPointF(x, static_cast<qreal>(s0.y)), QPointF(x, static_cast<qreal>(s1.y)));
-    p.drawLine(QPointF(x - tick, static_cast<qreal>(s0.y)),
-               QPointF(x + tick, static_cast<qreal>(s0.y)));
-    p.drawLine(QPointF(x - tick, static_cast<qreal>(s1.y)),
-               QPointF(x + tick, static_cast<qreal>(s1.y)));
-    p.setRenderHint(QPainter::TextAntialiasing, true);
-    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    f.setPixelSize(10);
-    p.setFont(f);
-    p.setPen(qcol(look_.dim));
-    const QString w = QStringLiteral("%1 px").arg(static_cast<int>(sheet.x));
-    const QString h = QStringLiteral("%1 px").arg(static_cast<int>(sheet.y));
-    p.drawText(QRectF(static_cast<qreal>(s0.x), y - 16, static_cast<qreal>(s1.x - s0.x), 14),
-               Qt::AlignHCenter | Qt::AlignBottom, w);
-    p.translate(x - 8, (static_cast<double>(s0.y) + static_cast<double>(s1.y)) / 2);
-    p.rotate(-90);
-    p.drawText(QRectF(-60, -12, 120, 14), Qt::AlignHCenter | Qt::AlignBottom, h);
+    p.setPen(QPen(qcol(look_.dim), static_cast<qreal>(line_thin)));
+    for (const float ex : {s0.x, s1.x})
+        p.drawLine(QPointF(static_cast<qreal>(ex), static_cast<qreal>(s0.y - from)),
+                   QPointF(static_cast<qreal>(ex), static_cast<qreal>(y - beyond)));
+    for (const float ey : {s0.y, s1.y})
+        p.drawLine(QPointF(static_cast<qreal>(s0.x - from), static_cast<qreal>(ey)),
+                   QPointF(static_cast<qreal>(x - beyond), static_cast<qreal>(ey)));
     p.restore();
+    const auto label = [](float v) { return QStringLiteral("%1 px").arg(static_cast<int>(v)); };
+    draw_dimension(p, dimension_line({s0.x, y}, {s1.x, y}), qcol(look_.dim), qcol(look_.panel),
+                   label(sheet.x));
+    draw_dimension(p, dimension_line({x, s0.y}, {x, s1.y}), qcol(look_.dim), qcol(look_.panel),
+                   label(sheet.y));
 }
 
 void PanelView::wheelEvent(QWheelEvent *e)
@@ -547,6 +548,7 @@ void PanelView::open_number_editor()
         return;
     const Rect r = pc_->rect_of(*n);
     number_ = std::make_unique<QLineEdit>(this);
+    number_->setObjectName(QStringLiteral("boxeditor"));
     const Value *st = ed_->session().widget_state(n->id);
     number_->setText(st ? QString::fromStdString(to_string(*st)) : QString());
     number_->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),

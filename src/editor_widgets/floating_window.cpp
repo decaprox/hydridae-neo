@@ -7,6 +7,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 
+#include "hy/editor_widgets/drawing.hpp"
+
 namespace hy::editor_widgets {
 
 using editor::Look;
@@ -208,8 +210,9 @@ void FloatingWindow::layout_content()
 {
     if (!content_ || collapsed_)
         return;
-    content_->setGeometry(1, title_height() + 1, std::max(0, width() - 2),
-                          std::max(0, height() - title_height() - 2));
+    // between the hairline under the title and the rule at the bottom; there are no sides
+    content_->setGeometry(0, title_height() + 1, width(),
+                          std::max(0, height() - title_height() - 3));
 }
 
 void FloatingWindow::resizeEvent(QResizeEvent *)
@@ -272,12 +275,13 @@ void FloatingWindow::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     const int th = title_height();
+    // a window is a table: a heavy rule on top and at the bottom, a hairline under the title, no
+    // sides and no shadow (M13-00 §4.12.2)
     p.fillRect(rect(), qc(look_.panel));
-    p.setPen(QPen(qc(look_.window_frame), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    draw_table_rules(p, rect(), look_);
     if (!collapsed_) {
-        p.setPen(QPen(qc(look_.border), 1));
-        p.drawLine(1, th, width() - 2, th);
+        p.setPen(QPen(qc(look_.border), static_cast<qreal>(editor::line_thin)));
+        p.drawLine(0, th, width(), th);
     }
     // the grip: two columns of three dots
     p.setPen(Qt::NoPen);
@@ -316,7 +320,8 @@ void FloatingWindow::paintEvent(QPaintEvent *)
         const QPointF c = QRectF(r).center();
         const double u = scale_;
         const QColor ink = qc(part == Part::Pin && pinned_ ? look_.selection : look_.weak);
-        p.setPen(QPen(ink, std::max(1.2, 1.4 * u), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setPen(QPen(ink, static_cast<qreal>(editor::line_normal) * std::max(1.0, u),
+                      Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
         switch (part) {
         case Part::Pin: { // a push pin, tilted: a cap, a body and a needle; filled when pinned
@@ -349,8 +354,8 @@ void FloatingWindow::paintEvent(QPaintEvent *)
     }
     // the corner to resize by: two short diagonals
     if (!collapsed_) {
-        p.setPen(QPen(qc(look_.dim), 1));
-        const int r = width() - 3, b = height() - 3;
+        p.setPen(QPen(qc(look_.dim), static_cast<qreal>(editor::line_thin)));
+        const int r = width() - 3, b = height() - 4;
         p.drawLine(r - px(8), b, r, b - px(8));
         p.drawLine(r - px(4), b, r, b - px(4));
     }

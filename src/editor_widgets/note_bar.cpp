@@ -4,6 +4,7 @@
 #include <QPainter>
 
 #include "hy/editor_core/widgets_model.hpp"
+#include "hy/editor_widgets/drawing.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
@@ -62,9 +63,7 @@ QRect NoteBar::bin_rect() const
 void NoteBar::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), qc(look_.panel));
-    p.setPen(QPen(qc(look_.border), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    draw_tray(p, rect(), look_);
     // S M L XL; the current one has the hover fill and the text colour
     static const char *const labels[] = {"S", "M", "L", "XL"};
     QFont f = font();
@@ -76,7 +75,7 @@ void NoteBar::paintEvent(QPaintEvent *)
         p.setPen(qc(i == size_ ? look_.text : look_.weak));
         p.drawText(size_rect(i), Qt::AlignCenter, QString::fromLatin1(labels[i]));
     }
-    p.setPen(QPen(qc(look_.border), 1));
+    p.setPen(QPen(qc(look_.border), static_cast<qreal>(editor::line_thin)));
     p.drawLine(125, 5, 125, 22);
     p.drawLine(203, 5, 203, 22);
     // the tone: three dots, the colour of what the text will be; the current one is on a fill
@@ -90,7 +89,8 @@ void NoteBar::paintEvent(QPaintEvent *)
     }
     // the bin: a lid and a body with two slits
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(qc(look_.weak), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(qc(look_.weak), static_cast<qreal>(editor::line_normal), Qt::SolidLine,
+                  Qt::RoundCap, Qt::RoundJoin));
     const QPointF c = QRectF(bin_rect()).center();
     p.drawLine(QPointF(c.x() - 5, c.y() - 4), QPointF(c.x() + 5, c.y() - 4));
     p.drawLine(QPointF(c.x() - 2, c.y() - 6), QPointF(c.x() + 2, c.y() - 6));

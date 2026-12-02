@@ -43,13 +43,14 @@ public:
         p->save();
         p->setRenderHint(QPainter::Antialiasing, false);
         p->fillRect(opt->rect, col(look.bg));
-        p->setPen(QPen(col(enabled ? look.text : look.dim), 1));
+        // a thin frame in the weak ink; checked: the frame and the tick in that of the selection
+        const Rgba ink = !enabled ? look.dim : on ? look.selection : look.weak;
+        p->setPen(QPen(col(ink), static_cast<qreal>(editor::line_thin)));
         p->setBrush(Qt::NoBrush);
         p->drawRect(r);
         if (on) { // the tick
             p->setRenderHint(QPainter::Antialiasing, true);
-            p->setPen(QPen(col(enabled ? look.text : look.dim), 1.6, Qt::SolidLine, Qt::RoundCap,
-                           Qt::RoundJoin));
+            p->setPen(QPen(col(ink), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             const QPointF a = QPointF(r.left(), r.top());
             const double s = r.width() / 12.0;
             p->drawPolyline(QPolygonF({{a.x() + 2.5 * s, a.y() + 6.5 * s},
@@ -83,41 +84,45 @@ QString app_stylesheet(const editor::Look &l, double scale)
     const auto px = [scale](int v) { return QString::number(static_cast<int>(v * scale + 0.5)); };
     const QString bg = c(l.bg), panel = c(l.panel), border = c(l.border), hover = c(l.hover),
                   text = c(l.text), weak = c(l.weak), selection = c(l.selection), err = c(l.error),
-                  frame = c(l.window_frame), scroll = c(l.scroll), dim = c(l.dim);
+                  rule = c(l.rule), scroll = c(l.scroll), dim = c(l.dim);
     QString s;
     s += QStringLiteral(R"(
 QWidget { background: %1; color: %2; selection-background-color: %3; selection-color: %4; }
 QMainWindow, QDialog, QStackedWidget { background: %1; }
-QToolTip { background: %6; color: %2; border: 1px solid %5; padding: 3px 6px; }
+QToolTip { background: %6; color: %2; border: none; border-top: 2px solid %12;
+  border-bottom: 2px solid %12; padding: 3px 6px; }
 QLabel { background: transparent; }
 QLabel#error { color: %7; }
 QLabel#weak { color: %8; }
 QLabel#dim { color: %15; }
 #floatingwindow QFrame#hairline { background: %5; border: none; }
-QLabel#section { color: %15; font-size: 10px; padding-top: 6px; }
+QLabel#section { color: %15; font-size: 10px; padding-top: 6px; padding-bottom: 3px;
+  border-bottom: 1px solid %5; }
 QLabel#chip { border: 1px solid %5; color: %15; padding: 0 5px; font-size: 11px; }
 #floatingwindow QLabel#value { background: %1; border: 1px solid %5; padding: 0 6px; }
 QToolButton#crumb { padding: 2px 4px; }
 
-QMenu { background: %6; border: 1px solid %5; padding: 4px 0; }
-QMenu::item { padding: 5px 28px 5px 20px; background: transparent; }
-QMenu::item:selected { background: %11; color: %2; }
+QMenu { background: %6; border: none; border-top: 2px solid %12; border-bottom: 2px solid %12;
+  padding: 0; }
+QMenu::item { padding: 5px 28px 5px 18px; background: transparent; border-left: 2px solid transparent; }
+QMenu::item:selected { background: %11; color: %2; border-left: 2px solid %3; }
 QMenu::item:disabled { color: %8; }
 QMenu::separator { height: 1px; background: %5; margin: 4px 8px; }
-QMenu::indicator { width: 12px; height: 12px; margin-left: 6px; }
-
+QMenu#mainmenu::separator { margin: 0 0 3px 0; }
+QMenu::indicator { width: 12px; height: 12px; margin-left: 4px; }
 
 QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {
-  background: %1; border: 1px solid %5; padding: 3px 6px; }
-QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: %3; }
-QPlainTextEdit, QTextEdit { padding: 2px; border-left: none; border-right: none; border-bottom: none; }
+  background: transparent; border: none; border-bottom: 1px solid %12; padding: 3px 2px; }
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+  border-bottom: 1px solid %3; }
+QLineEdit[querying="true"] { border-bottom: 1px solid %3; }
+/* the line edited in place of a node: the node itself, with its outline */
+QLineEdit#boxeditor, QLineEdit#boxeditor:focus { background: %1; border: 2px solid %2; padding: 1px 4px; }
 #floatingwindow QWidget { background: transparent; }
-#floatingwindow QLineEdit, #floatingwindow QPlainTextEdit, #floatingwindow QTextEdit { background: %1; }
-#floatingwindow QPushButton { background: %6; }
-#floatingwindow QPushButton:hover { background: %11; }
 
-QPushButton { background: %6; border: 1px solid %5; padding: 4px 12px; }
-QPushButton:hover { background: %11; }
+QPushButton { background: transparent; border: 1px solid %5; padding: 4px 12px; }
+#floatingwindow QPushButton { padding: 2px 8px; }
+QPushButton:hover, #floatingwindow QPushButton:hover { background: %11; }
 QPushButton:pressed { background: %5; }
 QPushButton:default { border-color: %3; }
 QPushButton:disabled { color: %8; }
@@ -129,14 +134,16 @@ QCheckBox, QRadioButton { spacing: 6px; background: transparent; }
 QRadioButton::indicator { width: 13px; height: 13px; border: 1px solid %12; background: %1; }
 QRadioButton::indicator:checked { background: %3; border-color: %3; }
 
-QComboBox { background: %6; border: 1px solid %5; padding: 3px 8px; }
+QComboBox { background: transparent; border: none; border-bottom: 1px solid %12; padding: 3px 2px; }
+QComboBox:focus { border-bottom: 1px solid %3; }
 QComboBox::drop-down { border: none; width: 16px; }
-QComboBox QAbstractItemView { background: %6; border: 1px solid %5; selection-background-color: %11; }
+QComboBox QAbstractItemView { background: %6; border: none; border-top: 2px solid %12;
+  border-bottom: 2px solid %12; selection-background-color: %11; selection-color: %2; }
 
 QListWidget, QListView, QTreeView, QTableView { background: transparent; border: none; outline: none; }
 QListWidget::item { padding: 3px 4px; }
 QListWidget::item:hover { background: %11; }
-QListWidget::item:selected { background: %5; color: %2; }
+QListWidget::item:selected { background: %11; color: %2; border-left: 2px solid %3; }
 QHeaderView::section { background: %6; border: none; border-bottom: 1px solid %5; padding: 4px; }
 QGroupBox { border: 1px solid %5; margin-top: 10px; padding-top: 6px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; color: %15; }
@@ -144,9 +151,11 @@ QTabBar::tab { background: transparent; padding: 5px 12px; border-bottom: 2px so
 QTabBar::tab:selected { border-bottom-color: %3; }
 QSplitter::handle { background: %5; }
 QScrollArea { border: none; background: transparent; }
-QListWidget#suggestions { background: %6; border: 1px solid %5; }
-QListWidget#suggestions::item:selected { background: %11; }
-QLabel#signature { background: %6; border: 1px solid %5; padding: 2px 6px; color: %8; }
+QListWidget#suggestions { background: %6; border: none; border-top: 2px solid %12;
+  border-bottom: 2px solid %12; }
+QListWidget#suggestions::item:selected { background: %11; border-left: 2px solid %3; }
+QLabel#signature { background: %6; border: none; border-top: 2px solid %12;
+  border-bottom: 1px solid %12; padding: 2px 6px; color: %8; }
 
 QScrollBar:vertical { background: transparent; width: %13px; margin: 0; }
 QScrollBar:horizontal { background: transparent; height: %13px; margin: 0; }
@@ -159,7 +168,7 @@ QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar
 )")
              .arg(bg, text, selection, bg)  // 1..4: selected text is canvas on selection
              .arg(border, panel, err, weak) // 5..8
-             .arg(hover, frame)             // 11..12 (%9 and %10 are gone with the bars)
+             .arg(hover, rule)              // 11..12 (%9 and %10 are gone with the bars)
              .arg(px(9), scroll, dim);      // 13..15
     return s;
 }

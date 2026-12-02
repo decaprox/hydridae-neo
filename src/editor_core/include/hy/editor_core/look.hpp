@@ -21,6 +21,12 @@ struct Rgba
 
 enum class Theme { Dark, Light };
 
+// The three widths of a line (M13-00 §4.12.1): the role of a line is told by its width. Screen
+// pixels, whatever the zoom is.
+inline constexpr float line_thin = 1.0f;   // grid, dimension and guide lines, hairlines, fields
+inline constexpr float line_normal = 1.4f; // wires, chart series, ports, icons, hops
+inline constexpr float line_heavy = 2.2f;  // outlines of nodes and widgets, axes, rules
+
 struct Look
 {
     // the canvas
@@ -29,15 +35,15 @@ struct Look
     Rgba grid_major;  // the coarse grid of the canvas (the same grey as the hairlines)
     Rgba grid_widget; // the grid inside widgets
     // the chrome around the canvas: floating windows, menus, fields
-    Rgba panel;        // windows and menus
-    Rgba hover;        // hover and active fill
-    Rgba border;       // thin lines
-    Rgba window_frame; // the frame of a floating window
-    Rgba scroll;       // the handle of a scroll bar
+    Rgba panel;  // windows and menus
+    Rgba hover;  // hover and active fill
+    Rgba border; // thin lines
+    Rgba rule;   // heavy rules of windows and trays, the underline of a field
+    Rgba scroll; // the handle of a scroll bar
     // objects of the patch
     Rgba node;      // the fill of a block
     Rgba frame;     // the outline of a block
-    Rgba selection; // the outline of what is selected; also the ink of widget marks
+    Rgba selection; // dimensions of what is selected, marks; also the ink of widget marks
     Rgba guide;     // guide lines and distances (M12-06)
     // text
     Rgba text, weak, dim; // text, weak text, dim text (captions of sections)

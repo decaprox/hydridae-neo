@@ -32,6 +32,7 @@
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 #include "loopback.hpp"
+#include "pen_spy.hpp"
 
 using namespace hy;
 using namespace hy::editor;
@@ -903,16 +904,28 @@ private Q_SLOTS:
         QVERIFY(corner.x >= PanelView::ruler_margin - 1);
         QVERIFY(far.x <= static_cast<float>(w->panel_view()->width()) - 15);
         QVERIFY(far.y <= static_cast<float>(w->panel_view()->height()) - 15);
-        // the desk has the colour of the windows, the sheet that of the canvas
+        // around the sheet: the colour of the windows, hatched; the sheet has that of the canvas
         const QImage img = w->panel_view()->grab().toImage();
         const Rgba desk = look.panel, sheet = look.bg;
-        QCOMPARE(img.pixelColor(3, 3), QColor(desk.r, desk.g, desk.b));
+        int plain = 0, hatched = 0;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 32; ++x) {
+                plain += img.pixelColor(x, y) == QColor(desk.r, desk.g, desk.b);
+                hatched += img.pixelColor(x, y).lightness() >
+                           QColor(desk.r, desk.g, desk.b).lightness() + 3;
+            }
+        QVERIFY2(plain > 80 && hatched > 20,
+                 qPrintable(QStringLiteral("%1 %2").arg(plain).arg(hatched)));
+        // no frame: the pixels just outside the sheet are the desk or its hatching
+        for (int y = static_cast<int>(corner.y) + 5; y < static_cast<int>(far.y) - 5; y += 7)
+            QVERIFY(img.pixelColor(static_cast<int>(corner.x) - 2, y) !=
+                    QColor(look.border.r, look.border.g, look.border.b));
         QCOMPARE(img.pixelColor(static_cast<int>(corner.x) + 30, static_cast<int>(corner.y) + 30),
                  QColor(sheet.r, sheet.g, sheet.b));
-        // the rulers: a line above the sheet, 15 px up, in the dim colour
+        // the rulers are dimension lines 20 px above the sheet, in the dim colour
         int ruler = 0;
         for (int x = static_cast<int>(corner.x) + 5; x < static_cast<int>(far.x) - 5; ++x)
-            ruler += img.pixelColor(x, static_cast<int>(corner.y) - 15) ==
+            ruler += img.pixelColor(x, static_cast<int>(std::floor(corner.y - 20))) ==
                      QColor(look.dim.r, look.dim.g, look.dim.b);
         QVERIFY2(ruler > 100, qPrintable(QString::number(ruler)));
         // the wheel zooms by 10 % a notch around the pointer
@@ -966,9 +979,12 @@ private Q_SLOTS:
         QVERIFY(!w->inspector_window()->isVisible());
         QVERIFY(w->panel_canvas()->present);
         QVERIFY(!w->panel_canvas()->arrange);
-        // no rulers: the whole view is the colour of the canvas
+        // no rulers and no hatching: the whole view is the colour of the canvas
         const QImage img = w->panel_view()->grab().toImage();
         const Rgba bg = w->view()->look().bg;
+        for (int y = 0; y < 24; ++y)
+            for (int x = 0; x < 24; ++x)
+                QCOMPARE(img.pixelColor(x, y), QColor(bg.r, bg.g, bg.b));
         QCOMPARE(img.pixelColor(3, 3), QColor(bg.r, bg.g, bg.b));
         QCOMPARE(img.pixelColor(img.width() - 4, img.height() - 4), QColor(bg.r, bg.g, bg.b));
         // Esc leaves; the chrome is back
@@ -1114,7 +1130,7 @@ private Q_SLOTS:
         const auto *done = the_note(*w);
         QVERIFY(note_markdown(*done).find("Hello") != std::string::npos);
         QVERIFY(note_markdown(*done).find("third") != std::string::npos);
-        QVERIFY2(done->panel->size[1] > 60,
+        QVERIFY2(done->panel->size[1] > 45,
                  qPrintable(QString::number(static_cast<double>(done->panel->size[1]))));
         QCOMPARE(done->panel->size[0], 300.0f); // the width is the user's
         // a click anywhere else is "done" too: write again with a double click on the note
@@ -1208,7 +1224,7 @@ private Q_SLOTS:
         QVERIFY(w->session()->snapshot.node(id) != nullptr);
     }
 
-    void a_selected_note_has_a_frame_markers_at_the_sides_and_the_width_in_a_chip()
+    void a_selected_note_has_dimensions_and_side_markers_and_no_frame_or_chip()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
@@ -1237,14 +1253,27 @@ private Q_SLOTS:
         const Rect r = pc->rect_of(*w->session()->snapshot.node(id));
         const QRect around(static_cast<int>(r.x) - 10, static_cast<int>(r.y) - 10,
                            static_cast<int>(r.w) + 100, static_cast<int>(r.h) + 20);
-        // not selected: only the dashed frame (translucent), no solid selection colour near it
+        // not selected: the text alone, nothing of the selection near it
         QCOMPARE(selection_pixels(around), 0);
-        // a click selects it: a frame, two markers, a chip with "300 px"
+        // a click selects it: two markers at the sides, the width under it and the height beside
         QTest::mouseClick(w->panel_view(), Qt::LeftButton, {},
                           QPoint(static_cast<int>(r.x + 20), static_cast<int>(r.y + 10)));
         QCOMPARE(pc->selected, std::optional<NodeId>(id));
-        QVERIFY(selection_pixels(around) > 400);
         QVERIFY(w->panel_view()->note_bar()->isVisible());
+        const Rect now = pc->rect_of(*w->session()->snapshot.node(id));
+        const int left = static_cast<int>(now.x), right_edge = static_cast<int>(now.right()),
+                  top = static_cast<int>(now.y), bottom = static_cast<int>(now.bottom());
+        const int below = w->panel_view()->note_bar()->y() > top ? 50 : 16;
+        const QRect width_line(left + 7, static_cast<int>(now.bottom()) + below,
+                               right_edge - left - 14, 1);
+        QCOMPARE(selection_pixels(width_line.adjusted(0, 0, 1, 1)), width_line.width());
+        const QRect height_line(static_cast<int>(now.right()) + 26, top + 7, 1, bottom - top - 14);
+        QVERIFY(selection_pixels(height_line.adjusted(0, 0, 1, 1)) >= height_line.height() - 1);
+        for (const int x : {left, right_edge}) // the markers, 7 x 7 at the middle of the sides
+            QVERIFY(selection_pixels(QRect(x - 5, (top + bottom) / 2 - 5, 11, 11)) > 6);
+        // no frame along the top edge, no chip beside the note
+        QCOMPARE(selection_pixels(QRect(left + 8, top - 1, right_edge - left - 16, 3)), 0);
+        QCOMPARE(selection_pixels(QRect(right_edge + 40, top, 50, bottom - top)), 0);
         // the markers change the width
         const Rect rm = pc->note_marker(*w->session()->snapshot.node(id), false);
         const QPoint right(static_cast<int>(rm.x + rm.w / 2), static_cast<int>(rm.y + rm.h / 2));
@@ -1533,7 +1562,7 @@ private Q_SLOTS:
         QVERIFY(w->panel_canvas()->snapping);
     }
 
-    void a_group_on_the_panel_is_framed_and_dragged_together_with_guides_and_a_size_chip()
+    void a_group_on_the_panel_has_dimensions_and_is_dragged_together_with_guides()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
@@ -1552,10 +1581,27 @@ private Q_SLOTS:
                     n += img.pixelColor(x, y) == QColor(col.r, col.g, col.b);
             return n;
         };
-        // a single widget: the chip with its size, "100 × 22", in the colour of the selection
+        // a single widget: its dimensions, in the colour of the selection
         QTest::mouseClick(view, Qt::LeftButton, {}, centre_on_screen(*w, a));
-        QVERIFY(count(view->grab().toImage(), look.selection) > 100);
-        // a group: framed, with gaps to the neighbours; the chip is the size of the group
+        const auto line_under = [&](const QImage &img, const Rect &r, int below) {
+            int n = 0;
+            const int y = static_cast<int>(r.bottom()) + below;
+            for (int x = static_cast<int>(r.x) + 7; x < static_cast<int>(r.right()) - 7; ++x)
+                n += img.pixelColor(x, y) ==
+                     QColor(look.selection.r, look.selection.g, look.selection.b);
+            return n;
+        };
+        const Rect ra = w->panel_canvas()->rect_of(*w->session()->snapshot.node(a));
+        QVERIFY(line_under(view->grab().toImage(), ra, 16) > static_cast<int>(ra.w) - 20);
+        // the widgets that are not selected are not marked at all: around them only the sheet
+        const Rect ro = w->panel_canvas()->rect_of(*w->session()->snapshot.node(other));
+        const QImage one = view->grab().toImage();
+        for (int x = static_cast<int>(ro.x); x < static_cast<int>(ro.right()); ++x) {
+            const QColor c = one.pixelColor(x, static_cast<int>(ro.y) - 3);
+            QVERIFY(c.lightness() <=
+                    QColor(look.border.r, look.border.g, look.border.b).lightness());
+        }
+        // a group: the dimensions of the whole group and its gaps to the neighbours
         QTest::mouseClick(view, Qt::LeftButton, Qt::ShiftModifier, centre_on_screen(*w, b));
         QVERIFY((w->editor()->selection == std::set<NodeId>{a, b}));
         QVERIFY(w->panel_canvas()->selected_rects().size() == 2);
@@ -1570,7 +1616,7 @@ private Q_SLOTS:
         QTest::mouseMove(view,
                          from + QPoint(static_cast<int>(259.5f * z), 0)); // x = 40 + 259.5 = 299.5
         QVERIFY(!w->panel_canvas()->move_snap().guides.empty());
-        QVERIFY(count(view->grab().toImage(), look.guide) > 30); // the dashed guide
+        QVERIFY(count(view->grab().toImage(), look.guide) > 30); // the solid guide
         QVERIFY(!view->align_bar()->isVisible());                // the bar is out of the way
         QTest::mouseRelease(view, Qt::LeftButton, {},
                             from + QPoint(static_cast<int>(259.5f * z), 0));
@@ -1580,6 +1626,13 @@ private Q_SLOTS:
         QCOMPARE(w->session()->snapshot.node(b)->panel->pos[0], 300.0f);
         QCOMPARE(w->session()->snapshot.node(other)->panel->pos[0], 300.0f);
         QVERIFY(view->align_bar()->isVisible());
+        const Rect group = bounds_of({w->panel_canvas()->rect_of(*w->session()->snapshot.node(a)),
+                                      w->panel_canvas()->rect_of(*w->session()->snapshot.node(b))});
+        const int below = view->align_bar()->y() > static_cast<int>(group.y) ? 50 : 16;
+        QVERIFY(line_under(view->grab().toImage(), group, below) > static_cast<int>(group.w) - 20);
+        PenSpy spy(view->size()); // nothing dashed: no frame of a group, no frames in Arrange
+        view->render(&spy, {}, {}, QWidget::DrawChildren);
+        QVERIFY(spy.used() && !spy.dashed());
         // in Present nothing of it
         w->trigger("view.run_mode"); // lock
         w->set_present(true);
@@ -2106,7 +2159,55 @@ private Q_SLOTS:
         qunsetenv("XDG_CONFIG_HOME");
     }
 
-    void the_light_theme_has_shadows_under_the_windows_and_the_dark_one_has_none()
+    // The scene of N1 / O1 for the gallery: the patch of the mock-up with its crossing wires and
+    // the knob selected (M13-01).
+    void gallery_of_the_drawing()
+    {
+        const QString dir = qEnvironmentVariable("HY_SCREENSHOTS");
+        if (dir.isEmpty())
+            QSKIP("set HY_SCREENSHOTS to write the picture");
+        auto w = window();
+        w->resize(1280, 760);
+        QTRY_VERIFY(w->shell()->width() > 600);
+        const auto add = [&](const char *text, float x, float y) {
+            w->editor()->add_object(text, {x, y});
+            w->poll();
+            return *w->editor()->selection.begin();
+        };
+        const NodeId metro = add("metro 250", 220, 90), knob = add("knob @label hi", 520, 80),
+                     counter = add("counter 0 16", 250, 170), random = add("random 0 1", 380, 170),
+                     scale = add("scale 0 15 200 800", 220, 260),
+                     print = add("print cnt", 410, 260), chart = add("chart 2", 290, 360);
+        const auto wire = [&](NodeId a, std::uint16_t out, NodeId b, std::uint16_t in) {
+            w->editor()->connect(PortRef{a, out}, PortRef{b, in});
+            w->poll();
+        };
+        wire(metro, 0, counter, 0);
+        wire(metro, 0, random, 0);
+        wire(knob, 0, random, 2);
+        wire(counter, 0, scale, 0);
+        wire(counter, 0, print, 0);
+        wire(random, 0, scale, 4);
+        wire(scale, 0, chart, 1);
+        wire(random, 0, chart, 0);
+        w->editor()->selection = {knob};
+        for (const char *theme : {"Dark", "Light"}) {
+            w->trigger(QStringLiteral("view.theme.%1").arg(theme));
+            w->poll();
+            QTest::qWait(100);
+            const QString t = QString(theme).toLower();
+            w->grab().save(dir + "/n1-" + t + ".png");
+            w->editor()->selection = {counter, random};
+            w->poll();
+            QTest::qWait(50);
+            w->grab().save(dir + "/n5-" + t + ".png");
+            w->editor()->selection = {knob};
+        }
+    }
+
+    // M13-02, M13-03: windows are tables and the small widgets are trays: rules on top and at the
+    // bottom, no side lines, no shadow in either theme
+    void windows_and_trays_have_rules_but_no_sides_and_no_shadow()
     {
         for (const bool light : {true, false}) {
             Settings s;
@@ -2121,17 +2222,28 @@ private Q_SLOTS:
             QTRY_VERIFY(w.shell()->width() > 600);
             w.inspector_window()->set_shown(false);
             const QImage img = w.shell()->grab().toImage();
-            const Rgba bg = w.view()->look().bg;
+            const Look look = w.view()->look();
+            const auto is = [&](int x, int y, Rgba c) {
+                return img.pixelColor(x, y) == QColor(c.r, c.g, c.b);
+            };
+            for (const QWidget *part : {static_cast<const QWidget *>(w.palette_window()),
+                                        static_cast<const QWidget *>(w.menu_button()),
+                                        static_cast<const QWidget *>(w.mode_pill())}) {
+                const QRect r = part->geometry();
+                const int x = r.left() + r.width() / 2;
+                QVERIFY2(is(x, r.top(), look.rule), part->metaObject()->className());
+                QVERIFY2(is(x, r.top() + 1, look.rule), part->metaObject()->className());
+                QVERIFY2(is(x, r.bottom(), look.rule), part->metaObject()->className());
+                // the left column is the fill of the window
+                QVERIFY2(is(r.left(), r.top() + 4, look.panel), part->metaObject()->className());
+            }
+            // under the palette: the canvas and its grid, nothing darker
             const QRect r = w.palette_window()->geometry();
-            // a row of pixels 3 px under the window, away from the grid lines' crossings
-            int darker = 0, total = 0;
-            for (int x = r.left() + 10; x < r.right() - 10; ++x, ++total)
-                darker += img.pixelColor(x, r.bottom() + 4).lightness() <
-                          QColor(bg.r, bg.g, bg.b).lightness() - 3;
-            if (light)
-                QVERIFY2(darker > total * 3 / 4, qPrintable(QString::number(darker)));
-            else
-                QVERIFY2(darker == 0, qPrintable(QString::number(darker)));
+            const QColor grid(look.grid_major.r, look.grid_major.g, look.grid_major.b);
+            const QColor bg(look.bg.r, look.bg.g, look.bg.b);
+            for (int x = r.left() + 10; x < r.right() - 10; ++x)
+                QVERIFY(img.pixelColor(x, r.bottom() + 4).lightness() >=
+                        std::min(bg.lightness(), grid.lightness()));
         }
     }
 
@@ -2229,8 +2341,7 @@ private Q_SLOTS:
         w->editor()->add_object("+ 1", {0, 0});
         w->poll();
         QVERIFY(!win->collapsed());
-        QVERIFY(win->caption().startsWith("#"));
-        QVERIFY(win->caption().endsWith("+"));
+        QCOMPARE(win->caption(), QString("+")); // the name of the node, no number
         QCOMPARE(win->width(), 280);
         // several nodes: how many
         w->editor()->add_object("print", {0, 100});

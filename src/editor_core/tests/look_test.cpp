@@ -75,7 +75,7 @@ const Named neutrals[] = {
     {"panel", &Look::panel},
     {"hover", &Look::hover},
     {"border", &Look::border},
-    {"window_frame", &Look::window_frame},
+    {"rule", &Look::rule},
     {"scroll", &Look::scroll},
     {"node", &Look::node},
     {"frame", &Look::frame},
@@ -120,7 +120,7 @@ TEST_CASE("the tokens are the table of the mock-up", "[look]")
     REQUIRE(hex(d.border) == 0x2E2E2E);
     REQUIRE(hex(d.grid) == 0x171717);
     REQUIRE(hex(d.grid_widget) == 0x262626);
-    REQUIRE(hex(d.window_frame) == 0x6A6A6A);
+    REQUIRE(hex(d.rule) == 0x7A7A7A);
     REQUIRE(hex(d.scroll) == 0x444444);
     REQUIRE(hex(d.text) == 0xF3F3F3);
     REQUIRE(hex(d.weak) == 0xA6A6A6);
@@ -148,7 +148,7 @@ TEST_CASE("the tokens are the table of the mock-up", "[look]")
     REQUIRE(hex(l.border) == 0xD2D2D2);
     REQUIRE(hex(l.grid) == 0xE8E8E8);
     REQUIRE(hex(l.grid_widget) == 0xE0E0E0);
-    REQUIRE(hex(l.window_frame) == 0xAFAFAF);
+    REQUIRE(hex(l.rule) == 0x858585);
     REQUIRE(hex(l.scroll) == 0xBDBDBD);
     REQUIRE(hex(l.text) == 0x161616);
     REQUIRE(hex(l.weak) == 0x555555);
@@ -195,6 +195,16 @@ TEST_CASE("text and data are readable on the canvas and on a window (>= 4.5:1)",
             }
         }
     }
+}
+
+TEST_CASE("the rules of the drawing are seen on the canvas (>= 3:1), three widths", "[look]")
+{
+    // 4.6 : 1 on the dark canvas, 3.3 : 1 on the light one (M13-00 §4.11, T1)
+    REQUIRE(contrast(Look::dark().rule, Look::dark().bg) >= 4.5);
+    REQUIRE(contrast(Look::light().rule, Look::light().bg) >= 3.0);
+    REQUIRE(line_thin == 1.0f);
+    REQUIRE(line_normal == 1.4f);
+    REQUIRE(line_heavy == 2.2f);
 }
 
 TEST_CASE("data has blue, but no teal and no light blue", "[look]")

@@ -7,9 +7,11 @@
 #include <unordered_map>
 
 #include <QElapsedTimer>
+#include <QFont>
 #include <QPainter>
 #include <QRectF>
 #include <QString>
+#include <QTextDocument>
 
 #include "hy/editor_core/look.hpp"
 #include "hy/protocol/messages.hpp"
@@ -17,24 +19,34 @@
 namespace hy::editor_widgets {
 
 /// Draws the widget `n` into `rect`. `state` is the engine's value for it (nullptr: none yet);
-/// `zoom` scales text and strokes; `selected` sets the frame; `flash` (0..1) lights a button that
-/// has just fired (see `FlashTracker`).
+/// `zoom` scales the text (lines keep the widths of the drawing, M13-00 §4.12.1); `flash` (0..1)
+/// lights a button that has just fired (see `FlashTracker`). A selected widget looks the same: its
+/// dimensions are drawn by the view.
 void draw_widget(QPainter &p, const protocol::NodeView &n, const QRectF &rect, const Value *state,
-                 const editor::Look &look, double zoom, bool selected = false, double flash = 0);
+                 const editor::Look &look, double zoom, double flash = 0);
 
 /// A note as it lies on the panel (M12-05): only the text, in the colour of its `@tone`, inset by
-/// `note_pad_x`/`note_pad_y` panel units; no frame (Arrange draws its own dashed one).
+/// `note_pad_x`/`note_pad_y` panel units; no frame (a selected note gets dimensions from the view).
 void draw_note_text(QPainter &p, const protocol::NodeView &n, const QRectF &rect,
                     const editor::Look &look, double zoom);
 /// How high the text of a note is when laid out for `width` panel units, with the insets: what the
-/// panel sets as its height once the user is done writing. At least one line.
+/// panel sets as its height once the user is done writing. An empty note: `note_line_height_units`.
 double note_text_height(const QString &markdown, double width);
 /// The insets of the text of a note on the panel, and the height of one line, in panel units.
-inline constexpr double note_pad_x = 6, note_pad_y = 4;
+inline constexpr double note_pad_x = 4, note_pad_y = 4;
 inline constexpr double note_line_height_units()
 {
     return 31;
 }
+/// The size of the text of a note (S), patch or panel units; the headings are M, L and XL.
+inline constexpr double note_px = 12;
+/// The pixel size of a block of heading `level` (0: a paragraph) over a text of `base` pixels:
+/// 12 / 16 / 24 / 36 at the size of a note.
+double note_heading_px(int level, double base);
+/// The font of a note: monospace, as the text of the nodes (M13-00 §4.9).
+QFont note_font(double px);
+/// Gives the headings of a note the sizes of the four steps, whatever Markdown made of them.
+void style_note_headings(QTextDocument &doc, double base);
 /// The colour of a tone (`text`, `weak`, `dim`) on a theme.
 QColor note_tone_color(const std::string &tone, const editor::Look &look);
 

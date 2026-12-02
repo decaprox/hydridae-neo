@@ -223,3 +223,71 @@ TEST_CASE("a port tooltip names the kind, the index, the name and the type", "[g
     REQUIRE(port_tooltip(n, {0, true, 0}) == "outlet 0: tick (bang)\neach beat");
     REQUIRE(port_tooltip(n, {0, true, 5}).empty());
 }
+
+TEST_CASE("a dimension line: arrows on the ends, ticks across, the number beside", "[geometry]")
+{
+    const DimensionLine h = dimension_line({100, 50}, {40, 50}); // the ends are put in order
+    REQUIRE_FALSE(h.vertical);
+    REQUIRE(h.a == Vec2{40, 50});
+    REQUIRE(h.b == Vec2{100, 50});
+    REQUIRE(h.arrows);
+    // the tip lies on the extension tick, the arrow points outwards: 6 long, 4.4 wide
+    REQUIRE(h.arrow[0][0] == h.a);
+    REQUIRE(h.arrow[0][1] == Vec2{46, 50 - 2.2f});
+    REQUIRE(h.arrow[0][2] == Vec2{46, 50 + 2.2f});
+    REQUIRE(h.arrow[1][0] == h.b);
+    REQUIRE(h.arrow[1][1] == Vec2{94, 50 - 2.2f});
+    REQUIRE(h.tick[0] == std::array<Vec2, 2>{Vec2{40, 46}, Vec2{40, 54}});
+    REQUIRE(h.label == Vec2{70, 45}); // 5 px above the line
+
+    const DimensionLine v = dimension_line({10, 20}, {10, 80});
+    REQUIRE(v.vertical);
+    REQUIRE(v.arrow[0][1] == Vec2{10 - 2.2f, 26});
+    REQUIRE(v.tick[1] == std::array<Vec2, 2>{Vec2{6, 80}, Vec2{14, 80}});
+    REQUIRE(v.label == Vec2{5, 50}); // to the left of the line
+
+    REQUIRE_FALSE(dimension_line({0, 0}, {20, 0}).arrows); // too short for arrows inside
+}
+
+TEST_CASE("the dimensions of an object lie under it and beside it, and stay in the view",
+          "[geometry]")
+{
+    const Rect view{0, 0, 400, 300};
+    const ObjectDimensions d = object_dimensions({100, 100, 84, 40}, view);
+    REQUIRE(d.width.a == Vec2{100, 156});
+    REQUIRE(d.width.b == Vec2{184, 156});
+    REQUIRE(d.height.a == Vec2{200, 100});
+    REQUIRE(d.height.b == Vec2{200, 140});
+    // at the lower right corner of the view both go to the other side
+    const ObjectDimensions e = object_dimensions({340, 260, 50, 30}, view);
+    REQUIRE(e.width.a.y == 244);
+    REQUIRE(e.height.a.x == 324);
+    // a note keeps further from its side markers
+    REQUIRE(object_dimensions({100, 100, 84, 40}, view, 50, 26).width.a.y == 190);
+    REQUIRE(object_dimensions({100, 100, 84, 40}, view, 50, 26).height.a.x == 210);
+}
+
+TEST_CASE("a level wire hops over an upright one", "[geometry]")
+{
+    const std::vector<Vec2> level{{0, 50}, {200, 50}};
+    const std::vector<Vec2> upright{{100, 0}, {100, 100}};
+    const auto hops = wire_hops({level, upright});
+    REQUIRE(hops.size() == 2);
+    REQUIRE(hops[0] == std::vector<Hop>{{0, {100, 50}}});
+    REQUIRE(hops[1].empty()); // the upright wire goes on unbroken
+
+    // walking from right to left the hops come in that order
+    const std::vector<Vec2> back{{200, 50}, {0, 50}};
+    const std::vector<Vec2> other{{40, 0}, {40, 100}};
+    const auto two = wire_hops({back, upright, other});
+    REQUIRE(two[0] == std::vector<Hop>{{0, {100, 50}}, {0, {40, 50}}});
+
+    // no hop where the runs only touch: a corner, an end, a branch point, next to the end
+    REQUIRE(wire_hops({level, {{100, 50}, {100, 100}}})[0].empty());
+    REQUIRE(wire_hops({level, {{100, 0}, {100, 50}, {150, 50}}})[0].empty());
+    REQUIRE(wire_hops({level, {{4, 0}, {4, 100}}})[0].empty());
+    // a wire does not hop over itself
+    REQUIRE(wire_hops({{{0, 50}, {200, 50}, {100, 50}, {100, 0}, {100, 100}}})[0].empty());
+    // two uprights closer than the arcs: one arc
+    REQUIRE(wire_hops({level, upright, {{105, 0}, {105, 100}}})[0].size() == 1);
+}

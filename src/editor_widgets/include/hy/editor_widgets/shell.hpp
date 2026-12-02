@@ -6,7 +6,8 @@
 //   - the breadcrumbs of the open subpatches (right of the menu button),
 //   - the log, a dim watermark in the bottom right corner,
 //   - the floating windows (Palette, Inspector, Log window: floating_window.hpp), kept inside it.
-// Pictures follow `docs/work/M12-assets` (D1, D2, N1, N6).
+// They are drawn as trays and tables (M13-00 §4.12), without frames or shadows. Pictures follow
+// `docs/work/M13-assets` (D1, D2, N1, N6).
 #pragma once
 
 #include <vector>
@@ -25,7 +26,6 @@ class QPushButton;
 namespace hy::editor_widgets {
 
 class FloatingWindow;
-class ShadowLayer;
 
 /// What the LED says (by its shape, not by colour): a filled square — connected, the role of
 /// editor; an outline — connected, read-only; a crossed square — no connection.
@@ -44,7 +44,7 @@ public:
     void set_scale(double scale);
     void set_link(Link link);
     Link link() const noexcept { return link_; }
-    /// The menu is open: the frame and the fill are lighter.
+    /// The menu is open: the fill of the tray is that of hover.
     void set_open(bool open);
     QSize sizeHint() const override;
 
@@ -91,7 +91,7 @@ private:
     Link link_ = Link::Lost;
 };
 
-/// The switch "Patch | Panel" and the run button ▶, 156 × 30 px.
+/// The switch: the tabs "Patch | Panel" and the run button ▶ in a tray of 156 × 30 px.
 class ModePill : public QWidget
 {
     Q_OBJECT
@@ -100,7 +100,7 @@ public:
     explicit ModePill(QWidget *parent = nullptr);
     void set_look(const editor::Look &look);
     void set_scale(double scale);
-    /// Which segment is the active one: the mode the window is in.
+    /// Which tab is the active one: the mode the window is in.
     enum class Mode { Patch, Panel };
     void set_mode(Mode mode);
     Mode mode() const noexcept { return mode_; }
@@ -184,10 +184,9 @@ private:
     std::vector<Line> lines_;
 };
 
-/// The central widget: a stack (connect screen, patch view, later the panel) with the small
-/// widgets and the floating windows over it. From the bottom: the stack, the shadows of the windows
-/// (light theme), the log, the windows (the pinned ones last), the menu button, the switch, the
-/// crumbs.
+/// The central widget: a stack (connect screen, patch view, panel) with the small widgets and the
+/// floating windows over it. From the bottom: the stack, the log, the windows (the pinned ones
+/// last), the menu button, the switch, the crumbs.
 class Shell : public QWidget
 {
     Q_OBJECT
@@ -234,7 +233,6 @@ private:
     ModePill *pill_;
     CrumbBar *crumbs_;
     LogMark *log_;
-    ShadowLayer *shadows_;
     std::vector<FloatingWindow *> windows_; // by the time of the last raise, the top last
     editor::Look look_ = editor::Look::dark();
     bool patch_chrome_ = false, log_shown_ = true, crumbs_wanted_ = false, present_ = false;

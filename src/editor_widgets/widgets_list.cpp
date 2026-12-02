@@ -92,8 +92,10 @@ WidgetsList::WidgetsList(QWidget *parent)
     root->setSpacing(0);
     auto *caption = new QLabel(QStringLiteral("WIDGETS OF THE PATCH"), this);
     caption->setObjectName(QStringLiteral("section"));
-    caption->setContentsMargins(12, 0, 12, 4);
-    root->addWidget(caption);
+    auto *top = new QHBoxLayout; // the hairline under the caption is inset, like a table's
+    top->setContentsMargins(12, 0, 12, 4);
+    top->addWidget(caption);
+    root->addLayout(top);
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);

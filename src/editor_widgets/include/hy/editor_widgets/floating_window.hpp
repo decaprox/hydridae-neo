@@ -1,8 +1,9 @@
 // A floating window over the canvas (06-editor §2; M12-03): a child widget of the shell with a
-// title bar (a grip to drag it, the title, a caption, and the buttons pin / fold / close), a thin
-// frame and a corner to resize it. It is a child widget, not a `QDockWidget` and not a `Qt::Tool`
-// window: on Wayland the application does not control the position of such windows. It stays inside
-// the main window, rises on a click, and remembers where it was (`WindowLayout` in editor.json).
+// title bar (a grip to drag it, the title, a caption, and the buttons pin / fold / close), drawn as
+// a table (a heavy rule on top and at the bottom, no sides, M13-03) with a corner to resize it. It
+// is a child widget, not a `QDockWidget` and not a `Qt::Tool` window: on Wayland the application
+// does not control the position of such windows. It stays inside the main window, rises on a click,
+// and remembers where it was (`WindowLayout` in editor.json).
 #pragma once
 
 #include <functional>

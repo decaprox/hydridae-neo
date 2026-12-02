@@ -129,6 +129,56 @@ std::string port_tooltip(const protocol::NodeView &n, const PortRef2 &p);
 std::optional<std::size_t> hit_node(const std::vector<protocol::NodeView> &nodes, const View &v,
                                     Vec2 p);
 
+// ---------------------------------------------------------------- the drawing (M13-00 §4.12)
+// Screen pixels.
+inline constexpr float dim_arrow_length = 6;
+inline constexpr float dim_arrow_width = 4.4f;
+inline constexpr float dim_tick = 8;        // an extension tick across the line
+inline constexpr float dim_text_gap = 5;    // between the line and its number
+inline constexpr float dim_offset = 16;     // from the selected object to its dimension line
+inline constexpr float dim_arrows_min = 26; // a shorter line has no arrows inside it
+inline constexpr float dim_label_room = 14; // what the number takes beside its line
+inline constexpr float hop_radius = 6;      // the arc of a wire over a wire
+
+/// A dimension line between two points of one row or one column: the line, filled arrows with the
+/// tips on the extension ticks, and where the number stands: `label` is the middle of the side of
+/// the text that faces the line (above a horizontal line; left of a vertical one, the text turned
+/// by -90 degrees).
+struct DimensionLine
+{
+    bool vertical = false;
+    Vec2 a, b; // the ends, left to right or top to bottom
+    bool arrows = true;
+    std::array<std::array<Vec2, 3>, 2> arrow{}; // tip first
+    std::array<std::array<Vec2, 2>, 2> tick{};
+    Vec2 label;
+};
+DimensionLine dimension_line(Vec2 a, Vec2 b);
+
+/// The two dimensions of a selected object (both on the screen): its width under it and its height
+/// to the right, `below` and `beside` pixels away. A line that would leave `view` goes to the
+/// opposite side of the object.
+struct ObjectDimensions
+{
+    DimensionLine width, height;
+};
+ObjectDimensions object_dimensions(const Rect &object, const Rect &view, float below = dim_offset,
+                                   float beside = dim_offset);
+
+/// Where a horizontal run of a wire passes over the vertical run of another one (M13-00 §4.12.5).
+struct Hop
+{
+    std::size_t segment = 0; // the horizontal segment of the route: from point `segment`
+    Vec2 at;                 // the crossing, the centre of the half circle
+    friend bool operator==(const Hop &, const Hop &) = default;
+};
+/// The hops of every route, in the order they are met walking the route. A crossing counts only
+/// strictly inside both segments, far enough from the ends of the horizontal one for the arc: a
+/// corner, a branch point or two runs that only touch give none. Hops that would overlap are
+/// thinned out.
+std::vector<std::vector<Hop>> wire_hops(const std::vector<std::vector<Vec2>> &routes,
+                                        float radius = hop_radius);
+
 /// Which colour of data a port type is drawn in (06 §5, M12-01): similar types share a colour.
 /// `Look::port` turns the class into a colour of the theme.
 enum class PortClass : std::uint8_t {

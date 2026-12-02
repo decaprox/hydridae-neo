@@ -8,6 +8,7 @@
 #include "hy/editor_widgets/style.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
+#include "pen_spy.hpp"
 
 using namespace hy;
 using namespace hy::editor;
@@ -35,7 +36,7 @@ QImage paint(const protocol::NodeView &n, const Value *state, QSizeF size = {160
     img.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing, false);
-    draw_widget(p, n, QRectF(10, 10, size.width(), size.height()), state, look, 1.0, false, flash);
+    draw_widget(p, n, QRectF(10, 10, size.width(), size.height()), state, look, 1.0, flash);
     return img;
 }
 
@@ -223,13 +224,32 @@ private Q_SLOTS:
                             widget(it.k, it.attrs,
                                    {Value::symbol("a"), Value::symbol("b"), Value::symbol("c")}),
                             QRectF(x, y, it.size.width(), it.size.height()), it.st, look, 1.0,
-                            false, it.flash);
+                            it.flash);
                 x += it.size.width() + 16;
                 row = std::max(row, it.size.height());
             }
             p.end();
             sheet.save(dir + "/widgets-" + theme_name + ".png");
         }
+    }
+
+    void no_icon_and_no_series_is_dashed()
+    {
+        const Look look = Look::dark();
+        PenSpy spy({200, 200});
+        QPainter p(&spy);
+        for (const std::string_view kind : widget_order())
+            draw_icon(p, kind, QRectF(0, 0, 28, 28), look);
+        draw_icon(p, "no such kind", QRectF(0, 0, 28, 28), look);
+        const Value series = Value::list({Value::list({Value::array(Array::f64({0, 1, 2})),
+                                                       Value::array(Array::f64({0, 2, 1}))}),
+                                          Value::list({Value::array(Array::f64({0, 1, 2})),
+                                                       Value::array(Array::f64({2, 0, 1}))})});
+        for (const char *kind : {"chart", "xy", "scope"})
+            draw_widget(p, widget(kind), QRectF(0, 0, 200, 120), &series, look, 1.0);
+        p.end();
+        QVERIFY(spy.used());
+        QVERIFY(!spy.dashed());
     }
 
     void a_note_renders_markdown_inside_its_frame()

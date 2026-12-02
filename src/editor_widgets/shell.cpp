@@ -15,6 +15,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "hy/editor_widgets/drawing.hpp"
 #include "hy/editor_widgets/floating_window.hpp"
 
 namespace hy::editor_widgets {
@@ -108,12 +109,11 @@ void MenuButton::paintEvent(QPaintEvent *)
     QPainter p(this);
     const double s = scale_;
     const bool lit = open_ || hover_;
-    p.fillRect(rect(), qc(lit ? look_.hover : look_.panel));
-    p.setPen(QPen(qc(lit ? look_.window_frame : look_.border), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    draw_tray(p, rect(), look_, lit);
     // three bars
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(qc(look_.text), std::max(1.0, 1.5 * s), Qt::SolidLine, Qt::FlatCap));
+    p.setPen(QPen(qc(look_.text), static_cast<qreal>(editor::line_normal) * s, Qt::SolidLine,
+                  Qt::FlatCap));
     for (int i = 0; i < 3; ++i) {
         const double y = (9 + 5 * i) * s + 0.5;
         p.drawLine(QPointF(7 * s, y), QPointF(23 * s, y));
@@ -284,11 +284,11 @@ QRect ModePill::part_rect(Part part) const
 {
     switch (part) {
     case Part::Patch:
-        return {px(4), px(4), px(56), px(22)};
+        return {px(4), px(4), px(60), px(22)};
     case Part::Panel:
-        return {px(60), px(4), px(56), px(22)};
+        return {px(64), px(4), px(60), px(22)};
     case Part::Run:
-        return {px(120), px(4), px(32), px(22)};
+        return {px(124), px(4), px(28), px(22)};
     }
     return {};
 }
@@ -296,15 +296,16 @@ QRect ModePill::part_rect(Part part) const
 void ModePill::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), qc(look_.panel));
-    p.setPen(QPen(qc(look_.border), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
-    // the segment of the mode we are in is the active one: the hover fill and a bold text
+    draw_tray(p, rect(), look_);
+    // two tabs: the one of the mode we are in has a bold text and a line of 2 px under it
     QFont f = font();
     for (const Part part : {Part::Patch, Part::Panel}) {
         const bool active = (part == Part::Patch) == (mode_ == Mode::Patch);
-        if (active)
-            p.fillRect(part_rect(part), qc(look_.hover));
+        if (active) {
+            const QRect t = part_rect(part);
+            p.fillRect(QRect(t.left(), t.bottom() + 1 - px(2), t.width(), px(2)),
+                       qc(look_.selection));
+        }
         f.setBold(active);
         p.setFont(f);
         p.setPen(qc(active ? look_.text : look_.weak));
@@ -321,7 +322,8 @@ void ModePill::paintEvent(QPaintEvent *)
     const QPolygonF tri(
         {{c.x() - 3 * s, c.y() - 5 * s}, {c.x() - 3 * s, c.y() + 5 * s}, {c.x() + 5 * s, c.y()}});
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(ink, 1.2, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+    p.setPen(QPen(ink, static_cast<qreal>(editor::line_normal), Qt::SolidLine, Qt::FlatCap,
+                  Qt::MiterJoin));
     p.setBrush(run_ ? QBrush(qc(look_.selection)) : QBrush(Qt::NoBrush));
     p.drawPolygon(tri);
 }
@@ -384,9 +386,7 @@ void CrumbBar::set_crumbs(const QStringList &names)
 void CrumbBar::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), qc(look_.panel));
-    p.setPen(QPen(qc(look_.border), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
+    draw_tray(p, rect(), look_);
 }
 
 // ------------------------------------------------------------------ LogMark
@@ -475,48 +475,6 @@ void LogMark::paintEvent(QPaintEvent *)
         p.fillPath(r.path, r.ink);
 }
 
-// ------------------------------------------------------------------ ShadowLayer
-
-/// The shadows of the floating windows in the light theme (`0 2px 10px rgba(0,0,0,.13)`): drawn on
-/// a layer of their own under the windows, because a child widget cannot paint outside itself. The
-/// dark theme has none. The mouse goes through it.
-class ShadowLayer : public QWidget
-{
-public:
-    explicit ShadowLayer(Shell *shell)
-        : QWidget(shell)
-        , shell_(shell)
-    {
-        setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        setAttribute(Qt::WA_NoSystemBackground, true);
-    }
-    bool light = false;
-    double scale = 1;
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        if (!light)
-            return;
-        QPainter p(this);
-        p.setPen(Qt::NoPen);
-        p.setBrush(Qt::black);
-        const int blur = std::max(2, static_cast<int>(10 * scale));
-        const int dy = std::max(1, static_cast<int>(2 * scale));
-        for (const FloatingWindow *w : shell_->windows()) {
-            if (!w->isVisible())
-                continue;
-            // each pass adds a little: the shadow is darkest at the edge and fades out
-            p.setOpacity(0.13 / blur);
-            for (int i = blur; i >= 1; --i)
-                p.drawRect(w->geometry().adjusted(-i, -i + dy, i, i + dy));
-        }
-    }
-
-private:
-    Shell *shell_;
-};
-
 // ------------------------------------------------------------------ Shell
 
 Shell::Shell(QWidget *parent)
@@ -526,10 +484,9 @@ Shell::Shell(QWidget *parent)
     , pill_(new ModePill(this))
     , crumbs_(new CrumbBar(this))
     , log_(new LogMark(this))
-    , shadows_(new ShadowLayer(this))
 {
     setObjectName(QStringLiteral("shell"));
-    // a press anywhere in a floating window raises it; a move or a resize repaints the shadows
+    // a press anywhere in a floating window raises it
     qApp->installEventFilter(this);
     apply_visibility();
 }
@@ -542,8 +499,6 @@ Shell::~Shell()
 void Shell::set_look(const Look &look)
 {
     look_ = look;
-    shadows_->light = look.theme == editor::Theme::Light;
-    shadows_->update();
     for (FloatingWindow *w : windows_)
         w->set_look(look);
     button_->set_look(look);
@@ -558,7 +513,6 @@ void Shell::set_scale(double scale)
     button_->set_scale(scale);
     pill_->set_scale(scale);
     log_->set_scale(scale);
-    shadows_->scale = scale;
     for (FloatingWindow *w : windows_)
         w->set_scale(scale);
     layout_children();
@@ -605,8 +559,7 @@ void Shell::apply_visibility()
 
 void Shell::restack()
 {
-    // from the bottom: the shadows, the log, the windows (the pinned ones last), the chrome
-    shadows_->raise();
+    // from the bottom: the log, the windows (the pinned ones last), the chrome
     log_->raise();
     for (const bool pinned : {false, true})
         for (FloatingWindow *w : windows_)
@@ -615,7 +568,6 @@ void Shell::restack()
     button_->raise();
     pill_->raise();
     crumbs_->raise();
-    shadows_->update();
 }
 
 FloatingWindow *Shell::add_window(const QString &id, const QString &title)
@@ -660,26 +612,13 @@ void Shell::reset_layout()
 
 bool Shell::eventFilter(QObject *o, QEvent *e)
 {
-    switch (e->type()) {
-    case QEvent::MouseButtonPress:
-        if (o->isWidgetType())
-            for (QWidget *w = static_cast<QWidget *>(o); w; w = w->parentWidget())
-                if (auto *fw = qobject_cast<FloatingWindow *>(w)) {
-                    if (fw->parentWidget() == this)
-                        raise_window(fw);
-                    break;
-                }
-        break;
-    case QEvent::Move:
-    case QEvent::Resize:
-    case QEvent::Show:
-    case QEvent::Hide:
-        if (auto *fw = qobject_cast<FloatingWindow *>(o); fw && fw->parentWidget() == this)
-            shadows_->update();
-        break;
-    default:
-        break;
-    }
+    if (e->type() == QEvent::MouseButtonPress && o->isWidgetType())
+        for (QWidget *w = static_cast<QWidget *>(o); w; w = w->parentWidget())
+            if (auto *fw = qobject_cast<FloatingWindow *>(w)) {
+                if (fw->parentWidget() == this)
+                    raise_window(fw);
+                break;
+            }
     return false;
 }
 
@@ -693,7 +632,6 @@ void Shell::resizeEvent(QResizeEvent *)
 void Shell::layout_children()
 {
     stack_->setGeometry(rect());
-    shadows_->setGeometry(rect());
     const auto px = [this](int v) { return static_cast<int>(v * scale_ + 0.5); };
     button_->move(px(8), px(8));
     crumbs_->adjustSize();

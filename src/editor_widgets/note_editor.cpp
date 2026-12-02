@@ -3,6 +3,11 @@
 #include <QAbstractTextDocumentLayout>
 #include <QKeyEvent>
 
+#include <cmath>
+#include <memory>
+
+#include <QGuiApplication>
+
 #include "hy/editor_core/widgets_model.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 #include <QRegularExpression>
@@ -15,7 +20,7 @@ namespace hy::editor_widgets {
 NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double zoom,
                        QWidget *parent, bool panel, const QString &tone)
     : QTextEdit(parent)
-    , base_px_(14 * zoom)
+    , base_px_(note_px * zoom)
     , look_(look)
     , panel_(panel)
     , zoom_(zoom)
@@ -23,8 +28,7 @@ NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double
     setObjectName(QStringLiteral("noteeditor"));
     setAcceptRichText(true);
     setFrameShape(QFrame::NoFrame);
-    QFont f;
-    f.setPixelSize(std::max(6, static_cast<int>(base_px_)));
+    const QFont f = note_font(base_px_);
     document()->setDefaultFont(f);
     setFont(f);
     document()->setDocumentMargin(0);
@@ -35,6 +39,9 @@ NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double
     }
     style(tone);
     setMarkdown(note_display_markdown(markdown));
+    setUndoRedoEnabled(false); // the sizes of the headings are not something to undo
+    style_note_headings(*document(), base_px_);
+    setUndoRedoEnabled(true);
     moveCursor(QTextCursor::End);
     if (panel_)
         connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
@@ -49,16 +56,25 @@ void NoteEditor::style(const QString &tone)
     const editor::Rgba ink = tone == QStringLiteral("weak")  ? look_.weak
                              : tone == QStringLiteral("dim") ? look_.dim
                                                              : look_.text;
-    // on the panel the text has small insets (as drawn there) and the frame is 1.5 px thick
-    const int px = static_cast<int>((panel_ ? 4 : 12) * zoom_);
-    const int py = static_cast<int>((panel_ ? 6 : 14) * zoom_);
-    setStyleSheet(QStringLiteral("QTextEdit#noteeditor { background: %1; color: %2; border: %7px "
-                                 "solid %3; padding: %5px %6px; selection-background-color: %3; "
+    // on the panel the text is written straight on the sheet, with the insets it is drawn with: no
+    // frame, no fill (the dimensions and the markers around it are the view's, M13-05)
+    const int py = static_cast<int>((panel_ ? note_pad_y : 12) * zoom_);
+    const int px = static_cast<int>((panel_ ? note_pad_x : 14) * zoom_);
+    const QString frame = panel_ ? QStringLiteral("none")
+                                 : QStringLiteral("%1px solid %2")
+                                       .arg(static_cast<double>(editor::line_heavy))
+                                       .arg(css(look_.frame));
+    setStyleSheet(QStringLiteral("QTextEdit#noteeditor { background: %1; color: %2; border: %7; "
+                                 "padding: %5px %6px; selection-background-color: %3; "
                                  "selection-color: %4; }")
-                      .arg(css(look_.node), css(ink), css(look_.selection), css(look_.bg))
-                      .arg(px)
+                      .arg(panel_ ? QStringLiteral("transparent") : css(look_.node), css(ink),
+                           css(panel_ ? look_.hover : look_.selection),
+                           css(panel_ ? ink : look_.bg))
                       .arg(py)
-                      .arg(panel_ ? QStringLiteral("1.5") : QStringLiteral("1")));
+                      .arg(px)
+                      .arg(frame));
+    if (panel_)
+        viewport()->setAutoFillBackground(false);
 }
 
 void NoteEditor::set_tone(const QString &tone)
@@ -68,13 +84,19 @@ void NoteEditor::set_tone(const QString &tone)
 
 int NoteEditor::content_height() const
 {
-    const int pad = static_cast<int>((panel_ ? 4 : 12) * zoom_);
-    return static_cast<int>(document()->size().height()) + 2 * pad + 3;
+    const int pad = static_cast<int>((panel_ ? note_pad_y : 12) * zoom_);
+    return static_cast<int>(std::ceil(document()->size().height())) + 2 * pad + (panel_ ? 0 : 5);
 }
 
 QString NoteEditor::markdown() const
 {
-    QString md = toMarkdown(QTextDocument::MarkdownDialectGitHub);
+    // the writer takes text in a monospace font for code: the note is written out as if its font
+    // were an ordinary one (code spans keep their own mark)
+    const std::unique_ptr<QTextDocument> plain(document()->clone());
+    QFont f = QGuiApplication::font();
+    f.setFixedPitch(false);
+    plain->setDefaultFont(f);
+    QString md = plain->toMarkdown(QTextDocument::MarkdownDialectGitHub);
     while (md.endsWith(QLatin1Char('\n')))
         md.chop(1);
     return md;
@@ -134,10 +156,9 @@ void NoteEditor::apply_heading(QTextCursor &c, int level)
     bf.setHeadingLevel(level);
     c.setBlockFormat(bf);
     QTextCharFormat cf;
-    static const double scale[] = {1.0, 1.6, 1.35, 1.15};
     cf.setProperty(QTextFormat::FontPixelSize,
-                   static_cast<int>(base_px_ * scale[std::clamp(level, 0, 3)]));
-    cf.setFontWeight(level > 0 ? QFont::Bold : QFont::Normal);
+                   std::max(6, static_cast<int>(note_heading_px(level, base_px_))));
+    cf.setFontWeight(QFont::Normal);
     // the text already in the block takes the new size too
     QTextCursor all = c;
     all.select(QTextCursor::BlockUnderCursor);
