@@ -31,8 +31,20 @@ void load()
             builtins.attr("exec")(code, module.attr("__dict__"));
             py::module_::import("sys").attr("modules")["hydridae"] = module;
             module.attr("_install_stdout")();
-            auto *s = new Sdk{module, module.attr("bang"), module.attr("Quantity"),
-                              module.attr("Waveform"), std::nullopt};
+            // The watchdog's exception (07 §1.5): defined here, the SDK file stays unchanged.
+            py::dict scope;
+            builtins.attr("exec")(
+                "class Timeout(BaseException):\n"
+                "    \"\"\"A Python call ran longer than --python-timeout.\"\"\"\n",
+                scope);
+            module.attr("Timeout") = scope["Timeout"];
+            module.attr("Timeout").attr("__module__") = "hydridae";
+            auto *s = new Sdk{module,
+                              module.attr("bang"),
+                              module.attr("Quantity"),
+                              module.attr("Waveform"),
+                              module.attr("Timeout"),
+                              std::nullopt};
             try {
                 s->numpy = py::module_::import("numpy");
             } catch (const py::error_already_set &) {

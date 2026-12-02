@@ -3,6 +3,7 @@
 // thread `hy-python`, whose answer comes back through the NodeSender as a new cascade.
 #include "hy/python/node.hpp"
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -10,6 +11,7 @@
 
 #include "hy/engine/time.hpp"
 #include "hy/python/conv.hpp"
+#include "hy/python/watchdog.hpp"
 
 namespace hy::python {
 
@@ -44,13 +46,19 @@ Outcome failed(std::string msg)
 
 /// Under the GIL.
 Outcome call(const py::object &obj, const char *method,
-             const std::vector<std::optional<Value>> &args, std::size_t inlet, double now_s)
+             const std::vector<std::optional<Value>> &args, std::size_t inlet, double now_s,
+             bool watched = false)
 {
+    std::optional<detail::Watch> watch;
     try {
         py::tuple t(args.size());
         for (std::size_t i = 0; i < args.size(); ++i)
             t[i] = args[i] ? to_py(*args[i]) : py::object(py::none());
+        if (watched)
+            watch.emplace();
         const py::tuple r = invoke(obj, method, t, static_cast<std::int64_t>(inlet), now_s);
+        if (watch)
+            watch->disarm();
         Outcome out;
         auto ret = from_py(r[0]);
         if (!ret)
@@ -83,9 +91,12 @@ Outcome call(const py::object &obj, const char *method,
         out.ok = true;
         return out;
     } catch (py::error_already_set &e) {
+        const bool timed_out = watch && (watch->disarm(), e.matches(sdk().timeout));
         auto [line, full] = describe(e);
         Outcome o;
-        o.line = std::move(line);
+        o.line = timed_out
+                     ? "python call exceeded " + std::to_string(call_timeout().count()) + " ms"
+                     : std::move(line);
         o.full = std::move(full);
         return o;
     } catch (const std::exception &e) { // a cast that did not fit
@@ -110,36 +121,58 @@ struct Reply
     Outcome out;
 };
 
-/// The single `hy-python` thread. Never destroyed (the interpreter is never finalized either).
+/// The single `hy-python` thread; stopped by stop_worker() (T6).
 class Worker
 {
 public:
     static Worker &get()
     {
-        static Worker *w = new Worker;
-        return *w;
+        std::call_once(once_, [] { instance_ = new Worker; }); // never destroyed: stop() ends it
+        return *instance_;
     }
-    void push(Job j)
+    /// Null when nothing ever used the worker.
+    static Worker *existing() { return instance_.load(); }
+    /// False when stopped.
+    bool push(Job j)
     {
         {
             std::lock_guard l(m_);
+            if (stopped_)
+                return false;
             jobs_.push_back(std::move(j));
         }
         cv_.notify_one();
+        return true;
+    }
+    void stop()
+    {
+        std::deque<Job> dropped;
+        {
+            std::lock_guard l(m_);
+            if (stopped_)
+                return;
+            stopped_ = true;
+            dropped.swap(jobs_);
+        }
+        cv_.notify_all();
+        if (thread_.joinable())
+            thread_.join();
+        // `dropped` holds Python objects: their deleters take the GIL
     }
 
 private:
     Worker()
-    {
-        std::thread([this] { run(); }).detach();
-    }
+        : thread_([this] { run(); })
+    {}
     void run()
     {
         while (true) {
             Job j;
             {
                 std::unique_lock l(m_);
-                cv_.wait(l, [this] { return !jobs_.empty(); });
+                cv_.wait(l, [this] { return stopped_ || !jobs_.empty(); });
+                if (stopped_)
+                    return;
                 j = std::move(jobs_.front());
                 jobs_.pop_front();
             }
@@ -155,6 +188,10 @@ private:
     std::mutex m_;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
+    bool stopped_ = false;
+    std::thread thread_;
+    static inline std::once_flag once_;
+    static inline std::atomic<Worker *> instance_{nullptr};
 };
 
 // --------------------------------------------------------------------------------------- node
@@ -207,13 +244,14 @@ private:
     {
         const double now_s = ctx.now().as_millis_f64() / 1000.0;
         if (async_) {
-            Worker::get().push(Job{obj_, method, std::move(args), inlet, now_s, ctx.sender()});
+            if (!Worker::get().push(Job{obj_, method, std::move(args), inlet, now_s, ctx.sender()}))
+                ctx.error("python worker is gone");
             return;
         }
         Outcome out;
         {
             py::gil_scoped_acquire gil;
-            out = call(*obj_, method, args, inlet, now_s);
+            out = call(*obj_, method, args, inlet, now_s, true);
         }
         apply(ctx, out);
     }
@@ -393,6 +431,12 @@ create_class_node(const PyRef &cls, std::span<const Value> args, const Attrs &at
     } catch (const std::exception &e) {
         return std::unexpected(std::string("python: ") + e.what());
     }
+}
+
+void stop_worker()
+{
+    if (Worker *w = Worker::existing())
+        w->stop();
 }
 
 void register_nodes(Registry &registry)

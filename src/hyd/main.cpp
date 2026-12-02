@@ -22,6 +22,10 @@
 #include "hy/plugin/host.hpp"
 #endif
 #include "trace.hpp"
+#if __has_include("hy/python/watchdog.hpp")
+#include "hy/python/watchdog.hpp"
+#define HYD_WITH_PYTHON 1
+#endif
 #ifdef HYD_WITH_IO_RUNTIME
 #include <QCoreApplication>
 
@@ -67,6 +71,7 @@ constexpr const char *usage =
     "  --plugin F   Plugin: a shared library with node types (repeatable; also "
     "HYDRIDAE_PLUGINS,\n"
     "               separated by `:`). Native code, unsandboxed: load only your own\n"
+    "  --python-timeout MS  Interrupt a synchronous Python call after MS milliseconds (0: off)\n"
     "  -h, --help   Print help\n"
     "  -V, --version\n";
 
@@ -76,6 +81,7 @@ struct Args
     std::vector<std::string> positional;
     std::vector<fs::path> libs;
     std::vector<fs::path> plugins;
+    std::optional<std::string> python_timeout;
     std::optional<std::string> duration, until, script, wall_base, category, out, patches, listen,
         root, token;
     bool viewers_control = false;
@@ -123,6 +129,8 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             err = take(v);
             if (v)
                 a.plugins.emplace_back(*v);
+        } else if (arg == "--python-timeout") {
+            err = take(a.python_timeout);
         } else if (arg == "--duration") {
             err = take(a.duration);
         } else if (arg == "--until") {
@@ -542,6 +550,21 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "error: %s\n", args.error().c_str());
         return 2;
     }
+    if (args->python_timeout) {
+        char *end = nullptr;
+        const long ms = std::strtol(args->python_timeout->c_str(), &end, 10);
+        if (end == args->python_timeout->c_str() || *end != '\0' || ms < 0) {
+            std::fprintf(stderr, "error: --python-timeout: invalid value '%s'\n",
+                         args->python_timeout->c_str());
+            return 2;
+        }
+#ifdef HYD_WITH_PYTHON
+        hy::python::set_call_timeout(std::chrono::milliseconds(ms));
+#else
+        std::fprintf(stderr,
+                     "warning: built without Python support: --python-timeout is ignored\n");
+#endif
+    }
     std::expected<bool, std::string> result = std::unexpected("");
     if (args->command == "run")
         result = cmd_run(*args);
@@ -566,6 +589,9 @@ int main(int argc, char **argv)
         return 2;
     } else
         result = std::unexpected("unrecognized subcommand '" + args->command + "'");
+#ifdef HYD_WITH_PYTHON
+    hy::python::stop_worker(); // T6: the engine is gone, the Python worker goes next
+#endif
     if (!result) {
         std::fprintf(stderr, "error: %s\n", result.error().c_str());
         return 2;

@@ -30,6 +30,7 @@ struct HY_PYTHON_HIDDEN Sdk
     py::object bang;
     py::object quantity;
     py::object waveform;
+    py::object timeout; // hydridae.Timeout, a BaseException raised by the watchdog (07 §1.5)
     std::optional<py::module_> numpy; // absent when NumPy is not installed
 };
 const Sdk &sdk();
