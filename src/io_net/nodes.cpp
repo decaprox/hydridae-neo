@@ -549,6 +549,7 @@ void register_nodes(Registry &registry)
                     .outlet("status", PortType::Symbol, "connected, disconnected, error"),
                 text_arg(args[0]));
         });
+    register_mdns_nodes(registry);
 }
 
 } // namespace hy::io_net
