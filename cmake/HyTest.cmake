@@ -82,12 +82,15 @@ function(_hy_add_test_impl module kind)
 
   add_test(NAME ${module}.${T_NAME} COMMAND ${target})
   set_tests_properties(${module}.${T_NAME} PROPERTIES LABELS "${T_LABELS}" TIMEOUT ${T_TIMEOUT})
+  # The embedded CPython is never finalized: its memory at exit is not a leak of ours.
+  set_property(TEST ${module}.${T_NAME} APPEND PROPERTY ENVIRONMENT
+    "LSAN_OPTIONS=suppressions=${CMAKE_SOURCE_DIR}/tests/support/lsan.supp:print_suppressions=0")
   if(NOT kind STREQUAL "qt")
     # Catch2 returns 4 when every test case was skipped: CTest shows it as skipped, not passed.
     set_tests_properties(${module}.${T_NAME} PROPERTIES SKIP_RETURN_CODE 4)
   endif()
   if(kind STREQUAL "qt")
-    set_tests_properties(${module}.${T_NAME} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_property(TEST ${module}.${T_NAME} APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endif()
   set_property(GLOBAL APPEND PROPERTY HY_MODULES_TESTED "${module}")
 endfunction()

@@ -1,0 +1,60 @@
+// The embedded CPython and the `hydridae` SDK (07 §1.1, §1.2).
+//
+// The interpreter is created lazily, once, and never finalized (Python threads may outlive the
+// engine; T6). Everything that touches Python objects holds the GIL (py::gil_scoped_acquire);
+// between calls the GIL is released.
+#pragma once
+
+#include <expected>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include <pybind11/embed.h>
+
+namespace hy::python {
+
+namespace py = pybind11;
+
+/// pybind11 types have hidden visibility; ours that hold them must too.
+#define HY_PYTHON_HIDDEN __attribute__((visibility("hidden")))
+
+/// Starts CPython and loads the SDK from the copy built into the binary. Idempotent and
+/// thread-safe; the result of the first call is kept.
+std::expected<void, std::string> init();
+
+/// The SDK objects C++ uses. Valid after a successful init(); use under the GIL.
+struct HY_PYTHON_HIDDEN Sdk
+{
+    py::module_ module;
+    py::object bang;
+    py::object quantity;
+    py::object waveform;
+    std::optional<py::module_> numpy; // absent when NumPy is not installed
+};
+const Sdk &sdk();
+
+/// Disables NumPy for this process (tests of the "NumPy is not there" path). Before any
+/// conversion; under the GIL.
+void forget_numpy();
+
+/// The SDK source built into the binary (python/hydridae/__init__.py, unchanged).
+std::string_view sdk_source() noexcept;
+
+// The engine <-> SDK contract (07 §1.2). Under the GIL; Python exceptions propagate as
+// py::error_already_set.
+
+/// `(obj, [(name, hot)…], required)` for the `py` node.
+py::tuple create_inline(const std::string &code, const py::list &args, const py::dict &attrs);
+/// `(obj, inlets, outlet_names, required)` for a library class.
+py::tuple create_class(const py::object &cls, const py::list &args, const py::dict &attrs);
+/// `(result, actions)`.
+py::tuple invoke(const py::object &obj, const char *method, const py::tuple &args,
+                 std::int64_t inlet, double time_s);
+/// The node classes a library file declares.
+py::list load_library(const std::string &path, const std::string &module_name);
+
+/// The last line of the traceback (for the node's error) and the whole traceback (for the log).
+std::pair<std::string, std::string> describe(const py::error_already_set &e);
+
+} // namespace hy::python

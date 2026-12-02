@@ -24,8 +24,8 @@ core=("${base[@]}" g++ cmake ninja-build pkgconf)
 # the whitelisted LGPL modules of 01 §4. The offscreen platform plugin comes with libqt6gui6.
 qt=(qt6-base-dev qt6-websockets-dev qt6-serialport-dev qt6-connectivity-dev)
 # One package per pkg-config name probed by hy_feature() in cmake/HyFeatures.cmake.
-libs=(python3-dev libopencv-dev libturbojpeg0-dev libpng-dev librtmidi-dev libmosquitto-dev
-      libmodbus-dev libgpiod-dev)
+libs=(python3-dev pybind11-dev python3-numpy libopencv-dev libturbojpeg0-dev libpng-dev librtmidi-dev libmosquitto-dev
+      libmodbus-dev libgpiod-dev socat)
 build=("${core[@]}" "${qt[@]}" "${libs[@]}")
 tidy=("${build[@]}" clang-format clang-tidy)
 cross=("${core[@]}" g++-aarch64-linux-gnu)

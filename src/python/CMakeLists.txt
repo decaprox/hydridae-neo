@@ -1,7 +1,20 @@
-# hy::python: py node, .py libraries, value converters.
-# An empty target for now (card M0-02): the code comes with the module's own cards.
+# hy::python: embedded CPython 3.14 + pybind11 (07 §1): the SDK, the `py` node, `.py` libraries,
+# value converters.
 if(NOT HY_ENABLE_PYTHON)
   return()
 endif()
-hy_add_module(python DEPS engine)
+set(PYBIND11_FINDPYTHON ON) # FindPython, not the deprecated FindPythonLibs (CMP0148)
+find_package(pybind11 3.0 CONFIG REQUIRED)
+
+set(_hy_sdk "${CMAKE_SOURCE_DIR}/python/hydridae/__init__.py")
+set(_hy_sdk_cpp "${CMAKE_CURRENT_BINARY_DIR}/sdk_source.cpp")
+add_custom_command(
+  OUTPUT "${_hy_sdk_cpp}"
+  COMMAND ${CMAKE_COMMAND} -DSDK=${_hy_sdk} -DOUT=${_hy_sdk_cpp}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_sdk.cmake
+  DEPENDS "${_hy_sdk}" ${CMAKE_CURRENT_SOURCE_DIR}/embed_sdk.cmake
+  COMMENT "Embedding the hydridae SDK")
+
+hy_add_module(python SOURCES runtime.cpp "${_hy_sdk_cpp}" DEPS engine EXTERNAL pybind11::embed)
 hy_add_test(python SOURCES tests/smoke_test.cpp LABELS python concurrency)
+hy_add_test(python NAME runtime SOURCES tests/runtime_test.cpp LABELS python)
