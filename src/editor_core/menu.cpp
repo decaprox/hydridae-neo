@@ -106,14 +106,19 @@ std::vector<std::pair<std::string, std::string>> shortcut_list()
             {"Enter", "Edit text"},
             {"Ctrl+G", "Encapsulate selection"},
             {"Ctrl+Down / Ctrl+Up", "Open / close subpatch"},
-            {"Ctrl+E", "Run mode"},
+            {"Ctrl+E", "Run mode (patch) / arrange and lock (panel)"},
             {"Ctrl+F", "Search the palette"},
-            {"F11", "Full screen (panel)"},
+            {"F2", "Detach the panel into a window / attach it back"},
+            {"F11", "Present: only the panel, full screen (panel mode)"},
+            {"Esc", "Leave Present; finish writing a note"},
             {"wheel", "Pan"},
             {"Shift+wheel", "Pan sideways"},
             {"Ctrl+wheel", "Zoom"},
             {"middle / right drag", "Pan"},
-            {"double click", "New object / edit text"}};
+            {"double click", "New object / edit text"},
+            {"wheel (panel)", "Zoom the sheet around the pointer"},
+            {"Shift+click (panel)", "Add a widget to the selection / take it out"},
+            {"double click (panel, arrange)", "New note on the sheet / write a note"}};
 }
 
 } // namespace hy::editor

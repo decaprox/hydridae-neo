@@ -1,4 +1,6 @@
 // Palette search ranks (06 §8) and the menu model (06 §12).
+#include <algorithm>
+
 #include "catch_amalgamated.hpp"
 #include "hy/editor_core/menu.hpp"
 #include "hy/editor_core/palette.hpp"
@@ -258,4 +260,26 @@ TEST_CASE("View → Snap to guides is a check item, on by default", "[menu]")
     s.snap_on = false;
     view = menu_items(Menu::View, s);
     REQUIRE_FALSE(find(view, "view.snap").checked);
+}
+
+TEST_CASE("the keyboard shortcuts window knows the panel keys of M12", "[menu]")
+{
+    const auto list = shortcut_list();
+    const auto has = [&](const std::string &keys) {
+        return std::ranges::any_of(list, [&](const auto &e) { return e.first == keys; });
+    };
+    REQUIRE(has("F2")); // Detach panel: the same key as the menu item
+    REQUIRE(has("F11"));
+    REQUIRE(has("Esc"));
+    REQUIRE(has("Shift+click (panel)"));
+    REQUIRE(has("wheel (panel)"));
+    REQUIRE(has("double click (panel, arrange)"));
+    // every key of the View menu items is in the window
+    for (const MenuItem &it : menu_items(Menu::View, MenuState{}))
+        if (!it.shortcut.empty() && it.shortcut != "Ctrl+E")
+            REQUIRE(has(it.shortcut));
+    // no key twice
+    for (std::size_t i = 0; i < list.size(); ++i)
+        for (std::size_t j = i + 1; j < list.size(); ++j)
+            REQUIRE(list[i].first != list[j].first);
 }

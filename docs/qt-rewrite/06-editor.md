@@ -241,7 +241,7 @@ Open subpatch `Ctrl+Down` (edit ∧ выбран `p`) · Close subpatch `Ctrl+Up
 **View**: ☐ Run mode `Ctrl+E` · Reset zoom · Reset layout (все плавающие окна — на умолчания) · ☐ Snap to guides · — · ☐ Detach panel `F2` · ☐ Devices window · ☐ Palette · ☐ Inspector · ☐ Log · ☐ Log window · — · заголовок «Theme» (Dark/Light/System, отметка) · заголовок «Scale» (75…200 %, отметка).
 **Help**: Keyboard shortcuts · About.
 
-Окно «Keyboard shortcuts» перечисляет клавиши групп File/Edit/View, включая `wheel` (панорама), `Shift+wheel`, `Ctrl+wheel` (зум), `middle / right drag` (панорама), `F11`, `N`, `Enter`, двойной щелчок, `Ctrl+F` — как в Rust-версии.
+Окно «Keyboard shortcuts» перечисляет клавиши групп File/Edit/View, включая `wheel` (панорама), `Shift+wheel`, `Ctrl+wheel` (зум), `middle / right drag` (панорама), `F11`, `N`, `Enter`, двойной щелчок, `Ctrl+F` — как в Rust-версии; после M12 ещё `F2` (Detach panel), `Esc` (выход из Present, конец правки заметки) и клавиши панели: колесо — масштаб листа, `Shift`+щелчок — выделение нескольких, двойной щелчок в Arrange — новая заметка или правка заметки; `Ctrl+E` в панели — arrange/lock.
 
 ## 13. Темы, шрифты, масштаб
 
