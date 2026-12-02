@@ -6,6 +6,10 @@
 #include <vector>
 
 #include "hy/engine/library.hpp"
+#if __has_include("hy/python/libs.hpp")
+#include "hy/python/libs.hpp"
+#define HYD_WITH_PYTHON 1
+#endif
 
 namespace hy::hyd {
 
@@ -25,6 +29,9 @@ struct Loaded
 {
     Registry registry;
     Libraries abstractions;
+#ifdef HYD_WITH_PYTHON
+    python::Libraries py_libs; // `.py` node libraries (07 §1.3)
+#endif
     std::vector<std::string> problems;
     std::vector<PluginRecord> plugins;
 };

@@ -22,9 +22,8 @@
 #include "hy/plugin/host.hpp"
 #endif
 #include "trace.hpp"
-#if __has_include("hy/python/watchdog.hpp")
+#ifdef HYD_WITH_PYTHON
 #include "hy/python/watchdog.hpp"
-#define HYD_WITH_PYTHON 1
 #endif
 #ifdef HYD_WITH_IO_RUNTIME
 #include <QCoreApplication>
@@ -205,6 +204,9 @@ struct SharedLibs
 {
     std::mutex mutex;
     hy::Libraries libs;
+#ifdef HYD_WITH_PYTHON
+    hy::python::Libraries py_libs;
+#endif
 #ifdef HYD_WITH_PLUGINS
     hy::plugin::Host plugins; // engine thread only
 #endif
@@ -248,6 +250,9 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle,
             {
                 const std::lock_guard lock(shared.mutex);
                 changed = shared.libs.changed();
+#ifdef HYD_WITH_PYTHON
+                changed = changed || shared.py_libs.changed();
+#endif
             }
 #ifdef HYD_WITH_PLUGINS
             changed = changed || !shared.plugins.plugins().empty(); // checked on the engine thread
@@ -259,6 +264,10 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle,
                 {
                     const std::lock_guard lock(shared.mutex);
                     log = shared.libs.reload_changed(e);
+#ifdef HYD_WITH_PYTHON
+                    for (std::string &line : shared.py_libs.reload_changed(e))
+                        log.push_back(std::move(line));
+#endif
 #ifdef HYD_WITH_PLUGINS
                     for (std::string &line : shared.plugins.reload_changed(e))
                         log.push_back(std::move(line));
@@ -308,6 +317,9 @@ std::expected<bool, std::string> cmd_run(const Args &a)
 #endif
     SharedLibs libs;
     libs.libs = std::move(loaded.abstractions);
+#ifdef HYD_WITH_PYTHON
+    libs.py_libs = std::move(loaded.py_libs);
+#endif
     load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
 
     std::signal(SIGINT, on_signal);
@@ -476,6 +488,9 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     engine.set_runtime(&io);
     SharedLibs libs;
     libs.libs = std::move(loaded.abstractions);
+#ifdef HYD_WITH_PYTHON
+    libs.py_libs = std::move(loaded.py_libs);
+#endif
     load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
     hy::hub::Hub hub(hy::hub::HubConfig{root, "0.1.0", a.viewers_control}, engine);
 

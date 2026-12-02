@@ -162,6 +162,13 @@ std::string describe_libs(const std::vector<fs::path> &dirs, const std::vector<f
     }
     if (!loose.empty())
         out += "\nabstractions:\n" + loose;
+#ifdef HYD_WITH_PYTHON
+    if (const auto types = loaded.py_libs.types(); !types.empty()) {
+        out += "\npython nodes:\n";
+        for (const std::string &t : types)
+            out += "  " + t + "\n";
+    }
+#endif
     for (const PluginRecord &p : loaded.plugins) {
         out += "\nplugin " + p.name + " " + p.version + " (" + p.path.string() + ")\n";
         for (const std::string &t : p.types)

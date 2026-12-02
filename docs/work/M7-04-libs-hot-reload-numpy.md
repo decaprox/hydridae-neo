@@ -1,6 +1,6 @@
 # M7-04 Библиотеки `.py`, hot reload, NumPy без копирования
 
-Статус: todo · Этап: M7 · После: M7-02
+Статус: done (2026-12-03) · Этап: M7 · После: M7-02
 Jira: [HYD-86](https://decaprox.atlassian.net/browse/HYD-86)
 
 **Цель.** Узлы-библиотеки (`lab.ema`, `lab.sine`, `lab.stats`) работают и перечитываются на лету; массивы идут в NumPy без копирования.

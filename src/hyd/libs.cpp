@@ -5,9 +5,8 @@
 #include <string_view>
 
 #include "devices.hpp"
-#if __has_include("hy/python/node.hpp")
+#ifdef HYD_WITH_PYTHON
 #include "hy/python/node.hpp"
-#define HYD_WITH_PYTHON 1
 #endif
 #include "hy/nodes_std/nodes_std.hpp"
 #ifdef HYD_WITH_PLUGINS
@@ -91,9 +90,14 @@ Loaded build_registry(const std::vector<fs::path> &dirs, const std::vector<fs::p
         l.problems.emplace_back("built without plugin support: --plugin is ignored");
 #endif
     if (!dirs.empty()) {
-        // Python libraries (`.py`) come with M7; for now they are ignored, as in a build without
-        // it.
+#ifdef HYD_WITH_PYTHON
+        auto [py, py_problems] = python::Libraries::load(l.registry, dirs);
+        l.py_libs = std::move(py);
+        for (std::string &p : py_problems)
+            l.problems.push_back(std::move(p));
+#else
         l.problems.emplace_back("built without Python support: .py libraries are ignored");
+#endif
         auto [abs, problems] = Libraries::load(l.registry, dirs);
         l.abstractions = std::move(abs);
         for (std::string &p : problems)
