@@ -10,6 +10,11 @@ extern "C" __attribute__((used, visibility("default"))) const char *__lsan_defau
     return "leak:libpython3\nleak:_multiarray_umath\nleak:numpy\n";
 }
 
+extern "C" __attribute__((used, visibility("default"))) const char *__lsan_default_options()
+{
+    return "print_suppressions=0";
+}
+
 namespace hy::python {
 
 namespace {

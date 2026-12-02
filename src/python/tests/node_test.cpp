@@ -275,3 +275,25 @@ TEST_CASE("@async runs on the worker and reports back", "[py]")
             logs.push_back(ev.text);
     REQUIRE(logs == std::vector<std::string>{"done 5"});
 }
+
+TEST_CASE("editing the code as the inspector does (SetAttr): the error shows, a fix clears it",
+          "[py]")
+{
+    Harness h(registry());
+    const NodeId n = py(h, "def fire(x):\n    return x");
+    const auto out = h.probe(n, 0);
+    REQUIRE(
+        h.engine
+            .set_attr(n, "code",
+                      Value::list({Value::string("def fire(x)"), Value::string("    return x")}))
+            .has_value());
+    REQUIRE(h.error(n)->find("SyntaxError") != std::string::npos);
+    REQUIRE(h.engine
+                .set_attr(
+                    n, "code",
+                    Value::list({Value::string("def fire(x):"), Value::string("    return x * 3")}))
+                .has_value());
+    REQUIRE(!h.error(n));
+    h.send(n, 0, I(2));
+    REQUIRE(out.take() == std::vector{I(6)});
+}

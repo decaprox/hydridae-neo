@@ -95,3 +95,8 @@ help/textedit
 help/textlog
 help/toggle
 help/xy
+examples/python
+help/lab.ema
+help/lab.sine
+help/lab.stats
+help/py
