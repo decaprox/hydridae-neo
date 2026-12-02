@@ -1,6 +1,6 @@
 # M9-06 `http.request`, `http.server`, `ws.client`
 
-Статус: todo · Этап: M9 · После: M9-01
+Статус: done (2026-12-03) · Этап: M9 · После: M9-01
 Jira: [HYD-93](https://decaprox.atlassian.net/browse/HYD-93)
 
 **Цель.** HTTP- и WebSocket-узлы на Qt Network.
