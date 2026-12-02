@@ -50,6 +50,26 @@ Settings Settings::load(const fs::path &path)
             s.theme = j["theme"];
         if (j.contains("scale") && j["scale"].is_number())
             s.scale = j["scale"];
+        if (j.contains("layout") && j["layout"].is_object())
+            for (const auto &[id, w] : j["layout"].items()) {
+                if (!w.is_object())
+                    continue;
+                WindowLayout l;
+                const auto num = [&w](const char *k, int &out) {
+                    if (w.contains(k) && w[k].is_number_integer())
+                        out = w[k].get<int>();
+                };
+                const auto flag = [&w](const char *k, bool &out) {
+                    if (w.contains(k) && w[k].is_boolean())
+                        out = w[k].get<bool>();
+                };
+                l.placed = w.contains("x") && w.contains("y") && w.contains("w") && w.contains("h");
+                num("x", l.x), num("y", l.y), num("w", l.w), num("h", l.h);
+                l.placed = l.placed && l.w > 0 && l.h > 0;
+                flag("visible", l.visible), flag("collapsed", l.collapsed),
+                    flag("pinned", l.pinned);
+                s.layout[id] = l;
+            }
     } catch (...) {
         return Settings{};
     }
@@ -65,6 +85,23 @@ bool Settings::save(const fs::path &path) const
     j["recent"] = recent;
     j["theme"] = theme;
     j["scale"] = scale;
+    if (!layout.empty()) { // new optional keys come last; the ones above keep their order
+        nlohmann::ordered_json l = nlohmann::ordered_json::object();
+        for (const auto &[id, w] : layout) {
+            nlohmann::ordered_json o;
+            if (w.placed) {
+                o["x"] = w.x;
+                o["y"] = w.y;
+                o["w"] = w.w;
+                o["h"] = w.h;
+            }
+            o["visible"] = w.visible;
+            o["collapsed"] = w.collapsed;
+            o["pinned"] = w.pinned;
+            l[id] = std::move(o);
+        }
+        j["layout"] = std::move(l);
+    }
     std::error_code ec;
     if (path.has_parent_path())
         fs::create_directories(path.parent_path(), ec);

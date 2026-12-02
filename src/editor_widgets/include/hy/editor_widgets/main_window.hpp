@@ -1,7 +1,7 @@
 // The main window of the editor (06-editor §2, §3, §8, §10, §12; M12-02): the central widget is a
 // shell (shell.hpp): the connect screen or the patch view fills it, and the menu button, the
-// "Patch | Panel" switch and the log lie over it. No menu bar, no status bar, no tool bars. The
-// palette and the inspector are still docks (they become floating windows in M12-03). It owns the
+// "Patch | Panel" switch and the log lie over it, with the floating windows Palette, Inspector and
+// Log window (floating_window.hpp). No menu bar, no status bar, no tool bars, no docks. It owns the
 // session, polls it on a timer and routes menu actions to the same `Editor` methods the keys use.
 #pragma once
 
@@ -20,6 +20,7 @@
 #include "hy/editor_core/menu.hpp"
 #include "hy/editor_core/settings.hpp"
 #include "hy/editor_widgets/dialogs.hpp"
+#include "hy/editor_widgets/floating_window.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
 #include "hy/editor_widgets/palette_view.hpp"
 #include "hy/editor_widgets/panel_window.hpp"
@@ -27,7 +28,7 @@
 #include "hy/editor_widgets/shell.hpp"
 
 class QLineEdit;
-class QDockWidget;
+class QScrollArea;
 class QCheckBox;
 class QMenu;
 class QAction;
@@ -74,7 +75,9 @@ public:
     PaletteView *palette() noexcept { return palette_; }
     /// The full log (the "Log window"; hidden until View → Log window).
     QPlainTextEdit *console() noexcept { return console_; }
-    QWidget *log_window() noexcept { return log_window_; }
+    FloatingWindow *log_window() noexcept { return log_window_; }
+    FloatingWindow *palette_window() noexcept { return palette_window_; }
+    FloatingWindow *inspector_window() noexcept { return inspector_window_; }
     QAction *action(const QString &id) const;
     // the shell and its parts
     Shell *shell() noexcept { return shell_; }
@@ -87,7 +90,10 @@ public:
 
 private:
     void build_menus();
-    void build_docks();
+    void build_windows();
+    void save_layout();
+    void apply_layouts();
+    void show_window(FloatingWindow *w, bool on);
     void build_connect_page();
     void update_menus();
     void update_palette();
@@ -95,7 +101,6 @@ private:
     void update_shell();
     void update_console();
     void header_action();
-    void show_log_window(bool on);
     void add_from_palette(const QString &type);
     void show_connect_page(const QString &error);
     void apply_theme();
@@ -112,13 +117,15 @@ private:
     QLabel *error_label_ = nullptr;
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;
-    QDockWidget *inspector_dock_ = nullptr;
+    FloatingWindow *palette_window_ = nullptr, *inspector_window_ = nullptr;
+    QScrollArea *inspector_scroll_ = nullptr;
+    int palette_prev_width_ = 0; // the width before a search widened the palette
+    bool had_target_ = true;     // something was selected at the last poll (the inspector unfolds)
     std::unique_ptr<DevicesWindow> devices_;
     std::unique_ptr<PanelWindow> panel_;
     MenuHeader *header_ = nullptr;
     QMenu *main_menu_ = nullptr;
-    QWidget *log_window_ = nullptr;
-    QByteArray default_layout_;
+    FloatingWindow *log_window_ = nullptr;
     std::vector<NodeId> shown_scope_;
     PaletteView *palette_ = nullptr;
     QPlainTextEdit *console_ = nullptr;

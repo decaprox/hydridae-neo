@@ -1,8 +1,9 @@
 #include "hy/editor_widgets/inspector_view.hpp"
 
 #include <QCheckBox>
-#include <QFormLayout>
-#include <QGroupBox>
+#include <QFontDatabase>
+#include <QHBoxLayout>
+#include <QPainter>
 #include <QVBoxLayout>
 
 #include "hy/editor_core/geometry.hpp"
@@ -19,9 +20,67 @@ QString q(const std::string &s)
 {
     return QString::fromStdString(s);
 }
-const char *kind_name(bool hot)
+
+QColor qc(editor::Rgba c)
 {
-    return hot ? "hot inlet" : "cold inlet";
+    return QColor(c.r, c.g, c.b, c.a);
+}
+
+QString css_color(editor::Rgba c)
+{
+    return QStringLiteral("#%1%2%3")
+        .arg(c.r, 2, 16, QLatin1Char('0'))
+        .arg(c.g, 2, 16, QLatin1Char('0'))
+        .arg(c.b, 2, 16, QLatin1Char('0'));
+}
+
+/// The sign of a port on its block: a small rectangle in the colour of its type; a hot inlet and
+/// an outlet are filled, a cold inlet is an outline (as on the canvas).
+class PortGlyph : public QWidget
+{
+public:
+    PortGlyph(QColor ink, bool filled, QWidget *parent)
+        : QWidget(parent)
+        , ink_(ink)
+        , filled_(filled)
+    {
+        setFixedSize(14, 24);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const QRect r(0, height() / 2 - 3, 12, 6);
+        if (filled_) {
+            p.fillRect(r, ink_);
+        } else {
+            p.setPen(QPen(ink_, 1));
+            p.drawRect(r.adjusted(0, 0, -1, -1));
+        }
+    }
+
+private:
+    QColor ink_;
+    bool filled_;
+};
+
+/// A dim capital caption of a section: TEXT, @LABEL, PANEL, INLETS, OUTLETS (10 px).
+QLabel *section(QWidget *parent, const QString &text)
+{
+    auto *l = new QLabel(text.toUpper(), parent);
+    l->setObjectName(QStringLiteral("section"));
+    return l;
+}
+
+QLabel *mono(QWidget *parent, const QString &text, int px = 12, bool bold = false)
+{
+    auto *l = new QLabel(text, parent);
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    f.setPixelSize(px);
+    f.setBold(bold);
+    l->setFont(f);
+    return l;
 }
 } // namespace
 
@@ -30,8 +89,14 @@ InspectorView::InspectorView(Editor &editor, QWidget *parent)
     , ed_(&editor)
     , root_(new QVBoxLayout(this))
 {
-    root_->setContentsMargins(6, 6, 6, 6);
-    setMinimumWidth(260);
+    root_->setContentsMargins(10, 8, 10, 10);
+    setMinimumWidth(200);
+    rebuild();
+}
+
+void InspectorView::set_look(const Look &look)
+{
+    look_ = look;
     rebuild();
 }
 
@@ -116,20 +181,26 @@ void InspectorView::build()
     shown_code_.clear();
     const bool edit = ed_->free();
 
+    caption_ = QStringLiteral("no node selected");
+    has_target_ = false;
+
     if (ed_->selected_connection) {
+        has_target_ = true;
+        caption_ = QStringLiteral("connection");
         const auto [from, to] = *ed_->selected_connection;
-        auto *l = new QLabel(QStringLiteral("connection #%1:%2 → #%3:%4")
-                                 .arg(from.node.v)
-                                 .arg(from.port)
-                                 .arg(to.node.v)
-                                 .arg(to.port),
-                             body_);
-        lay->addWidget(l);
+        lay->addWidget(section(body_, QStringLiteral("connection")));
+        lay->addWidget(mono(body_, QStringLiteral("#%1:%2 → #%3:%4")
+                                       .arg(from.node.v)
+                                       .arg(from.port)
+                                       .arg(to.node.v)
+                                       .arg(to.port)));
         earlier_ = new QPushButton(QStringLiteral("earlier"), body_);
         later_ = new QPushButton(QStringLiteral("later"), body_);
         auto *del = new QPushButton(QStringLiteral("Delete connection"), body_);
-        for (auto *b : {earlier_, later_, del})
+        for (auto *b : {earlier_, later_, del}) {
             b->setEnabled(edit);
+            b->setFixedHeight(24);
+        }
         lay->addWidget(earlier_);
         lay->addWidget(later_);
         lay->addWidget(del);
@@ -156,6 +227,27 @@ void InspectorView::build()
     }
 
     const NodeView *n = ed_->selection.size() == 1 ? snap.node(*ed_->selection.begin()) : nullptr;
+    if (ed_->selection.size() >= 2) {
+        // several nodes: how many, and which
+        has_target_ = true;
+        caption_ = QStringLiteral("%1 nodes").arg(ed_->selection.size());
+        lay->addWidget(
+            mono(body_, QStringLiteral("%1 nodes").arg(ed_->selection.size()), 14, true));
+        int shown = 0;
+        for (const NodeId id : ed_->selection) {
+            if (++shown > 24) {
+                lay->addWidget(mono(body_, QStringLiteral("…")));
+                break;
+            }
+            const NodeView *m = snap.node(id);
+            auto *row = mono(body_, QStringLiteral("#%1  %2").arg(id.v).arg(
+                                        m ? q(m->text.empty() ? m->ty : m->text) : QString()));
+            row->setObjectName(QStringLiteral("weak"));
+            lay->addWidget(row);
+        }
+        lay->addStretch();
+        return;
+    }
     if (!n) {
         summary_ = new QLabel(body_);
         summary_->setWordWrap(true);
@@ -165,25 +257,48 @@ void InspectorView::build()
                            "Delete: remove · Ctrl+C/V/D: copy, paste, duplicate\nCtrl+Z: undo · "
                            "wheel: pan · Ctrl+wheel: zoom"),
             body_);
-        tips->setEnabled(false);
+        tips->setObjectName(QStringLiteral("weak"));
         lay->addWidget(tips);
         lay->addStretch();
         refresh();
         return;
     }
 
+    has_target_ = true;
+    caption_ = QStringLiteral("#%1 %2").arg(n->id.v).arg(q(n->ty));
     shown_text_ = n->text;
     shown_ports_ = n->ports.inlets.size() + n->ports.outlets.size();
-    auto *head = new QLabel(QStringLiteral("<b>%1</b>  #%2").arg(q(n->ty)).arg(n->id.v), body_);
+    const NodeDoc *d = ed_->session().doc_for(n->ty);
+    // the type, its category as a chip, and what it does
+    auto *head = new QWidget(body_);
+    auto *hl = new QHBoxLayout(head);
+    hl->setContentsMargins(0, 0, 0, 0);
+    hl->setSpacing(8);
+    hl->addWidget(mono(head, q(n->ty), 15, true));
+    if (d && !d->category.empty()) {
+        auto *chip = new QLabel(q(d->category), head);
+        chip->setObjectName(QStringLiteral("chip"));
+        hl->addWidget(chip);
+    }
+    hl->addStretch();
     lay->addWidget(head);
+    if (d && !d->description.empty()) {
+        auto *doc = new QLabel(q(d->description), body_);
+        doc->setWordWrap(true);
+        doc->setObjectName(QStringLiteral("weak"));
+        lay->addWidget(doc);
+    }
+    lay->addWidget(section(body_, QStringLiteral("text")));
     text_ = new QLineEdit(q(n->text), body_);
     text_->setEnabled(edit);
+    text_->setFixedHeight(24);
     lay->addWidget(text_);
     shown_on_panel_ = n->panel.has_value();
     on_panel_ = nullptr;
     if (n->widget && *n->widget != "note" && snap.scope.empty()) {
         // a widget property: is it on the front panel?
-        on_panel_ = new QCheckBox(QStringLiteral("on panel"), body_);
+        lay->addWidget(section(body_, QStringLiteral("panel")));
+        on_panel_ = new QCheckBox(QStringLiteral("On panel"), body_);
         on_panel_->setChecked(n->panel.has_value());
         on_panel_->setEnabled(edit || ed_->session().can_edit());
         lay->addWidget(on_panel_);
@@ -205,15 +320,20 @@ void InspectorView::build()
         e->setWordWrap(true);
         lay->addWidget(e);
     }
-    if (n->status)
-        lay->addWidget(new QLabel(q(*n->status), body_));
+    if (n->status) {
+        auto *st = new QLabel(q(*n->status), body_);
+        st->setObjectName(QStringLiteral("weak"));
+        st->setWordWrap(true);
+        lay->addWidget(st);
+    }
 
     if (has_code(n->ty)) {
+        lay->addWidget(section(body_, QStringLiteral("code")));
         shown_code_ = code_text(*n);
         code_ = new QPlainTextEdit(q(shown_code_), body_);
-        QFont mono(QStringLiteral("monospace"));
-        mono.setStyleHint(QFont::Monospace);
-        code_->setFont(mono);
+        QFont mono_font(QStringLiteral("monospace"));
+        mono_font.setStyleHint(QFont::Monospace);
+        code_->setFont(mono_font);
         code_->setEnabled(edit);
         code_->setMinimumHeight(90);
         if (n->ty == "py")
@@ -225,6 +345,8 @@ void InspectorView::build()
         rl->setContentsMargins(0, 0, 0, 0);
         apply_ = new QPushButton(QStringLiteral("Apply  Ctrl+Enter"), row);
         revert_ = new QPushButton(QStringLiteral("Revert"), row);
+        for (auto *b : {apply_, revert_})
+            b->setFixedHeight(24);
         apply_->setEnabled(edit);
         rl->addWidget(apply_);
         rl->addWidget(revert_);
@@ -234,25 +356,36 @@ void InspectorView::build()
                 [this, n_text = shown_code_] { code_->setPlainText(q(n_text)); });
     }
 
-    auto *ins = new QGroupBox(QStringLiteral("Inlets"), body_);
-    auto *il = new QFormLayout(ins);
+    // the inlets: the sign of the port, its name and type, a field and "send"; rows of 24 px
+    if (!n->ports.inlets.empty())
+        lay->addWidget(section(body_, QStringLiteral("inlets")));
     for (std::size_t i = 0; i < n->ports.inlets.size(); ++i) {
         const PortSpec &p = n->ports.inlets[i];
-        auto *row = new QWidget(ins);
+        auto *row = new QWidget(body_);
         auto *rl = new QHBoxLayout(row);
         rl->setContentsMargins(0, 0, 0, 0);
+        rl->setSpacing(6);
+        rl->addWidget(new PortGlyph(qc(look_.port(p.ty)), p.hot, row));
+        auto *name = mono(row, q(p.name));
+        name->setMinimumWidth(26);
+        rl->addWidget(name);
+        auto *type = new QLabel(q(std::string(port_type_name(p.ty))), row);
+        type->setObjectName(QStringLiteral("weak"));
+        type->setMinimumWidth(34);
+        rl->addWidget(type);
         auto *field = new QLineEdit(row);
-        field->setPlaceholderText(q(std::string(port_type_name(p.ty))));
-        field->setToolTip(q(p.description));
+        field->setPlaceholderText(QStringLiteral("send"));
+        field->setToolTip(QStringLiteral("%1 (%2): %3")
+                              .arg(QString::fromLatin1(p.hot ? "hot inlet" : "cold inlet"),
+                                   q(std::string(port_type_name(p.ty))), q(p.description)));
+        field->setFixedHeight(24);
         auto *send = new QPushButton(QStringLiteral("send"), row);
+        send->setFixedHeight(24);
         field->setEnabled(edit || ed_->session().can_operate());
         send->setEnabled(edit);
-        rl->addWidget(field);
+        rl->addWidget(field, 1);
         rl->addWidget(send);
-        il->addRow(QStringLiteral("%1 · %2 · %3")
-                       .arg(q(p.name), q(std::string(port_type_name(p.ty))),
-                            QString::fromLatin1(kind_name(p.hot))),
-                   row);
+        lay->addWidget(row);
         sends_.push_back(field);
         const NodeId id = n->id;
         auto go = [this, id, i, field] {
@@ -262,25 +395,34 @@ void InspectorView::build()
         connect(send, &QPushButton::clicked, this, go);
         connect(field, &QLineEdit::returnPressed, this, go);
     }
-    lay->addWidget(ins);
 
-    auto *outs = new QGroupBox(QStringLiteral("Outlets"), body_);
-    auto *ol = new QFormLayout(outs);
+    // the outlets: the sign, name and type, and the live value in the colour of the type
+    if (!n->ports.outlets.empty())
+        lay->addWidget(section(body_, QStringLiteral("outlets")));
     for (std::size_t i = 0; i < n->ports.outlets.size(); ++i) {
         const PortSpec &p = n->ports.outlets[i];
-        auto *v = new QLabel(QStringLiteral("—"), outs);
+        auto *row = new QWidget(body_);
+        auto *rl = new QHBoxLayout(row);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->setSpacing(6);
+        rl->addWidget(new PortGlyph(qc(look_.port(p.ty)), true, row));
+        auto *name = mono(row, q(p.name));
+        name->setMinimumWidth(26);
+        rl->addWidget(name);
+        auto *type = new QLabel(q(std::string(port_type_name(p.ty))), row);
+        type->setObjectName(QStringLiteral("weak"));
+        type->setMinimumWidth(34);
+        rl->addWidget(type);
+        auto *v = mono(row, QStringLiteral("—"));
+        v->setObjectName(QStringLiteral("value"));
+        v->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        v->setFixedHeight(24);
+        v->setStyleSheet(QStringLiteral("color: %1").arg(css_color(look_.port(p.ty))));
         v->setToolTip(q(p.description));
-        ol->addRow(QStringLiteral("%1 · %2").arg(q(p.name), q(std::string(port_type_name(p.ty)))),
-                   v);
+        rl->addWidget(v, 1);
+        lay->addWidget(row);
         values_.push_back(v);
         watched_.push_back(PortRef{n->id, static_cast<std::uint16_t>(i)});
-    }
-    lay->addWidget(outs);
-    if (const NodeDoc *d = ed_->session().doc_for(n->ty)) {
-        auto *doc = new QLabel(q(d->description), body_);
-        doc->setWordWrap(true);
-        doc->setEnabled(false);
-        lay->addWidget(doc);
     }
     lay->addStretch();
 }

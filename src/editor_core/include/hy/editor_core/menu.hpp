@@ -21,6 +21,8 @@ struct MenuState
     bool in_subpatch = false;          // a subpatch is open
     bool panel_open = false;
     bool devices_open = false;
+    bool palette_open = true;     // the floating window Palette (View → Palette)
+    bool inspector_open = true;   // the floating window Inspector (View → Inspector)
     bool log_shown = true;        // the log watermark in the corner (View → Log)
     bool log_window_open = false; // the full log in its own window (View → Log window)
 };

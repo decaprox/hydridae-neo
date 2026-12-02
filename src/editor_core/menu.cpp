@@ -76,6 +76,8 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 sep(),
                 item("view.panel", "Panel window", "", true),
                 check("view.devices", "Devices window", "", s.devices_open),
+                check("view.palette", "Palette", "", s.palette_open),
+                check("view.inspector", "Inspector", "", s.inspector_open),
                 check("view.log", "Log", "", s.log_shown),
                 check("view.log_window", "Log window", "", s.log_window_open)};
     case Menu::Help:

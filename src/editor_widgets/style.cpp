@@ -27,20 +27,15 @@ QString app_stylesheet(const editor::Look &l, double scale)
     s += QStringLiteral(R"(
 QWidget { background: %1; color: %2; selection-background-color: %3; selection-color: %4; }
 QMainWindow, QDialog, QStackedWidget { background: %1; }
-QMainWindow::separator { background: %5; width: 1px; height: 1px; }
 QToolTip { background: %6; color: %2; border: 1px solid %5; padding: 3px 6px; }
 QLabel { background: transparent; }
 QLabel#error { color: %7; }
 QLabel#weak { color: %8; }
+QLabel#section { color: %15; font-size: 10px; padding-top: 6px; }
+QLabel#chip { border: 1px solid %5; color: %15; padding: 0 5px; font-size: 11px; }
+#floatingwindow QLabel#value { background: %1; border: 1px solid %5; padding: 0 6px; }
 QToolButton#crumb { padding: 2px 4px; }
-QStatusBar { background: %6; border-top: 1px solid %5; }
-QStatusBar QLabel { color: %8; }
-QToolBar { background: %6; border: none; border-bottom: 1px solid %5; spacing: %9px; padding: 2px 4px; }
-QToolBar::separator { background: %5; width: 1px; margin: 4px; }
 
-QMenuBar { background: %6; border-bottom: 1px solid %5; }
-QMenuBar::item { background: transparent; padding: %9px %10px; }
-QMenuBar::item:selected, QMenuBar::item:pressed { background: %11; }
 QMenu { background: %6; border: 1px solid %5; padding: 4px 0; }
 QMenu::item { padding: 5px 28px 5px 20px; background: transparent; }
 QMenu::item:selected { background: %11; color: %2; }
@@ -48,13 +43,15 @@ QMenu::item:disabled { color: %8; }
 QMenu::separator { height: 1px; background: %5; margin: 4px 8px; }
 QMenu::indicator { width: 12px; height: 12px; margin-left: 6px; }
 
-QDockWidget { titlebar-close-icon: none; titlebar-normal-icon: none; color: %8; }
-QDockWidget::title { background: %6; padding: 6px 8px; border-bottom: 1px solid %5; text-align: left; }
 
 QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {
   background: %1; border: 1px solid %5; padding: 3px 6px; }
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: %3; }
 QPlainTextEdit, QTextEdit { padding: 2px; border-left: none; border-right: none; border-bottom: none; }
+#floatingwindow QWidget { background: transparent; }
+#floatingwindow QLineEdit, #floatingwindow QPlainTextEdit, #floatingwindow QTextEdit { background: %1; }
+#floatingwindow QPushButton { background: %6; }
+#floatingwindow QPushButton:hover { background: %11; }
 
 QPushButton { background: %6; border: 1px solid %5; padding: 4px 12px; }
 QPushButton:hover { background: %11; }
@@ -98,10 +95,10 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; background: no
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar::right-arrow { background: none; width: 0; height: 0; }
 )")
-             .arg(bg, text, selection, bg)     // 1..4: selected text is canvas on selection
-             .arg(border, panel, err, weak)    // 5..8
-             .arg(px(4), px(10), hover, frame) // 9..12
-             .arg(px(9), scroll, dim);         // 13..15
+             .arg(bg, text, selection, bg)  // 1..4: selected text is canvas on selection
+             .arg(border, panel, err, weak) // 5..8
+             .arg(hover, frame)             // 11..12 (%9 and %10 are gone with the bars)
+             .arg(px(9), scroll, dim);      // 13..15
     return s;
 }
 

@@ -2,6 +2,9 @@
 
 #include <algorithm>
 
+#include <QApplication>
+#include <QEvent>
+
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -11,6 +14,8 @@
 #include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include "hy/editor_widgets/floating_window.hpp"
 
 namespace hy::editor_widgets {
 
@@ -461,6 +466,48 @@ void LogMark::paintEvent(QPaintEvent *)
         p.fillPath(r.path, r.ink);
 }
 
+// ------------------------------------------------------------------ ShadowLayer
+
+/// The shadows of the floating windows in the light theme (`0 2px 10px rgba(0,0,0,.13)`): drawn on
+/// a layer of their own under the windows, because a child widget cannot paint outside itself. The
+/// dark theme has none. The mouse goes through it.
+class ShadowLayer : public QWidget
+{
+public:
+    explicit ShadowLayer(Shell *shell)
+        : QWidget(shell)
+        , shell_(shell)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+    }
+    bool light = false;
+    double scale = 1;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (!light)
+            return;
+        QPainter p(this);
+        p.setPen(Qt::NoPen);
+        p.setBrush(Qt::black);
+        const int blur = std::max(2, static_cast<int>(10 * scale));
+        const int dy = std::max(1, static_cast<int>(2 * scale));
+        for (const FloatingWindow *w : shell_->windows()) {
+            if (!w->isVisible())
+                continue;
+            // each pass adds a little: the shadow is darkest at the edge and fades out
+            p.setOpacity(0.13 / blur);
+            for (int i = blur; i >= 1; --i)
+                p.drawRect(w->geometry().adjusted(-i, -i + dy, i, i + dy));
+        }
+    }
+
+private:
+    Shell *shell_;
+};
+
 // ------------------------------------------------------------------ Shell
 
 Shell::Shell(QWidget *parent)
@@ -470,13 +517,26 @@ Shell::Shell(QWidget *parent)
     , pill_(new ModePill(this))
     , crumbs_(new CrumbBar(this))
     , log_(new LogMark(this))
+    , shadows_(new ShadowLayer(this))
 {
     setObjectName(QStringLiteral("shell"));
+    // a press anywhere in a floating window raises it; a move or a resize repaints the shadows
+    qApp->installEventFilter(this);
     apply_visibility();
+}
+
+Shell::~Shell()
+{
+    qApp->removeEventFilter(this);
 }
 
 void Shell::set_look(const Look &look)
 {
+    look_ = look;
+    shadows_->light = look.theme == editor::Theme::Light;
+    shadows_->update();
+    for (FloatingWindow *w : windows_)
+        w->set_look(look);
     button_->set_look(look);
     pill_->set_look(look);
     crumbs_->set_look(look);
@@ -489,7 +549,10 @@ void Shell::set_scale(double scale)
     button_->set_scale(scale);
     pill_->set_scale(scale);
     log_->set_scale(scale);
-    resizeEvent(nullptr);
+    shadows_->scale = scale;
+    for (FloatingWindow *w : windows_)
+        w->set_scale(scale);
+    layout_children();
 }
 
 void Shell::set_patch_chrome(bool on)
@@ -509,7 +572,7 @@ void Shell::set_crumbs(const QStringList &names)
     crumbs_wanted_ = names.size() > 1;
     crumbs_->set_crumbs(crumbs_wanted_ ? names : QStringList());
     apply_visibility();
-    resizeEvent(nullptr);
+    layout_children();
 }
 
 void Shell::apply_visibility()
@@ -517,16 +580,102 @@ void Shell::apply_visibility()
     pill_->setVisible(patch_chrome_);
     crumbs_->setVisible(patch_chrome_ && crumbs_wanted_);
     log_->setVisible(patch_chrome_ && log_shown_);
-    // the overlays lie over whatever page of the stack is on
+    for (FloatingWindow *w : windows_)
+        w->set_host_visible(patch_chrome_);
+    restack();
+}
+
+void Shell::restack()
+{
+    // from the bottom: the shadows, the log, the windows (the pinned ones last), the chrome
+    shadows_->raise();
+    log_->raise();
+    for (const bool pinned : {false, true})
+        for (FloatingWindow *w : windows_)
+            if (w->pinned() == pinned)
+                w->raise();
     button_->raise();
     pill_->raise();
     crumbs_->raise();
-    log_->raise();
+    shadows_->update();
+}
+
+FloatingWindow *Shell::add_window(const QString &id, const QString &title)
+{
+    auto *w = new FloatingWindow(id, title, this);
+    w->set_look(look_);
+    w->set_scale(scale_);
+    windows_.push_back(w);
+    connect(w, &FloatingWindow::raise_requested, this, [this, w] { raise_window(w); });
+    connect(w, &FloatingWindow::changed, this, [this] { restack(); });
+    w->set_host_visible(patch_chrome_);
+    restack();
+    return w;
+}
+
+FloatingWindow *Shell::window(const QString &id) const
+{
+    for (FloatingWindow *w : windows_)
+        if (w->id() == id)
+            return w;
+    return nullptr;
+}
+
+void Shell::raise_window(FloatingWindow *w)
+{
+    const auto it = std::find(windows_.begin(), windows_.end(), w);
+    if (it == windows_.end())
+        return;
+    if (it + 1 != windows_.end()) {
+        windows_.erase(it);
+        windows_.push_back(w);
+    }
+    restack();
+}
+
+void Shell::reset_layout()
+{
+    for (FloatingWindow *w : windows_)
+        w->reset();
+    restack();
+}
+
+bool Shell::eventFilter(QObject *o, QEvent *e)
+{
+    switch (e->type()) {
+    case QEvent::MouseButtonPress:
+        if (o->isWidgetType())
+            for (QWidget *w = static_cast<QWidget *>(o); w; w = w->parentWidget())
+                if (auto *fw = qobject_cast<FloatingWindow *>(w)) {
+                    if (fw->parentWidget() == this)
+                        raise_window(fw);
+                    break;
+                }
+        break;
+    case QEvent::Move:
+    case QEvent::Resize:
+    case QEvent::Show:
+    case QEvent::Hide:
+        if (auto *fw = qobject_cast<FloatingWindow *>(o); fw && fw->parentWidget() == this)
+            shadows_->update();
+        break;
+    default:
+        break;
+    }
+    return false;
 }
 
 void Shell::resizeEvent(QResizeEvent *)
 {
+    layout_children();
+    for (FloatingWindow *w : windows_)
+        w->host_resized(); // the windows are kept inside the new size
+}
+
+void Shell::layout_children()
+{
     stack_->setGeometry(rect());
+    shadows_->setGeometry(rect());
     const auto px = [this](int v) { return static_cast<int>(v * scale_ + 0.5); };
     button_->move(px(8), px(8));
     crumbs_->adjustSize();

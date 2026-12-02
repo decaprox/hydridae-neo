@@ -3,11 +3,24 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace hy::editor {
+
+/// Where a floating window of the main window is and how (M12-03): its rectangle in pixels of the
+/// main window, whether it is open, folded to its title, and kept over the other windows.
+struct WindowLayout
+{
+    bool placed = false; // the user moved or resized it: `x`, `y`, `w`, `h` mean something
+    int x = 0, y = 0, w = 0, h = 0;
+    bool visible = true;
+    bool collapsed = false;
+    bool pinned = false;
+    friend bool operator==(const WindowLayout &, const WindowLayout &) = default;
+};
 
 struct Settings
 {
@@ -17,6 +30,9 @@ struct Settings
     std::vector<std::string> recent;
     std::string theme = "Dark"; // "Dark" | "Light" | "System"
     double scale = 1.0;         // 0.75 … 2.0
+    /// Floating windows by id ("palette", "inspector", "log"…). A new optional key, written last
+    /// and only when not empty; the Rust editor ignores it.
+    std::map<std::string, WindowLayout> layout;
 
     /// `$XDG_CONFIG_HOME/hydridae/editor.json`; `~/.config` when the variable is empty or relative.
     static std::filesystem::path default_path();

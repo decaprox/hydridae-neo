@@ -18,6 +18,7 @@
 #include <QMimeData>
 #include <QShortcut>
 #include <QStatusBar>
+#include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextLayout>
 #include <QTimer>
@@ -140,7 +141,12 @@ private Q_SLOTS:
         auto w = window();
         PaletteView *pal = w->palette();
         QTRY_VERIFY(pal->item("metro") != nullptr);
+        // every group is folded but `ui` until the user opens it
+        QVERIFY(pal->collapsed("time"));
+        QVERIFY(!pal->item("metro")->listWidget()->isVisibleTo(pal));
+        pal->set_collapsed("time", false);
         QVERIFY(pal->item("metro")->listWidget()->isVisibleTo(pal));
+        QVERIFY(!pal->collapsed("time"));
         pal->set_collapsed("time", true);
         QVERIFY(!pal->item("metro")->listWidget()->isVisibleTo(pal));
         QVERIFY(pal->collapsed("time"));
@@ -442,6 +448,22 @@ private Q_SLOTS:
                     client::LogLine{NodeId{4}, "scale: lo expects number, got bang", true});
                 w->poll();
             }
+            if (!dir.isEmpty()) { // the windows of M12-03 by themselves: D3, D4, D5 of the mock-up
+                for (const auto &n : w->session()->snapshot.nodes)
+                    if (n.ty == "knob")
+                        w->editor()->selection = {n.id};
+                w->poll();
+                QTest::qWait(100);
+                w->palette()->search_field()->setText("");
+                QTest::qWait(50);
+                check(w->palette_window(), "palette");
+                check(w->inspector_window(), "inspector-window");
+                w->palette()->search_field()->setText("sc");
+                QTest::qWait(100);
+                check(w->palette_window(), "palette-search");
+                w->palette()->search_field()->setText("");
+                QTest::qWait(50);
+            }
             check(w.get(), "main");
             check(w->view(), "patch");
             check(w->inspector(), "inspector");
@@ -709,10 +731,10 @@ private Q_SLOTS:
         QVERIFY(w->findChild<QMenuBar *>() == nullptr);
         QVERIFY(w->findChild<QStatusBar *>() == nullptr);
         QVERIFY(w->findChild<QToolBar *>() == nullptr);
-        // the palette and the inspector are still docks (they float in M12-03); the console is not
-        for (QDockWidget *d : w->findChildren<QDockWidget *>())
-            QVERIFY2(d->objectName() == "palette" || d->objectName() == "inspector",
-                     qPrintable(d->objectName()));
+        // no docks at all (M12-03): the palette, the inspector and the log float over the canvas
+        QVERIFY(w->findChildren<QDockWidget *>().isEmpty());
+        for (FloatingWindow *f : {w->palette_window(), w->inspector_window(), w->log_window()})
+            QCOMPARE(f->parentWidget(), static_cast<QWidget *>(w->shell()));
         // the canvas fills the central widget, the small widgets lie over it
         QCOMPARE(w->centralWidget(), static_cast<QWidget *>(w->shell()));
         QTRY_COMPARE(w->view()->size(), w->shell()->size());
@@ -991,6 +1013,404 @@ private Q_SLOTS:
         QVERIFY(w->crumb_bar()->isVisible());
         QVERIFY(w->crumb_bar()->x() > w->menu_button()->geometry().right());
         QCOMPARE(w->crumb_bar()->y(), 8);
+    }
+
+    // ------------------------------------------------------------------ floating windows (M12-03)
+
+    /// Drags a floating window by a point of its own (in its coordinates) over `delta` pixels.
+    static void drag_by(FloatingWindow *fw, QPoint grab, QPoint delta)
+    {
+        const QPoint start = fw->mapToGlobal(grab);
+        QTest::mousePress(fw, Qt::LeftButton, {}, grab);
+        for (int i = 1; i <= 4; ++i)
+            QTest::mouseMove(fw, fw->mapFromGlobal(start + delta * i / 4));
+        QTest::mouseRelease(fw, Qt::LeftButton, {}, fw->mapFromGlobal(start + delta));
+    }
+    static void click_part(FloatingWindow *fw, FloatingWindow::Part part)
+    {
+        QTest::mouseClick(fw, Qt::LeftButton, {}, fw->part_rect(part).center());
+    }
+
+    void palette_and_inspector_float_where_the_mock_up_puts_them()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window(), *ins = w->inspector_window();
+        QVERIFY(pal->isVisible());
+        QVERIFY(ins->isVisible());
+        QCOMPARE(pal->pos(), QPoint(8, 42));
+        QCOMPARE(pal->width(), 198);
+        QCOMPARE(ins->width(), 280);
+        QCOMPARE(ins->y(), 8);
+        QCOMPARE(ins->x(), w->shell()->width() - 288);
+        // the title bar is 24 px; the buttons are 20 x 20, pin - fold - close from the left
+        QCOMPARE(pal->title_height(), 24);
+        const QRect pin = pal->part_rect(FloatingWindow::Part::Pin);
+        const QRect fold = pal->part_rect(FloatingWindow::Part::Collapse);
+        const QRect close = pal->part_rect(FloatingWindow::Part::Close);
+        QCOMPARE(pin.size(), QSize(20, 20));
+        QVERIFY(pin.right() < fold.left() && fold.right() < close.left());
+        QCOMPARE(close.right() + 1 + 4, pal->width()); // 4 px from the edge
+        QCOMPARE(pal->caption(), QString());
+        // a palette window is 460 px tall in a window of 700; the inspector shows what is selected
+        QCOMPARE(pal->height(), 460);
+        // they are part of the main window: a press in one does not reach the canvas
+        QVERIFY(w->shell()->childAt(pal->geometry().center()) != w->view());
+    }
+
+    void a_window_is_dragged_by_its_title_and_never_leaves_the_main_window()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window();
+        QVERIFY(!pal->placed());
+        const QPoint grab = pal->part_rect(FloatingWindow::Part::Title).center();
+        drag_by(pal, grab, QPoint(100, 60));
+        QCOMPARE(pal->pos(), QPoint(108, 102));
+        QVERIFY(pal->placed());
+        // far to the left and up: held at the edge
+        drag_by(pal, pal->part_rect(FloatingWindow::Part::Title).center(), QPoint(-900, -900));
+        QCOMPARE(pal->pos(), QPoint(0, 0));
+        // far to the right and down: its right and bottom edges stay inside
+        drag_by(pal, pal->part_rect(FloatingWindow::Part::Title).center(), QPoint(3000, 3000));
+        QCOMPARE(pal->x(), w->shell()->width() - pal->width());
+        QCOMPARE(pal->y(), w->shell()->height() - pal->height());
+        // the layout is kept in the settings (and in editor.json when they are persisted)
+        const auto &l = w->settings().layout.at("palette");
+        QVERIFY(l.placed);
+        QCOMPARE(l.x, pal->x());
+        QCOMPARE(l.h, pal->height());
+        // a window made smaller keeps its windows inside it
+        w->resize(500, 400);
+        QTRY_VERIFY(w->shell()->width() < 520);
+        for (FloatingWindow *f : {w->palette_window(), w->inspector_window()}) {
+            QVERIFY2(QRect(QPoint(0, 0), w->shell()->size()).contains(f->geometry()),
+                     qPrintable(f->id()));
+        }
+    }
+
+    void the_corner_resizes_a_window_down_to_a_minimum()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window();
+        const QPoint corner = pal->part_rect(FloatingWindow::Part::Resize).center();
+        drag_by(pal, corner, QPoint(60, 40));
+        QCOMPARE(pal->size(), QSize(198 + 60, 460 + 40));
+        QCOMPARE(pal->pos(), QPoint(8, 42)); // the top left corner stays
+        drag_by(pal, pal->part_rect(FloatingWindow::Part::Resize).center(), QPoint(-900, -900));
+        QCOMPARE(pal->size(), QSize(160, 120)); // the minimum of the palette
+        QVERIFY(pal->placed());
+    }
+
+    void a_window_folds_to_its_title_closes_and_comes_back_from_view()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window();
+        QVERIFY(!pal->collapsed());
+        click_part(pal, FloatingWindow::Part::Collapse);
+        QVERIFY(pal->collapsed());
+        QCOMPARE(pal->height(), 24 + 2); // the title bar and the frame
+        QVERIFY(!pal->content()->isVisible());
+        QVERIFY(w->settings().layout.at("palette").collapsed);
+        click_part(pal, FloatingWindow::Part::Collapse);
+        QVERIFY(!pal->collapsed());
+        QCOMPARE(pal->height(), 460);
+        QVERIFY(pal->content()->isVisible());
+        // close: the window goes, View → Palette brings it back
+        QVERIFY(w->action("view.palette")->isChecked());
+        click_part(pal, FloatingWindow::Part::Close);
+        QVERIFY(!pal->isVisible());
+        QVERIFY(!pal->shown());
+        QVERIFY(!w->action("view.palette")->isChecked());
+        w->trigger("view.palette");
+        QVERIFY(pal->isVisible());
+        QVERIFY(w->action("view.palette")->isChecked());
+        // the same for the inspector
+        click_part(w->inspector_window(), FloatingWindow::Part::Close);
+        QVERIFY(!w->inspector_window()->isVisible());
+        w->trigger("view.inspector");
+        QVERIFY(w->inspector_window()->isVisible());
+    }
+
+    void a_click_raises_a_window_and_a_pinned_one_stays_over_the_others()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window(), *ins = w->inspector_window();
+        const auto above = [&](QWidget *a, QWidget *b) {
+            const auto kids = w->shell()->children();
+            return kids.indexOf(a) > kids.indexOf(b);
+        };
+        // the one clicked last is on top
+        QTest::mouseClick(pal, Qt::LeftButton, {}, QPoint(30, 100));
+        QVERIFY(above(pal, ins));
+        QTest::mouseClick(ins, Qt::LeftButton, {},
+                          ins->part_rect(FloatingWindow::Part::Title).center());
+        QVERIFY(above(ins, pal));
+        // pinned: held over the other floating windows
+        click_part(pal, FloatingWindow::Part::Pin);
+        QVERIFY(pal->pinned());
+        QVERIFY(above(pal, ins));
+        QTest::mouseClick(ins, Qt::LeftButton, {},
+                          ins->part_rect(FloatingWindow::Part::Title).center());
+        QVERIFY(above(pal, ins));
+        // and the menu button, the switch and the crumbs lie over every window
+        QVERIFY(above(w->menu_button(), pal));
+        QVERIFY(above(w->mode_pill(), ins));
+        click_part(pal, FloatingWindow::Part::Pin);
+        QVERIFY(!pal->pinned());
+        QVERIFY(w->settings().layout.at("palette").pinned == false);
+    }
+
+    void reset_layout_puts_every_window_back_and_forgets_the_layout()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window();
+        drag_by(pal, pal->part_rect(FloatingWindow::Part::Title).center(), QPoint(200, 100));
+        click_part(pal, FloatingWindow::Part::Pin);
+        click_part(w->inspector_window(), FloatingWindow::Part::Close);
+        w->trigger("view.log_window");
+        QVERIFY(w->log_window()->isVisible());
+        QVERIFY(!w->settings().layout.empty());
+        w->trigger("view.reset_layout");
+        QVERIFY(w->settings().layout.empty());
+        QCOMPARE(pal->pos(), QPoint(8, 42));
+        QVERIFY(!pal->placed());
+        QVERIFY(!pal->pinned());
+        QVERIFY(w->inspector_window()->isVisible()); // open by default
+        QVERIFY(!w->log_window()->isVisible());      // and the log is closed by default
+    }
+
+    void a_saved_layout_is_restored_and_follows_the_window_when_it_was_never_moved()
+    {
+        Settings s;
+        s.layout["palette"] = WindowLayout{true, 120, 90, 210, 300, true, true, true};
+        s.layout["log"] = WindowLayout{true, 300, 200, 400, 250, true, false, false};
+        s.layout["inspector"] = WindowLayout{}; // never moved
+        MainWindow w(s, false);
+        w.show();
+        w.attach(
+            std::make_unique<LoopbackTransport>(hub, engine, ++next_id, protocol::Role::Editor),
+            "loop");
+        w.poll();
+        QTRY_VERIFY(w.shell()->width() > 600);
+        FloatingWindow *pal = w.palette_window();
+        QCOMPARE(pal->pos(), QPoint(120, 90));
+        QCOMPARE(pal->width(), 210);
+        QVERIFY(pal->collapsed());
+        QCOMPARE(pal->height(), 24 + 2);
+        QVERIFY(pal->pinned());
+        QVERIFY(w.log_window()->shown());
+        QVERIFY(w.log_window()->isVisible());
+        QCOMPARE(w.log_window()->geometry(), QRect(300, 200, 400, 250));
+        // an inspector never moved keeps to the right edge as the window grows
+        FloatingWindow *ins = w.inspector_window();
+        QCOMPARE(ins->x(), w.shell()->width() - 288);
+        w.resize(w.width() + 100, w.height());
+        QTRY_COMPARE(ins->x(), w.shell()->width() - 288);
+    }
+
+    void the_layout_goes_to_editor_json_when_the_settings_are_persisted()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+        {
+            MainWindow w(Settings{}, true);
+            w.show();
+            w.attach(
+                std::make_unique<LoopbackTransport>(hub, engine, ++next_id, protocol::Role::Editor),
+                "loop");
+            w.poll();
+            QTRY_VERIFY(w.shell()->width() > 600);
+            FloatingWindow *pal = w.palette_window();
+            drag_by(pal, pal->part_rect(FloatingWindow::Part::Title).center(), QPoint(50, 50));
+        }
+        const Settings back = Settings::load(Settings::default_path());
+        QVERIFY(back.layout.contains("palette"));
+        QVERIFY(back.layout.at("palette").placed);
+        QCOMPARE(back.layout.at("palette").x, 58);
+        // the keys of the Rust editor keep their places: the layout comes after them
+        QFile f(QString::fromStdString(Settings::default_path().string()));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray text = f.readAll();
+        QVERIFY(text.indexOf("\"scale\"") < text.indexOf("\"layout\""));
+        qunsetenv("XDG_CONFIG_HOME");
+    }
+
+    void the_light_theme_has_shadows_under_the_windows_and_the_dark_one_has_none()
+    {
+        for (const bool light : {true, false}) {
+            Settings s;
+            s.theme = light ? "Light" : "Dark";
+            MainWindow w(s, false);
+            w.resize(900, 600);
+            w.show();
+            w.attach(
+                std::make_unique<LoopbackTransport>(hub, engine, ++next_id, protocol::Role::Editor),
+                "loop");
+            w.poll();
+            QTRY_VERIFY(w.shell()->width() > 600);
+            w.inspector_window()->set_shown(false);
+            const QImage img = w.shell()->grab().toImage();
+            const Rgba bg = w.view()->look().bg;
+            const QRect r = w.palette_window()->geometry();
+            // a row of pixels 3 px under the window, away from the grid lines' crossings
+            int darker = 0, total = 0;
+            for (int x = r.left() + 10; x < r.right() - 10; ++x, ++total)
+                darker += img.pixelColor(x, r.bottom() + 4).lightness() <
+                          QColor(bg.r, bg.g, bg.b).lightness() - 3;
+            if (light)
+                QVERIFY2(darker > total * 3 / 4, qPrintable(QString::number(darker)));
+            else
+                QVERIFY2(darker == 0, qPrintable(QString::number(darker)));
+        }
+    }
+
+    // ------------------------------------------------------------------ the palette (M12-03)
+
+    void the_palette_folds_all_groups_but_ui_and_shows_counts()
+    {
+        auto w = window();
+        PaletteView *pal = w->palette();
+        QTRY_VERIFY(pal->item("metro") != nullptr);
+        QCOMPARE(pal->categories().front(), QString("ui"));
+        QVERIFY(!pal->collapsed("ui"));
+        for (const QString &c : pal->categories())
+            if (c != "ui")
+                QVERIFY2(pal->collapsed(c), qPrintable(c));
+        QVERIFY(pal->count("ui") >= 18);
+        QVERIFY(pal->count("flow") > 0);
+        // the widgets are a grid of 44 px cells with 24 px icons
+        auto *grid = pal->item("slider")->listWidget();
+        QCOMPARE(grid->gridSize(), QSize(44, 44));
+        QCOMPARE(grid->iconSize(), QSize(24, 24));
+        QCOMPARE(grid->viewMode(), QListView::IconMode);
+        // a click on the header unfolds a group, another folds it again
+        QWidget *head = pal->header("math");
+        QVERIFY(head != nullptr);
+        QCOMPARE(head->height(), 22);
+        QTest::mouseClick(head, Qt::LeftButton);
+        QVERIFY(!pal->collapsed("math"));
+        QVERIFY(pal->item("scale")->listWidget()->isVisibleTo(pal));
+        QTest::mouseClick(pal->header("math"), Qt::LeftButton);
+        QVERIFY(pal->collapsed("math"));
+        // no key hints in the palette: nothing says "Ctrl+" and the entries carry no shortcuts
+        for (QLabel *l : pal->findChildren<QLabel *>())
+            QVERIFY(!l->text().contains("Ctrl"));
+        QVERIFY(pal->search_field()->placeholderText() == "search objects");
+        QCOMPARE(pal->search_field()->height(), 24);
+    }
+
+    void a_query_replaces_the_groups_with_ranked_hits_and_widens_the_window()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        PaletteView *pal = w->palette();
+        FloatingWindow *win = w->palette_window();
+        QTRY_VERIFY(pal->item("scale") != nullptr);
+        QCOMPARE(win->width(), 198);
+        QVERIFY(pal->results() == nullptr);
+        pal->search_field()->setText("sc");
+        QVERIFY(pal->results() != nullptr);
+        QCOMPARE(win->width(), 240); // wider for the descriptions
+        QVERIFY(pal->categories().isEmpty());
+        QVERIFY(pal->results()->count() >= 2);
+        // the ranking of 06 §8 did not change: names that start with the word come first
+        QCOMPARE(pal->visible_types().front().left(2), QString("sc"));
+        // a row: the name, the category, and a description (kept in the item)
+        QListWidgetItem *first = pal->results()->item(0);
+        QCOMPARE(first->data(Qt::UserRole).toString(), pal->visible_types().front());
+        QVERIFY(!first->data(Qt::UserRole + 1).toString().isEmpty());
+        QVERIFY(!first->data(Qt::UserRole + 2).toString().isEmpty());
+        QCOMPARE(pal->current_result(), 0);
+        // Down moves the current row, Enter adds that one
+        QTest::keyClick(pal->search_field(), Qt::Key_Down);
+        QCOMPARE(pal->current_result(), 1);
+        const QString second = pal->visible_types().at(1);
+        QTest::keyClick(pal->search_field(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text), second);
+        QTest::keyClick(pal->search_field(), Qt::Key_Up);
+        QCOMPARE(pal->current_result(), 0);
+        // clearing the query brings the groups and the width back
+        pal->search_field()->setText("");
+        QVERIFY(pal->results() == nullptr);
+        QCOMPARE(win->width(), 198);
+        QCOMPARE(pal->categories().front(), QString("ui"));
+        // a window the user made wider is not narrowed by a search
+        win->place(QRect(win->pos(), QSize(300, win->height())));
+        pal->search_field()->setText("sc");
+        QCOMPARE(win->width(), 300);
+        pal->search_field()->setText("");
+        QCOMPARE(win->width(), 300);
+    }
+
+    // ------------------------------------------------------------------ the inspector (M12-03)
+
+    void the_inspector_says_what_it_shows_and_folds_itself_without_a_selection()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *win = w->inspector_window();
+        w->poll();
+        QVERIFY(win->collapsed()); // nothing selected: only the title
+        QCOMPARE(win->caption(), QString("no node selected"));
+        QCOMPARE(win->height(), 24 + 2);
+        w->editor()->add_object("+ 1", {0, 0});
+        w->poll();
+        QVERIFY(!win->collapsed());
+        QVERIFY(win->caption().startsWith("#"));
+        QVERIFY(win->caption().endsWith("+"));
+        QCOMPARE(win->width(), 280);
+        // several nodes: how many
+        w->editor()->add_object("print", {0, 100});
+        w->poll();
+        w->editor()->select_all();
+        w->poll();
+        QCOMPARE(win->caption(), QString("2 nodes"));
+        QVERIFY(w->inspector()->findChildren<QLabel *>().size() >= 3);
+        // the selection goes: the window folds again; a window the user folded stays so
+        w->editor()->clear_selection();
+        w->poll();
+        QVERIFY(win->collapsed());
+        click_part(win, FloatingWindow::Part::Collapse); // the user unfolds it
+        QVERIFY(!win->collapsed());
+        QVERIFY(w->inspector()->summary() != nullptr); // the document is what it shows
+    }
+
+    void the_inspector_has_sections_rows_of_24_px_and_values_in_the_colour_of_their_type()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("metro 100", {0, 0});
+        w->poll();
+        InspectorView *in = w->inspector();
+        QStringList sections;
+        for (QLabel *l : in->findChildren<QLabel *>("section"))
+            sections << l->text();
+        QVERIFY(sections.contains("TEXT"));
+        QVERIFY(sections.contains("INLETS"));
+        QVERIFY(sections.contains("OUTLETS"));
+        QCOMPARE(in->text_edit()->height(), 24);
+        QCOMPARE(in->send_field(0)->height(), 24);
+        QCOMPARE(in->send_field(0)->placeholderText(), QString("send"));
+        // the live value is in the colour of the type of its outlet
+        const Look look = w->view()->look();
+        const auto values = in->findChildren<QLabel *>("value");
+        QVERIFY(!values.isEmpty());
+        const auto *outlet = &w->session()->snapshot.nodes[0].ports.outlets[0];
+        const Rgba col = look.port(outlet->ty);
+        QVERIFY2(values.front()->styleSheet().contains(QString("#%1%2%3")
+                                                           .arg(col.r, 2, 16, QLatin1Char('0'))
+                                                           .arg(col.g, 2, 16, QLatin1Char('0'))
+                                                           .arg(col.b, 2, 16, QLatin1Char('0'))),
+                 qPrintable(values.front()->styleSheet()));
+        QCOMPARE(values.front()->height(), 24);
     }
 
     void theme_switch_repaints_with_the_other_look()

@@ -1,5 +1,7 @@
-// The inspector (06-editor §9): the selected node (text, ports with "send" fields and live values,
-// status, code), the selected connection (fan-out order), or the document.
+// The inspector (06-editor §9; M12-03): the selected node (text, @label, panel, the inlets with
+// "send" fields and the outlets with live values in the colour of their type, status, code), a list
+// of several nodes, the selected connection (fan-out order), or — when nothing is selected — the
+// document. Compact: 12 px text, fields and rows 24 px, sections told by dim capitals.
 #pragma once
 
 #include <QCheckBox>
@@ -10,6 +12,7 @@
 #include <QWidget>
 
 #include "hy/editor_core/editor.hpp"
+#include "hy/editor_core/look.hpp"
 
 class QVBoxLayout;
 
@@ -21,6 +24,12 @@ class InspectorView : public QWidget
 public:
     explicit InspectorView(editor::Editor &editor, QWidget *parent = nullptr);
 
+    void set_look(const editor::Look &look);
+    /// What the title bar of the window shows after its name: "#5 knob" for one node, "3 nodes",
+    /// "connection", or "no node selected".
+    QString caption() const noexcept { return caption_; }
+    /// A node, several nodes or a connection is selected; else the window may fold itself.
+    bool has_target() const noexcept { return has_target_; }
     /// Rebuilds the parts that depend on the selection and refreshes the live values. Cheap when
     /// nothing changed.
     void refresh();
@@ -47,6 +56,9 @@ private:
     void apply_code();
 
     editor::Editor *ed_;
+    editor::Look look_ = editor::Look::dark();
+    QString caption_ = QStringLiteral("no node selected");
+    bool has_target_ = false;
     QVBoxLayout *root_;
     QWidget *body_ = nullptr;
     QLabel *summary_ = nullptr;

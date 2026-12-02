@@ -73,3 +73,45 @@ TEST_CASE("the default path honours XDG_CONFIG_HOME only when absolute", "[setti
     REQUIRE(Settings::default_path().string().ends_with(".config/hydridae/editor.json"));
     unsetenv("XDG_CONFIG_HOME");
 }
+
+TEST_CASE("the layout of floating windows is a new optional key, written last", "[settings]")
+{
+    const fs::path dir = fs::temp_directory_path() / "hy-settings-layout";
+    fs::remove_all(dir);
+    const fs::path file = dir / "editor.json";
+    // without windows the file has exactly the keys of the Rust editor
+    Settings plain;
+    REQUIRE(plain.save(file));
+    {
+        std::ifstream in(file);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        REQUIRE(text.find("layout") == std::string::npos);
+    }
+    Settings s;
+    s.layout["palette"] = WindowLayout{true, 20, 50, 198, 400, true, false, true};
+    s.layout["inspector"] = WindowLayout{}; // never moved: no rectangle
+    s.layout["log"] = WindowLayout{false, 0, 0, 0, 0, false, true, false};
+    REQUIRE(s.save(file));
+    std::ifstream in(file);
+    const std::string text((std::istreambuf_iterator<char>(in)), {});
+    REQUIRE(text.find("\"scale\"") < text.find("\"layout\"")); // new keys come last
+    const Settings back = Settings::load(file);
+    REQUIRE(back.layout.size() == 3);
+    REQUIRE(back.layout.at("palette") == s.layout.at("palette"));
+    REQUIRE(back.layout.at("palette").placed);
+    REQUIRE_FALSE(back.layout.at("inspector").placed);
+    REQUIRE(back.layout.at("inspector").visible);
+    REQUIRE_FALSE(back.layout.at("log").visible);
+    REQUIRE(back.layout.at("log").collapsed);
+    // a window without a full rectangle is not placed; wrong types are ignored
+    std::ofstream(dir / "odd.json")
+        << R"({"layout": {"a": {"x": 1, "y": 2}, "b": {"x": 1, "y": 2, "w": 0, "h": 5}, "c": 7,
+                          "d": {"visible": "yes", "collapsed": true}}})";
+    const Settings odd = Settings::load(dir / "odd.json");
+    REQUIRE_FALSE(odd.layout.at("a").placed);
+    REQUIRE_FALSE(odd.layout.at("b").placed);
+    REQUIRE_FALSE(odd.layout.contains("c"));
+    REQUIRE(odd.layout.at("d").visible); // the default stays for a wrong type
+    REQUIRE(odd.layout.at("d").collapsed);
+    fs::remove_all(dir);
+}

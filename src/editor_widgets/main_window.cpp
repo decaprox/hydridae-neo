@@ -5,13 +5,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
-#include <QDockWidget>
 #include <QFormLayout>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTime>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -37,7 +37,7 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     resize(1100, 700);
     setCentralWidget(shell_);
     build_connect_page();
-    build_docks();
+    build_windows();
     build_menus();
     // a click on a level of the breadcrumbs leaves the subpatches below it
     connect(shell_->crumb_bar(), &CrumbBar::level_clicked, this, [this](int level) {
@@ -49,9 +49,9 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     connect(shell_->mode_pill(), &ModePill::run_clicked, this,
             [this] { trigger(QStringLiteral("view.run_mode")); });
     show_connect_page({});
-    default_layout_ = saveState();
     apply_scale();
     apply_theme();
+    apply_layouts();
     // no tooltip stays on the screen once the application loses the focus
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [](Qt::ApplicationState st) {
         if (st != Qt::ApplicationActive)
@@ -69,7 +69,7 @@ MainWindow::~MainWindow()
     timer_.stop();
     // the views refer to the editor and the session: they go first
     if (inspector_) {
-        inspector_dock_->setWidget(nullptr);
+        inspector_scroll_->takeWidget();
         delete inspector_;
         inspector_ = nullptr;
     }
@@ -166,9 +166,11 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     console_->clear();
     marks_.clear();
     shell_->log_mark()->set_lines({});
-    inspector_ = new InspectorView(*editor_, inspector_dock_);
-    inspector_dock_->setWidget(inspector_);
-    inspector_->show(); // created after the dock was shown
+    inspector_ = new InspectorView(*editor_, inspector_scroll_);
+    inspector_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+    inspector_scroll_->setWidget(inspector_);
+    inspector_->show(); // created after the window was shown
+    had_target_ = true; // the first poll folds the window while nothing is selected
     view_->setFocus();
     update_menus();
     update_shell();
@@ -208,9 +210,10 @@ void MainWindow::disconnect()
     panel_.reset();
     devices_.reset();
     if (inspector_) {
-        inspector_dock_->setWidget(nullptr);
+        inspector_scroll_->takeWidget();
         delete inspector_;
         inspector_ = nullptr;
+        inspector_window_->set_caption(QString());
     }
     if (view_) {
         stack_->removeWidget(view_);
@@ -232,6 +235,8 @@ void MainWindow::apply_theme()
         header_->set_look(look);
     if (palette_)
         palette_->set_look(look);
+    if (inspector_)
+        inspector_->set_look(look);
     if (view_)
         view_->set_theme(t);
     if (panel_)
@@ -240,32 +245,66 @@ void MainWindow::apply_theme()
 
 // ------------------------------------------------------------------ docks
 
-void MainWindow::build_docks()
+void MainWindow::build_windows()
 {
-    auto *pal = new QDockWidget(QStringLiteral("Palette"), this);
-    pal->setObjectName(QStringLiteral("palette"));
-    palette_ = new PaletteView(pal);
-    pal->setWidget(palette_);
-    addDockWidget(Qt::LeftDockWidgetArea, pal);
+    // Palette, Inspector and the full log are floating windows over the canvas (M12-03): children
+    // of the shell, not docks. Where they go by default, from the size of the main window.
+    const auto px = [](int v, double sc) { return static_cast<int>(v * sc + 0.5); };
+    palette_window_ = shell_->add_window(QStringLiteral("palette"), QStringLiteral("Palette"));
+    palette_window_->set_min_size({160, 120});
+    palette_window_->set_default_rect([px](const QSize &p, double sc) {
+        return QRect(px(8, sc), px(42, sc), px(198, sc),
+                     std::max(px(120, sc), std::min(px(460, sc), p.height() - px(50, sc))));
+    });
+    palette_ = new PaletteView(palette_window_);
+    palette_window_->set_content(palette_);
     connect(palette_, &PaletteView::chosen, this,
             [this](const QString &t) { add_from_palette(t); });
+    // a query widens the window to 240 px for the hits; it narrows again when the query is cleared
+    connect(palette_, &PaletteView::searching, this, [this, px](bool on) {
+        const QRect r = palette_window_->normal_rect();
+        if (on && palette_prev_width_ == 0) {
+            palette_prev_width_ = r.width();
+            palette_window_->resize_normal(
+                {std::max(r.width(), px(240, settings_.scale)), r.height()});
+        } else if (!on && palette_prev_width_ > 0) {
+            palette_window_->resize_normal({palette_prev_width_, r.height()});
+            palette_prev_width_ = 0;
+        }
+    });
 
-    inspector_dock_ = new QDockWidget(QStringLiteral("Inspector"), this);
-    inspector_dock_->setObjectName(QStringLiteral("inspector"));
-    addDockWidget(Qt::RightDockWidgetArea, inspector_dock_);
+    inspector_window_ =
+        shell_->add_window(QStringLiteral("inspector"), QStringLiteral("Inspector"));
+    inspector_window_->set_min_size({220, 60});
+    inspector_window_->set_default_rect([px](const QSize &p, double sc) {
+        return QRect(p.width() - px(288, sc), px(8, sc), px(280, sc),
+                     std::max(px(120, sc), std::min(px(380, sc), p.height() - px(16, sc))));
+    });
+    inspector_scroll_ = new QScrollArea(inspector_window_);
+    inspector_scroll_->setWidgetResizable(true);
+    inspector_scroll_->setFrameShape(QFrame::NoFrame);
+    inspector_scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    inspector_window_->set_content(inspector_scroll_);
+    inspector_window_->set_caption(QString());
 
-    // the full log: a window of its own, hidden until View → Log window (the log in the corner of
-    // the canvas shows only the last lines, M12-02)
-    log_window_ = new QWidget(this, Qt::Window);
-    log_window_->setObjectName(QStringLiteral("logwindow"));
-    log_window_->setWindowTitle(QStringLiteral("Log"));
-    log_window_->resize(640, 360);
-    auto *clay = new QVBoxLayout(log_window_);
-    clay->setContentsMargins(4, 4, 4, 4);
-    console_ = new QPlainTextEdit(log_window_);
+    // the full log: hidden until View → Log window (the log in the corner of the canvas shows only
+    // the last lines, M12-02)
+    log_window_ = shell_->add_window(QStringLiteral("log"), QStringLiteral("Log"));
+    log_window_->set_default_shown(false);
+    log_window_->set_shown(false);
+    log_window_->set_min_size({240, 120});
+    log_window_->set_default_rect([px](const QSize &p, double sc) {
+        const int w = std::min(px(560, sc), p.width() - px(16, sc));
+        const int h = std::min(px(300, sc), p.height() - px(60, sc));
+        return QRect((p.width() - w) / 2, p.height() - h - px(24, sc), w, h);
+    });
+    auto *cbox = new QWidget(log_window_);
+    auto *clay = new QVBoxLayout(cbox);
+    clay->setContentsMargins(6, 6, 6, 6);
+    console_ = new QPlainTextEdit(cbox);
     console_->setReadOnly(true);
     console_->setMaximumBlockCount(1000);
-    auto *clear = new QPushButton(QStringLiteral("clear"), log_window_);
+    auto *clear = new QPushButton(QStringLiteral("clear"), cbox);
     clay->addWidget(console_);
     clay->addWidget(clear, 0, Qt::AlignRight);
     connect(clear, &QPushButton::clicked, this, [this] {
@@ -273,6 +312,42 @@ void MainWindow::build_docks()
         marks_.clear();
         shell_->log_mark()->set_lines({});
     });
+    log_window_->set_content(cbox);
+
+    for (FloatingWindow *w : {palette_window_, inspector_window_, log_window_})
+        connect(w, &FloatingWindow::changed, this, [this] {
+            save_layout();
+            update_menus();
+        });
+}
+
+void MainWindow::save_layout()
+{
+    for (FloatingWindow *w : shell_->windows()) {
+        editor::WindowLayout l = w->layout();
+        if (w == palette_window_ && palette_prev_width_ > 0)
+            l.w = palette_prev_width_; // the width a search borrowed is not the user's
+        settings_.layout[w->id().toStdString()] = l;
+    }
+    if (persist_)
+        settings_.save(Settings::default_path());
+}
+
+void MainWindow::apply_layouts()
+{
+    for (FloatingWindow *w : shell_->windows()) {
+        const auto it = settings_.layout.find(w->id().toStdString());
+        if (it != settings_.layout.end())
+            w->apply_layout(it->second);
+    }
+}
+
+void MainWindow::show_window(FloatingWindow *w, bool on)
+{
+    w->set_shown(on);
+    if (on)
+        shell_->raise_window(w);
+    save_layout();
 }
 
 void MainWindow::update_palette()
@@ -417,7 +492,9 @@ void MainWindow::update_menus()
         st = editor_->menu_state();
     st.devices_open = devices_ && devices_->isVisible();
     st.log_shown = shell_->log_shown();
-    st.log_window_open = log_window_ && log_window_->isVisible();
+    st.log_window_open = log_window_ && log_window_->shown();
+    st.palette_open = palette_window_ && palette_window_->shown();
+    st.inspector_open = inspector_window_ && inspector_window_->shown();
     for (const auto &[menu, qm] : menus_) {
         for (const MenuItem &it : menu_items(menu, st)) {
             if (it.separator)
@@ -425,7 +502,8 @@ void MainWindow::update_menus()
             if (QAction *a = action(QString::fromStdString(it.id))) {
                 a->setEnabled(it.enabled &&
                               (editor_ != nullptr || it.id.starts_with("file.quit") ||
-                               it.id.starts_with("help.") || it.id.starts_with("view.log")));
+                               it.id.starts_with("help.") || it.id.starts_with("view.log") ||
+                               it.id == "view.palette" || it.id == "view.inspector"));
                 if (it.checkable)
                     a->setChecked(it.checked);
             }
@@ -474,7 +552,14 @@ void MainWindow::trigger(const QString &id)
         return;
     }
     if (id == QStringLiteral("view.log_window")) {
-        show_log_window(!(log_window_ && log_window_->isVisible()));
+        show_window(log_window_, !log_window_->shown());
+        update_menus();
+        return;
+    }
+    if (id == QStringLiteral("view.palette") || id == QStringLiteral("view.inspector")) {
+        FloatingWindow *w =
+            id == QStringLiteral("view.palette") ? palette_window_ : inspector_window_;
+        show_window(w, !w->shown());
         update_menus();
         return;
     }
@@ -595,7 +680,10 @@ void MainWindow::trigger(const QString &id)
     } else if (id == QStringLiteral("view.reset_zoom")) {
         e.reset_zoom();
     } else if (id == QStringLiteral("view.reset_layout")) {
-        restoreState(default_layout_);
+        shell_->reset_layout(); // every window back to its default place
+        settings_.layout.clear();
+        if (persist_)
+            settings_.save(Settings::default_path());
     }
     if (view_)
         view_->refresh();
@@ -674,6 +762,12 @@ void MainWindow::poll()
     if (inspector_) { // it follows the local selection too
         inspector_->refresh();
         session_->want_values(inspector_->watched());
+        // the window says what it shows, and folds itself while nothing is selected
+        inspector_window_->set_caption(inspector_->caption());
+        if (inspector_->has_target() != had_target_) {
+            had_target_ = inspector_->has_target();
+            inspector_window_->set_collapsed(!had_target_);
+        }
     }
     if (session_ && session_->node_types.size() != types_seen_) {
         types_seen_ = session_->node_types.size();
@@ -742,18 +836,6 @@ void MainWindow::header_action()
         show_connect_page({});
     } else if (what == QStringLiteral("Retry")) {
         connect_to(QString::fromStdString(settings_.addr), token_edit_->text());
-    }
-}
-
-void MainWindow::show_log_window(bool on)
-{
-    if (!log_window_)
-        return;
-    if (on) {
-        log_window_->show();
-        log_window_->raise();
-    } else {
-        log_window_->hide();
     }
 }
 

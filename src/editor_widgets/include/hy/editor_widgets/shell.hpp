@@ -4,7 +4,8 @@
 //   - the menu button with the LED of the connection (top left) and the menu header,
 //   - the "Patch | Panel" switch with the run button (top centre),
 //   - the breadcrumbs of the open subpatches (right of the menu button),
-//   - the log, a dim watermark in the bottom right corner.
+//   - the log, a dim watermark in the bottom right corner,
+//   - the floating windows (Palette, Inspector, Log window: floating_window.hpp), kept inside it.
 // Pictures follow `docs/work/M12-assets` (D1, D2, N1, N6).
 #pragma once
 
@@ -22,6 +23,9 @@ class QPainter;
 class QPushButton;
 
 namespace hy::editor_widgets {
+
+class FloatingWindow;
+class ShadowLayer;
 
 /// What the LED says (by its shape, not by colour): a filled square — connected, the role of
 /// editor; an outline — connected, read-only; a crossed square — no connection.
@@ -177,12 +181,15 @@ private:
 };
 
 /// The central widget: a stack (connect screen, patch view, later the panel) with the small
-/// widgets over it.
+/// widgets and the floating windows over it. From the bottom: the stack, the shadows of the windows
+/// (light theme), the log, the windows (the pinned ones last), the menu button, the switch, the
+/// crumbs.
 class Shell : public QWidget
 {
     Q_OBJECT
 public:
     explicit Shell(QWidget *parent = nullptr);
+    ~Shell() override;
     QStackedWidget *stack() noexcept { return stack_; }
     MenuButton *menu_button() noexcept { return button_; }
     ModePill *mode_pill() noexcept { return pill_; }
@@ -197,17 +204,32 @@ public:
     bool log_shown() const noexcept { return log_shown_; }
     /// The breadcrumbs; shown only while a subpatch is open (more than one name).
     void set_crumbs(const QStringList &names);
+    /// A new floating window, a child of the shell, hidden until the patch is up.
+    FloatingWindow *add_window(const QString &id, const QString &title);
+    FloatingWindow *window(const QString &id) const;
+    /// The windows from the bottom up (not counting the pinned ones, which go over them).
+    const std::vector<FloatingWindow *> &windows() const noexcept { return windows_; }
+    /// Brings a window to the top of the unpinned ones (a pinned window stays over them).
+    void raise_window(FloatingWindow *w);
+    /// Every window back to its default place, open or closed as by default, unfolded, not pinned.
+    void reset_layout();
 
 protected:
     void resizeEvent(QResizeEvent *) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
     void apply_visibility();
+    void layout_children();
+    void restack();
     QStackedWidget *stack_;
     MenuButton *button_;
     ModePill *pill_;
     CrumbBar *crumbs_;
     LogMark *log_;
+    ShadowLayer *shadows_;
+    std::vector<FloatingWindow *> windows_; // by the time of the last raise, the top last
+    editor::Look look_ = editor::Look::dark();
     bool patch_chrome_ = false, log_shown_ = true, crumbs_wanted_ = false;
     double scale_ = 1;
 };
