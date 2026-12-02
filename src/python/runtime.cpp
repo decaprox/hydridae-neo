@@ -2,6 +2,14 @@
 
 #include <mutex>
 
+// LeakSanitizer (sanitizer builds): the embedded CPython is never finalized (07 §1.1), so what
+// it and NumPy hold at exit is reported as leaked. Not our memory. Linked into every binary that
+// uses hy::python (tests, hyd, the editor); a no-op without the sanitizer.
+extern "C" __attribute__((used, visibility("default"))) const char *__lsan_default_suppressions()
+{
+    return "leak:libpython3\nleak:_multiarray_umath\nleak:numpy\n";
+}
+
 namespace hy::python {
 
 namespace {

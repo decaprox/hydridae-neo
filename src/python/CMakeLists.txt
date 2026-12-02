@@ -15,6 +15,7 @@ add_custom_command(
   DEPENDS "${_hy_sdk}" ${CMAKE_CURRENT_SOURCE_DIR}/embed_sdk.cmake
   COMMENT "Embedding the hydridae SDK")
 
-hy_add_module(python SOURCES runtime.cpp "${_hy_sdk_cpp}" DEPS engine EXTERNAL pybind11::embed)
+hy_add_module(python SOURCES runtime.cpp conv.cpp node.cpp "${_hy_sdk_cpp}" DEPS engine EXTERNAL pybind11::embed)
 hy_add_test(python SOURCES tests/smoke_test.cpp LABELS python concurrency)
 hy_add_test(python NAME runtime SOURCES tests/runtime_test.cpp LABELS python)
+hy_add_test(python NAME node SOURCES tests/node_test.cpp DEPS hy::nodes_std LABELS python)

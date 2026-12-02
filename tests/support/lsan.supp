@@ -1,5 +1,0 @@
-# LeakSanitizer: the embedded CPython is never finalized (07 §1.1: Python threads may outlive the
-# engine), so what it and its extensions hold at exit is reported as leaked. Not our memory.
-leak:libpython3
-leak:_multiarray_umath
-leak:numpy

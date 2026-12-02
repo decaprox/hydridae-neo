@@ -3,8 +3,9 @@
 add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp devices.cpp)
 target_include_directories(hyd_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core PRIVATE hy_warnings)
-# Device modules (07 §3–4): every one that is built (its HY_WITH_* is on) registers its nodes.
-foreach(m io_serial io_osc io_midi io_mqtt io_net io_scpi io_modbus io_gpio)
+# Python (07 §1) and the device modules (07 §3–4): every one that is built (its HY_WITH_* is
+# on) registers its nodes.
+foreach(m python io_serial io_osc io_midi io_mqtt io_net io_scpi io_modbus io_gpio)
   if(TARGET hy_${m})
     target_link_libraries(hyd_lib PUBLIC hy::${m})
   endif()

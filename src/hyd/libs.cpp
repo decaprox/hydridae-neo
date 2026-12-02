@@ -5,6 +5,10 @@
 #include <string_view>
 
 #include "devices.hpp"
+#if __has_include("hy/python/node.hpp")
+#include "hy/python/node.hpp"
+#define HYD_WITH_PYTHON 1
+#endif
 #include "hy/nodes_std/nodes_std.hpp"
 #ifdef HYD_WITH_PLUGINS
 #include "hy/plugin/host.hpp"
@@ -66,6 +70,9 @@ Loaded build_registry(const std::vector<fs::path> &dirs, const std::vector<fs::p
 {
     Loaded l;
     nodes_std::register_all(l.registry);
+#ifdef HYD_WITH_PYTHON
+    python::register_nodes(l.registry);
+#endif
     register_devices(l.registry);
 #ifdef HYD_WITH_PLUGINS
     for (const fs::path &path : plugins) {
