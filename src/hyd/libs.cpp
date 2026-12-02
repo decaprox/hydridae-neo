@@ -4,6 +4,7 @@
 
 #include <string_view>
 
+#include "devices.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 #ifdef HYD_WITH_PLUGINS
 #include "hy/plugin/host.hpp"
@@ -65,6 +66,7 @@ Loaded build_registry(const std::vector<fs::path> &dirs, const std::vector<fs::p
 {
     Loaded l;
     nodes_std::register_all(l.registry);
+    register_devices(l.registry);
 #ifdef HYD_WITH_PLUGINS
     for (const fs::path &path : plugins) {
         auto info = plugin::load(l.registry, path);

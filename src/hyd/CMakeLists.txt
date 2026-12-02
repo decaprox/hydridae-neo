@@ -1,8 +1,14 @@
 # The `hyd` executable (03-engine §13). Not a module of the table in 01 §3: it is the program
 # that joins them. `hyd_lib` holds everything but main() so that the tests can link it.
-add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp)
+add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp devices.cpp)
 target_include_directories(hyd_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core PRIVATE hy_warnings)
+# Device modules (07 §3–4): every one that is built (its HY_WITH_* is on) registers its nodes.
+foreach(m io_serial io_osc io_midi io_mqtt io_net io_scpi io_modbus io_gpio)
+  if(TARGET hy_${m})
+    target_link_libraries(hyd_lib PUBLIC hy::${m})
+  endif()
+endforeach()
 # Plugins (07 §2): only when the loader is built (HY_WITH_PLUGINS).
 if(TARGET hy_plugin_api)
   target_link_libraries(hyd_lib PUBLIC hy::plugin_api)
@@ -11,6 +17,11 @@ endif()
 
 add_executable(hyd main.cpp)
 target_link_libraries(hyd PRIVATE hyd_lib hy_warnings)
+# The Qt IO thread for device nodes (01 §2.1), in `run` too.
+if(TARGET hy_io_runtime)
+  target_link_libraries(hyd PRIVATE hy::io_runtime)
+  target_compile_definitions(hyd PRIVATE HYD_WITH_IO_RUNTIME)
+endif()
 # `hyd serve` needs the Qt server; without Qt (HY_QT=OFF) the command is not there.
 if(TARGET hy_server)
   target_link_libraries(hyd PRIVATE hy::server)

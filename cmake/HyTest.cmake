@@ -76,10 +76,16 @@ function(_hy_add_test_impl module kind)
     set_target_properties(${target} PROPERTIES AUTOMOC ON)
   else()
     target_link_libraries(${target} PRIVATE third_party::catch2)
+    # HY_SKIP (07 §7): tests/support/hy_test_skip.hpp
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/tests/support")
   endif()
 
   add_test(NAME ${module}.${T_NAME} COMMAND ${target})
   set_tests_properties(${module}.${T_NAME} PROPERTIES LABELS "${T_LABELS}" TIMEOUT ${T_TIMEOUT})
+  if(NOT kind STREQUAL "qt")
+    # Catch2 returns 4 when every test case was skipped: CTest shows it as skipped, not passed.
+    set_tests_properties(${module}.${T_NAME} PROPERTIES SKIP_RETURN_CODE 4)
+  endif()
   if(kind STREQUAL "qt")
     set_tests_properties(${module}.${T_NAME} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endif()

@@ -22,6 +22,11 @@
 #include "hy/plugin/host.hpp"
 #endif
 #include "trace.hpp"
+#ifdef HYD_WITH_IO_RUNTIME
+#include <QCoreApplication>
+
+#include "hy/io_runtime/qt_io_runtime.hpp"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -280,7 +285,19 @@ std::expected<bool, std::string> cmd_run(const Args &a)
     hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
+#ifdef HYD_WITH_IO_RUNTIME
+    // Device nodes run their IO on the Qt IO thread (01 §2.1); its event loop needs a
+    // QCoreApplication. Declared before the engine: the engine goes first (T6).
+    int qt_argc = 1;
+    char qt_name[] = "hyd";
+    char *qt_argv[] = {qt_name, nullptr};
+    QCoreApplication qt_app(qt_argc, qt_argv);
+    hy::io::QtIoRuntime io;
+#endif
     hy::Engine engine(std::move(loaded.registry), hy::ClockMode::Real);
+#ifdef HYD_WITH_IO_RUNTIME
+    engine.set_runtime(&io);
+#endif
     SharedLibs libs;
     libs.libs = std::move(loaded.abstractions);
     load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
@@ -444,7 +461,11 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
+    // Before the engine: the IO thread needs the application, and the engine goes first (T6).
+    QCoreApplication app(argc, argv);
+    hy::io::QtIoRuntime io;
     hy::Engine engine(std::move(loaded.registry), hy::ClockMode::Real);
+    engine.set_runtime(&io);
     SharedLibs libs;
     libs.libs = std::move(loaded.abstractions);
     load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
@@ -474,7 +495,6 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     for (const hy::EngineEvent &e : engine.drain_events())
         print_event(e);
 
-    QCoreApplication app(argc, argv);
     hy::server::ServerConfig config;
     config.token = token;
     hy::server::Server server(hub, engine.handle(), config);
