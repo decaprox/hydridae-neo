@@ -1,6 +1,6 @@
 # M9-03 `osc.recv`, `osc.send` и кодек OSC
 
-Статус: todo · Этап: M9 · После: M9-01
+Статус: done (2026-12-03) · Этап: M9 · После: M9-01
 Jira: [HYD-90](https://decaprox.atlassian.net/browse/HYD-90)
 
 **Цель.** OSC по UDP, в том числе бандлы и тайм-теги, совместимо с прошивкой ESP32.
