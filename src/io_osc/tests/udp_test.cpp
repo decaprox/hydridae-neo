@@ -63,15 +63,15 @@ TEST_CASE("osc: loopback through route", "[osc]")
     send.args = {Value::symbol("127.0.0.1"), Value::from(int{port})};
     const NodeId tx = e.add_node(send);
     REQUIRE(*e.node_status(tx) == "to 127.0.0.1:" + std::to_string(port));
-    testing::run_until(e, 3000ms, [&] { return e.node_status(rx) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_status(rx) != nullptr; });
     REQUIRE(*e.node_status(rx) == "listening on 127.0.0.1:" + std::to_string(port));
     e.send(PortRef{tx, 0}, Value::list({Value::symbol("/fader/1"), Value::from(0.25)}));
-    testing::run_until(e, 3000ms, [&] { return !got.is_empty(); });
+    testing::wait_for(e, 3000ms, [&] { return !got.is_empty(); });
     REQUIRE(got.values() == std::vector{Value::from(0.25)});
 
     // the right inlet changes the target; a bad one is an error
     e.send(PortRef{tx, 1}, Value::symbol("no.such.host.invalid:1"));
-    testing::run_until(e, 2000ms, [&] { return e.node_error(tx) != nullptr; });
+    testing::wait_for(e, 2000ms, [&] { return e.node_error(tx) != nullptr; });
     REQUIRE(*e.node_error(tx) == "cannot resolve no.such.host.invalid:1");
 }
 
@@ -84,7 +84,7 @@ TEST_CASE("osc: bundle time tags delay delivery", "[osc]")
     const std::uint16_t port = free_port();
     const NodeId rx = add_recv(e, port);
     const auto got = testing::probe(e, rx, 0);
-    testing::run_until(e, 3000ms, [&] { return e.node_status(rx) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_status(rx) != nullptr; });
 
     QUdpSocket sock;
     const auto at = Timestamp::now().add_nanos(300'000'000);
@@ -96,7 +96,7 @@ TEST_CASE("osc: bundle time tags delay delivery", "[osc]")
                        static_cast<qint64>(bundle.size()), QHostAddress::LocalHost, port);
     sock.writeDatagram(reinterpret_cast<const char *>(now.data()), static_cast<qint64>(now.size()),
                        QHostAddress::LocalHost, port);
-    testing::run_until(e, 3000ms, [&] { return got.len() >= 2; });
+    testing::wait_for(e, 3000ms, [&] { return got.len() >= 2; });
     REQUIRE(got.values() == std::vector{Value::list({Value::symbol("/now")}),
                                         Value::list({Value::symbol("/later")})});
     const auto t = got.times_ms();
@@ -111,10 +111,10 @@ TEST_CASE("osc: a garbage datagram is a node error; creation errors", "[osc]")
     e.set_runtime(&rt);
     const std::uint16_t port = free_port();
     const NodeId rx = add_recv(e, port);
-    testing::run_until(e, 3000ms, [&] { return e.node_status(rx) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_status(rx) != nullptr; });
     QUdpSocket sock;
     sock.writeDatagram("junk", 4, QHostAddress::LocalHost, port);
-    testing::run_until(e, 3000ms, [&] { return e.node_error(rx) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_error(rx) != nullptr; });
     REQUIRE(e.node_error(rx)->starts_with("bad OSC packet: "));
 
     testing::Harness h(registry());

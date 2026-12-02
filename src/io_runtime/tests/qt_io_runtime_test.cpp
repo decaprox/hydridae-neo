@@ -201,7 +201,7 @@ TEST_CASE("a node's task talks to it and is stopped when the node goes", "[io]")
     engine.set_runtime(&rt);
     const NodeId n = *engine.add_node_text("spawner");
     const auto probe = testing::probe(engine, n, 0);
-    testing::run_until(engine, 2000ms, [&] { return probe.len() >= 1; });
+    testing::wait_for(engine, 2000ms, [&] { return probe.len() >= 1; });
     REQUIRE(probe.take() == std::vector{Value::symbol("hello from io")});
     REQUIRE(r->start_thread == rt.thread());
 

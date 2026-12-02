@@ -74,4 +74,9 @@ Probe probe(Engine &engine, NodeId node, int outlet);
 std::vector<EngineEvent> run_until(Engine &engine, std::chrono::milliseconds timeout,
                                    std::function<bool()> done);
 
+/// Like run_until, but `done` runs on the calling thread between 10 ms slices of the engine, so
+/// it may look at the engine itself (node_status, node_error) without a data race.
+std::vector<EngineEvent> wait_for(Engine &engine, std::chrono::milliseconds timeout,
+                                  const std::function<bool()> &done);
+
 } // namespace hy::testing

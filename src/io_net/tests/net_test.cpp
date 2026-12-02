@@ -124,7 +124,7 @@ TEST_CASE("http.server and http.request", "[net]")
     const auto paths = testing::probe(e, server, 1);
     const auto methods = testing::probe(e, server, 2);
     e.send(PortRef{server, 0}, Value::from(21.5)); // served to GET
-    testing::run_until(e, 3000ms, [&] { return e.node_status(server) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_status(server) != nullptr; });
     REQUIRE(*e.node_status(server) == "listening on 127.0.0.1:" + std::to_string(port));
 
     const std::string url = "http://127.0.0.1:" + std::to_string(port) + "/sensor";
@@ -137,7 +137,7 @@ TEST_CASE("http.server and http.request", "[net]")
     REQUIRE(*e.node_status(get) == "GET \xe2\x80\xa6");
     const NodeId post = e.add_node(gd);
     e.send(PortRef{post, 0}, Value::list({Value::from(1), Value::from(2)}));
-    testing::run_until(e, 10000ms, [&] { return !body.is_empty() && !posted.is_empty(); });
+    testing::wait_for(e, 10000ms, [&] { return !body.is_empty() && !posted.is_empty(); });
     REQUIRE(body.values() == std::vector{Value::from(21.5)});
     REQUIRE(code.values() == std::vector{Value::from(200)});
     REQUIRE(*e.node_status(get) == "HTTP 200");
@@ -147,7 +147,7 @@ TEST_CASE("http.server and http.request", "[net]")
 
     // a URL on the inlet changes the target and requests; a refused connection is an error
     e.send(PortRef{get, 0}, Value::symbol("http://127.0.0.1:" + std::to_string(free_port()) + "/"));
-    testing::run_until(e, 5000ms, [&] { return e.node_error(get) != nullptr; });
+    testing::wait_for(e, 5000ms, [&] { return e.node_error(get) != nullptr; });
     REQUIRE(*e.node_status(get) == "error");
 }
 
@@ -163,7 +163,7 @@ TEST_CASE("http.request times out", "[net]")
         "http.request http://127.0.0.1:" + std::to_string(silent.serverPort()) + "/ @timeout 0.3");
     const auto t0 = std::chrono::steady_clock::now();
     e.send(PortRef{get, 0}, Value::bang());
-    testing::run_until(e, 5000ms, [&] { return e.node_error(get) != nullptr; });
+    testing::wait_for(e, 5000ms, [&] { return e.node_error(get) != nullptr; });
     REQUIRE(e.node_error(get) != nullptr);
     REQUIRE(std::chrono::steady_clock::now() - t0 < 3s);
 }
@@ -181,19 +181,19 @@ TEST_CASE("ws.client: echo, then reconnection", "[net]")
     const auto status = testing::probe(e, n, 1);
     // sent before the connection exists: it waits for it
     e.send(PortRef{n, 0}, Value::list({Value::symbol("hello"), Value::from(3)}));
-    testing::run_until(e, 10000ms, [&] { return !got.is_empty(); });
+    testing::wait_for(e, 10000ms, [&] { return !got.is_empty(); });
     REQUIRE(got.take() == std::vector{Value::list({Value::symbol("hello"), Value::from(3)})});
     REQUIRE(status.take() == std::vector{Value::symbol("connected")});
 
     echo.stop();
-    testing::run_until(e, 5000ms, [&] { return !status.is_empty(); });
+    testing::wait_for(e, 5000ms, [&] { return !status.is_empty(); });
     REQUIRE(status.take().front() == Value::symbol("disconnected"));
     echo.start();
-    testing::run_until(e, 10000ms, [&] {
+    testing::wait_for(e, 10000ms, [&] {
         const auto v = status.values();
         return std::ranges::find(v, Value::symbol("connected")) != v.end();
     });
     e.send(PortRef{n, 0}, Value::string("again"));
-    testing::run_until(e, 5000ms, [&] { return !got.is_empty(); });
+    testing::wait_for(e, 5000ms, [&] { return !got.is_empty(); });
     REQUIRE(got.values() == std::vector{Value::string("again")}); // not JSON: a string
 }

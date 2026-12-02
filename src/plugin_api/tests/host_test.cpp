@@ -124,7 +124,7 @@ TEST_CASE("a plugin thread sends values back into the patch", "[plugin]")
     const NodeId t = *engine.add_node_text("example.ticker 5");
     const auto probe = testing::probe(engine, t, 0);
     engine.send(PortRef{t, 0}, Value::bang());
-    testing::run_until(engine, 5000ms, [&] { return probe.len() >= 4; });
+    testing::wait_for(engine, 5000ms, [&] { return probe.len() >= 4; });
     const auto got = probe.take();
     REQUIRE(got.size() >= 4);
     REQUIRE(std::vector(got.begin(), got.begin() + 3) == std::vector{I(1), I(2), I(3)});

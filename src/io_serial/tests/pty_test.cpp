@@ -122,13 +122,13 @@ TEST_CASE("serial: lines both ways through a pty pair", "[serial]")
     const NodeId n = e.add_node(def);
     const auto lines = testing::probe(e, n, 0);
     const auto status = testing::probe(e, n, 1);
-    testing::run_until(e, 3000ms, [&] { return status.len() >= 1; });
+    testing::wait_for(e, 3000ms, [&] { return status.len() >= 1; });
     REQUIRE(status.values().front() == Value::symbol("open"));
     REQUIRE(*e.node_status(n) == "open");
 
     peer.write("temp=21.5\r\nhum=40\n");
     e.send(PortRef{n, 0}, Value::symbol("ping"));
-    testing::run_until(e, 3000ms, [&] { return lines.len() >= 2; });
+    testing::wait_for(e, 3000ms, [&] { return lines.len() >= 2; });
     REQUIRE(lines.values() == std::vector{Value::string("temp=21.5"), Value::string("hum=40")});
     REQUIRE(peer.read_until(5) == "ping\n");
 
@@ -157,12 +157,12 @@ TEST_CASE("serial: cobs frames in and out", "[serial]")
     const NodeId n = e.add_node(def);
     const auto frames = testing::probe(e, n, 0);
     const auto status = testing::probe(e, n, 1);
-    testing::run_until(e, 3000ms, [&] { return status.len() >= 1; });
+    testing::wait_for(e, 3000ms, [&] { return status.len() >= 1; });
 
     const io_serial::Bytes payload = {1, 0, 2};
     const io_serial::Bytes enc = io_serial::cobs_encode(payload);
     peer.write(std::string(enc.begin(), enc.end()));
-    testing::run_until(e, 3000ms, [&] { return frames.len() >= 1; });
+    testing::wait_for(e, 3000ms, [&] { return frames.len() >= 1; });
     REQUIRE(frames.values() == std::vector{Value::bytes(payload)});
 
     e.send(PortRef{n, 0}, Value::bytes({7, 0}));
@@ -181,7 +181,7 @@ TEST_CASE("serial: a missing port is an error and is retried", "[serial]")
     def.args = {Value::string("/nonexistent/ttyHY0")};
     const NodeId n = e.add_node(def);
     const auto status = testing::probe(e, n, 1);
-    testing::run_until(e, 3000ms, [&] { return status.len() >= 1; });
+    testing::wait_for(e, 3000ms, [&] { return status.len() >= 1; });
     REQUIRE(status.values().front() == Value::symbol("error"));
     REQUIRE(e.node_error(n));
     REQUIRE(e.node_error(n)->starts_with("error: /nonexistent/ttyHY0: "));

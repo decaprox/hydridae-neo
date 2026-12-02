@@ -43,7 +43,7 @@ TEST_CASE("mdns: advertise and browse, then goodbye", "[mdns]")
     REQUIRE(*e.node_status(b) == "browsing " + type + ".local.");
     const auto found = testing::probe(e, b, 0);
     const auto removed = testing::probe(e, b, 1);
-    testing::run_until(e, 10000ms, [&] { return !found.is_empty(); });
+    testing::wait_for(e, 10000ms, [&] { return !found.is_empty(); });
     if (found.is_empty())
         HY_SKIP("no mDNS on this machine (multicast does not loop back)");
     const Value d = found.values().front();
@@ -57,7 +57,7 @@ TEST_CASE("mdns: advertise and browse, then goodbye", "[mdns]")
 
     // removing the advertiser says goodbye
     REQUIRE(e.remove_node(adv).has_value());
-    testing::run_until(e, 5000ms, [&] { return !removed.is_empty(); });
+    testing::wait_for(e, 5000ms, [&] { return !removed.is_empty(); });
     REQUIRE(removed.values() == std::vector{Value::string(name + "." + type + ".local.")});
 }
 

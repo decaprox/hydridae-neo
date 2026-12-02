@@ -31,7 +31,7 @@ TEST_CASE("mqtt: pub to sub with a wildcard, JSON payloads", "[mqtt]")
     const auto sub_status = testing::probe(e, sub, 2);
     const auto pub_status = testing::probe(e, pub, 0);
     REQUIRE(*e.node_status(sub) == "connecting");
-    testing::run_until(e, 5000ms, [&] { return sub_status.len() >= 1 && pub_status.len() >= 1; });
+    testing::wait_for(e, 5000ms, [&] { return sub_status.len() >= 1 && pub_status.len() >= 1; });
     REQUIRE(sub_status.values().front() == Value::symbol("connected"));
     REQUIRE(*e.node_status(pub) == "connected");
 
@@ -41,7 +41,7 @@ TEST_CASE("mqtt: pub to sub with a wildcard, JSON payloads", "[mqtt]")
     e.send(PortRef{pub, 0}, Value::dict({{Symbol::intern("ok"), Value::from(true)}}));
     e.send(PortRef{pub, 1}, Value::symbol("sensors/hall/temp")); // right inlet: another topic
     e.send(PortRef{pub, 0}, Value::string("warm"));
-    testing::run_until(e, 5000ms, [&] { return payload.len() >= 3; });
+    testing::wait_for(e, 5000ms, [&] { return payload.len() >= 3; });
     REQUIRE(payload.values() ==
             std::vector{Value::from(21.5), Value::dict({{Symbol::intern("ok"), Value::from(true)}}),
                         Value::string("warm")});
@@ -58,7 +58,7 @@ TEST_CASE("mqtt: the password comes from the environment", "[mqtt]")
     const NodeId pub = *e.add_node_text("mqtt.pub t @user alice @broker 127.0.0.1:" +
                                         std::to_string(broker.port()));
     const auto st = testing::probe(e, pub, 0);
-    testing::run_until(e, 5000ms, [&] { return st.len() >= 1; });
+    testing::wait_for(e, 5000ms, [&] { return st.len() >= 1; });
     ::unsetenv("HYD_MQTT_PASSWORD");
     REQUIRE(broker.last_credentials() == std::pair<std::string, std::string>{"alice", "s3cret"});
 }
@@ -73,7 +73,7 @@ TEST_CASE("mqtt: an unreachable broker is an error; creation errors", "[mqtt]")
     }
     Engine e(registry(), ClockMode::Real);
     const NodeId sub = *e.add_node_text("mqtt.sub x @broker 127.0.0.1:" + std::to_string(dead));
-    testing::run_until(e, 5000ms, [&] { return e.node_error(sub) != nullptr; });
+    testing::wait_for(e, 5000ms, [&] { return e.node_error(sub) != nullptr; });
     REQUIRE(e.node_error(sub)->starts_with("error: "));
 
     testing::Harness h(registry());

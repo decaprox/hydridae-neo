@@ -190,7 +190,7 @@ TEST_CASE("modbus: every function against a fake server, in order", "[modbus]")
              Value::list({s("read"), s("holding"), I(50), I(2)}),
          })
         e.send(PortRef{n, 0}, req);
-    testing::run_until(e, 5000ms, [&] { return out.len() >= 6; });
+    testing::wait_for(e, 5000ms, [&] { return out.len() >= 6; });
     REQUIRE(out.values() == std::vector{I(1234), Value::from(21.5), I(-2), I(4294967294), I(-2),
                                         Value::list({I(7), I(8)})});
     REQUIRE(labels.values() == std::vector{Value::string("holding 10"), Value::string("holding 20"),
@@ -201,10 +201,10 @@ TEST_CASE("modbus: every function against a fake server, in order", "[modbus]")
 
     // coils (fc 1) are not implemented by the fake: an exception, the node stays usable
     e.send(PortRef{n, 0}, Value::list({s("read"), s("coils"), I(0)}));
-    testing::run_until(e, 3000ms, [&] { return e.node_error(n) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_error(n) != nullptr; });
     REQUIRE(e.node_error(n)->starts_with("coils 0: exception: "));
     e.send(PortRef{n, 0}, Value::list({s("read"), s("holding"), I(10)}));
-    testing::run_until(e, 3000ms, [&] { return out.len() >= 7; });
+    testing::wait_for(e, 3000ms, [&] { return out.len() >= 7; });
     REQUIRE(out.values().back() == I(1234));
 }
 
@@ -215,13 +215,13 @@ TEST_CASE("modbus: a timeout, then a refused connection", "[modbus]")
     const NodeId n =
         *e.add_node_text("modbus tcp:127.0.0.1:" + std::to_string(srv.port()) + " @timeout 200");
     e.send(PortRef{n, 0}, Value::list({s("read"), s("holding"), I(99)}));
-    testing::run_until(e, 3000ms, [&] { return e.node_error(n) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_error(n) != nullptr; });
     REQUIRE(*e.node_error(n) == "holding 99: timeout");
     REQUIRE(*e.node_status(n) == "error");
 
     const NodeId dead = *e.add_node_text("modbus tcp:127.0.0.1:1");
     e.send(PortRef{dead, 0}, Value::list({s("read"), s("holding"), I(0)}));
-    testing::run_until(e, 6000ms, [&] { return e.node_error(dead) != nullptr; });
+    testing::wait_for(e, 6000ms, [&] { return e.node_error(dead) != nullptr; });
     REQUIRE(e.node_error(dead)->starts_with("connect 127.0.0.1:1: "));
 
     testing::Harness h(registry());

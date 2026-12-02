@@ -141,7 +141,7 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 315-325 · 1.6k · 15. Тесты редактора
 326-331 · 0.6k · 16. Улучшения относительно Rust
 
-### qt-rewrite/07-python-plugins-devices.md · 195 lines · 27.3k chars · ≈9.7k tok
+### qt-rewrite/07-python-plugins-devices.md · 195 lines · 27.5k chars · ≈9.8k tok
 Python, плагины (C ABI), устройства, камеры и CV
 7-64 · 6.4k · 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
   9-17 · 1.1k · 1.1. Встраивание
@@ -159,7 +159,7 @@ Python, плагины (C ABI), устройства, камеры и CV
   149-156 · 1.1k · 6.1. Источник кадров `FrameSource`
   157-170 · 2.9k · 6.2. `Image` и обработка
   171-177 · 1.3k · 6.3. Виджет `video`
-178-195 · 1.8k · 7. Тестирование без железа (обязательно)
+178-195 · 2.0k · 7. Тестирование без железа (обязательно)
 
 ### qt-rewrite/08-testing-conformance.md · 169 lines · 14.8k chars · ≈5.3k tok
 Тесты, оракул, золотые трассы, санитайзеры, критерии приёмки (DoD)
@@ -308,4 +308,4 @@ OWON OW18B (BLE мультиметр)
 2124-2167 · time: delay@2128 metro@2149
 2168-2511 · ui: bar@2172 button@2184 chart@2202 display@2214 gauge@2226 histogram@2238 knob@2250 led@2269 logic@2281 menu@2293 message@2312 note@2332 number@2340 plot@2359 radio@2371 scope@2390 slider@2402 table@2421 textedit@2433 textlog@2451 toggle@2463 video@2483 xy@2501
 
-total: 27 files · 386.9k chars · ≈138k tok
+total: 27 files · 387.1k chars · ≈138k tok

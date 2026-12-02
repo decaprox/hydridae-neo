@@ -166,7 +166,7 @@ TEST_CASE("scpi: queries in order, identity in the status", "[scpi]")
     const auto queries = testing::probe(e, n, 1);
     for (const char *cmd : {"VOLT 5", "MEAS:VOLT?", "MEAS:ALL?"})
         e.send(PortRef{n, 0}, Value::string(cmd));
-    testing::run_until(e, 5000ms, [&] { return out.len() >= 2; });
+    testing::wait_for(e, 5000ms, [&] { return out.len() >= 2; });
     REQUIRE(out.values() ==
             std::vector{Value::from(5.0), Value::list({Value::from(5.0), Value::from(0.25)})});
     REQUIRE(queries.values() ==
@@ -185,11 +185,11 @@ TEST_CASE("scpi: a query without an answer times out; the next command reconnect
         *e.add_node_text("scpi tcp:127.0.0.1:" + std::to_string(psu.port()) + " @timeout 300");
     const auto out = testing::probe(e, n, 0);
     e.send(PortRef{n, 0}, Value::string("SLOW?"));
-    testing::run_until(e, 5000ms, [&] { return e.node_error(n) != nullptr; });
+    testing::wait_for(e, 5000ms, [&] { return e.node_error(n) != nullptr; });
     REQUIRE(*e.node_error(n) == "`SLOW?`: no answer within 300ms");
     REQUIRE(*e.node_status(n) == "disconnected");
     e.send(PortRef{n, 0}, Value::string("MEAS:VOLT?"));
-    testing::run_until(e, 5000ms, [&] { return !out.is_empty(); });
+    testing::wait_for(e, 5000ms, [&] { return !out.is_empty(); });
     REQUIRE(out.values() == std::vector{Value::from(0.0)});
     REQUIRE(e.node_error(n) == nullptr);
     REQUIRE(psu.connections() == 2);
@@ -203,12 +203,12 @@ TEST_CASE("scpi: errors", "[scpi]")
     e.set_runtime(&rt);
     const NodeId n = *e.add_node_text("scpi tcp:127.0.0.1:1"); // nothing listens on port 1
     e.send(PortRef{n, 0}, Value::string("*RST"));
-    testing::run_until(e, 6000ms, [&] { return e.node_error(n) != nullptr; });
+    testing::wait_for(e, 6000ms, [&] { return e.node_error(n) != nullptr; });
     REQUIRE(e.node_error(n)->starts_with("connect 127.0.0.1:1: "));
 
     const NodeId u = *e.add_node_text("scpi usbtmc:/nonexistent/usbtmc9");
     e.send(PortRef{u, 0}, Value::string("*IDN?"));
-    testing::run_until(e, 3000ms, [&] { return e.node_error(u) != nullptr; });
+    testing::wait_for(e, 3000ms, [&] { return e.node_error(u) != nullptr; });
     REQUIRE(e.node_error(u)->starts_with("/nonexistent/usbtmc9: "));
     e.send(PortRef{u, 0}, Value::from(1.0));
     REQUIRE(*e.node_error(u) == "expected an SCPI command, got float");

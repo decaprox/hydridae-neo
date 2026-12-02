@@ -30,7 +30,7 @@ TEST_CASE("note and cc through Midi Through", "[midi]")
     e.send(PortRef{out, 0},
            Value::list({Value::symbol("note"), Value::from(60), Value::from(100), Value::from(2)}));
     e.send(PortRef{out, 0}, Value::list({Value::symbol("cc"), Value::from(7), Value::from(42)}));
-    testing::run_until(e, 3000ms, [&] { return !ccs.is_empty(); });
+    testing::wait_for(e, 3000ms, [&] { return !ccs.is_empty(); });
     REQUIRE(notes.values() ==
             std::vector{Value::list({Value::from(60), Value::from(100), Value::from(2)})});
     REQUIRE(ccs.values() ==

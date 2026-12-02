@@ -202,4 +202,16 @@ std::vector<EngineEvent> run_until(Engine &engine, std::chrono::milliseconds tim
     return events;
 }
 
+std::vector<EngineEvent> wait_for(Engine &engine, std::chrono::milliseconds timeout,
+                                  const std::function<bool()> &done)
+{
+    std::vector<EngineEvent> events;
+    const auto t0 = std::chrono::steady_clock::now();
+    while (!done() && std::chrono::steady_clock::now() - t0 < timeout)
+        for (EngineEvent &e :
+             run_until(engine, std::chrono::milliseconds(10), [] { return false; }))
+            events.push_back(std::move(e));
+    return events;
+}
+
 } // namespace hy::testing
