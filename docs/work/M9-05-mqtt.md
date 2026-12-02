@@ -1,6 +1,6 @@
 # M9-05 `mqtt.sub`, `mqtt.pub` на libmosquitto
 
-Статус: todo · Этап: M9 · После: M9-01
+Статус: done (2026-12-03) · Этап: M9 · После: M9-01
 Jira: [HYD-92](https://decaprox.atlassian.net/browse/HYD-92)
 
 **Цель.** MQTT-узлы с правильным кодированием полезной нагрузки.
