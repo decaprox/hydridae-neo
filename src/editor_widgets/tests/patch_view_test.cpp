@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QtTest/QtTest>
 
+#include "hy/editor_core/math_layout.hpp"
 #include "hy/editor_widgets/align_bar.hpp"
 #include "hy/editor_widgets/palette_view.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
@@ -193,6 +194,57 @@ private Q_SLOTS:
             img.pixelColor(static_cast<int>(box.x + box.w / 2) + 3, static_cast<int>(box.y));
         QVERIFY2(std::abs(c.red() - acc.r) < 40 && std::abs(c.blue() - acc.b) < 40,
                  qPrintable(c.name()));
+    }
+
+    void a_formula_is_typeset()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        r.view.resize(900, 620);
+        const auto add = [&r](Vec2 at, std::vector<std::string> lines) {
+            const std::size_t before = r.s.snapshot.nodes.size();
+            QVERIFY(r.ed.add_object("formula", at));
+            r.pump();
+            QCOMPARE(r.s.snapshot.nodes.size(), before + 1);
+            std::vector<Value> code;
+            for (const std::string &l : lines)
+                code.push_back(Value::string(l));
+            r.s.req(protocol::req::SetAttr{r.s.snapshot.nodes.back().id, "code",
+                                           Value::list(std::move(code))});
+            r.pump();
+        };
+        add({40, 40}, {"y = (a*x^2 + b*x + c) / (2*a)", "r = sqrt(x^2 + y^2)"});
+        add({40, 220}, {"v_out = gain * sin(2*pi*f*t + phi)", "d = abs(x - mu) / sigma"});
+        add({40, 360}, {"s = x > 0 ? exp(-lambda*x) : 0", "n = floor(log10(x)) + 1e-3"});
+        add({470, 40}, {"z = hypot(a, b)", "w = cbrt(x) * pow(x + 1, n)"});
+        QCOMPARE(r.s.snapshot.nodes.size(), std::size_t{4});
+        for (const auto &n : r.s.snapshot.nodes) {
+            QVERIFY2(!n.error, n.error ? n.error->c_str() : "");
+            QVERIFY(formula_layout(n) != nullptr);
+            // two lines with a fraction: taller than a one-line box
+            QVERIFY(node_rect(n, r.ed.view).h > 2 * node_h * r.ed.view.zoom);
+        }
+        r.ed.selection.clear();
+        r.pump();
+        const QImage img = r.view.grab().toImage();
+        if (const QByteArray shot = qgetenv("HY_SHOT"); !shot.isEmpty()) { // for a look by eye
+            img.save(QString::fromUtf8(shot));
+            r.ed.view.zoom = 2;
+            r.view.update();
+            r.view.grab().toImage().save(QString::fromUtf8(shot).replace(".png", "-zoom2.png"));
+            r.ed.view.zoom = 1;
+        }
+        // ink inside the first box: the fraction bar and the letters are drawn
+        const Rect box = node_rect(r.s.snapshot.nodes[0], r.ed.view);
+        const Rgba fill = r.view.look().node;
+        int inked = 0;
+        for (int y = static_cast<int>(box.y) + 4; y < static_cast<int>(box.bottom()) - 4; ++y)
+            for (int x = static_cast<int>(box.x) + 4; x < static_cast<int>(box.right()) - 4; ++x) {
+                const QColor c = img.pixelColor(x, y);
+                inked += std::abs(c.red() - fill.r) + std::abs(c.green() - fill.g) +
+                             std::abs(c.blue() - fill.b) >
+                         120;
+            }
+        QVERIFY2(inked > 150, qPrintable(QString::number(inked)));
     }
 
     void dragging_between_ports_connects_and_draws_the_line()

@@ -26,6 +26,31 @@ struct ParseError
 /// Names of all functions (for documentation and autocompletion).
 std::span<const std::string_view> functions() noexcept;
 
+/// A formula as written, for showing it (the typeset `formula` box, 06-editor §7): nothing is
+/// compiled, constants keep their names and numbers their spelling.
+struct Syntax
+{
+    enum class Kind { Num, Var, Unary, Binary, Cond, Call };
+    Kind kind = Kind::Num;
+    std::string text; // Num: as written; Var, Call: the name; Unary, Binary: the operator
+    std::vector<Syntax> kids;
+    friend bool operator==(const Syntax &, const Syntax &) = default;
+};
+
+/// One `name = expression` line.
+struct Statement
+{
+    std::string target;
+    Syntax value;
+    friend bool operator==(const Statement &, const Statement &) = default;
+};
+
+/// The lines of a `formula` (same grammar as Program::compile); unknown functions are not an
+/// error here.
+std::expected<std::vector<Statement>, ParseError> parse_statements(std::string_view src);
+/// One expression (the `expr` node).
+std::expected<Syntax, ParseError> parse_syntax(std::string_view src);
+
 namespace detail {
 struct Tree;
 struct TreeDeleter

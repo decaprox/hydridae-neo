@@ -116,3 +116,30 @@ TEST_CASE("programs", "[expr]")
     REQUIRE(Program::compile("  # nothing").error().message ==
             "empty formula: write `name = expression` lines");
 }
+
+TEST_CASE("syntax for display", "[expr]")
+{
+    using K = Syntax::Kind;
+    // constants keep their names, numbers their spelling, the tree its shape
+    const auto s = parse_syntax("2.50 * pi ^ -x + 1e-3");
+    REQUIRE(s.has_value());
+    REQUIRE(s->kind == K::Binary);
+    REQUIRE(s->text == "+");
+    const Syntax &mul = s->kids[0];
+    REQUIRE(mul.text == "*");
+    REQUIRE(mul.kids[0] == Syntax{K::Num, "2.50", {}});
+    const Syntax &pow = mul.kids[1];
+    REQUIRE(pow.text == "^");
+    REQUIRE(pow.kids[0] == Syntax{K::Var, "pi", {}});
+    REQUIRE(pow.kids[1].kind == K::Unary);
+    REQUIRE(s->kids[1] == Syntax{K::Num, "1e-3", {}});
+
+    const auto lines = parse_statements("# comment\ny = x > 0 ? sqrt(x) : 0; z = foo(y)");
+    REQUIRE(lines.has_value());
+    REQUIRE(lines->size() == 2);
+    REQUIRE((*lines)[0].target == "y");
+    REQUIRE((*lines)[0].value.kind == K::Cond);
+    REQUIRE((*lines)[1].value == Syntax{K::Call, "foo", {Syntax{K::Var, "y", {}}}});
+    REQUIRE(parse_statements("x + 1").error().message == "expected `name = expression`");
+    REQUIRE(!parse_syntax("(1 + 2"));
+}

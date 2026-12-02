@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "hy/editor_core/math_layout.hpp"
+
 namespace hy::editor {
 
 using protocol::NodeView;
@@ -109,6 +111,12 @@ Rect node_rect(const NodeView &n, const View &v)
     if (n.widget) {
         const Vec2 s = widget_size(n);
         return {top_left.x, top_left.y, std::max(s.x, ports * port_spacing) * v.zoom, s.y * v.zoom};
+    }
+    if (const auto math = formula_layout(n)) { // a `formula` shows its lines typeset
+        const float w =
+            std::max({math->w * math_em + 2 * math_pad_x, ports * port_spacing, min_node_w});
+        const float h = std::max(math->h * math_em + 2 * math_pad_y, node_h);
+        return {top_left.x, top_left.y, w * v.zoom, h * v.zoom};
     }
     const float w = std::max({mono_width(n.text, font_size * v.zoom) + 2 * pad_x * v.zoom,
                               ports * port_spacing * v.zoom, min_node_w * v.zoom});

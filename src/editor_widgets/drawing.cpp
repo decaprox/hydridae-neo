@@ -142,4 +142,114 @@ QPainterPath wire_path(const std::vector<Vec2> &route, const std::vector<editor:
     return path;
 }
 
+namespace {
+
+QFont math_font(double px, bool italic)
+{
+    // the TeX face first; the others fill in what it lacks (Greek, ∞, ≤) or replace it
+    static const QStringList families{QStringLiteral("Latin Modern Roman"),
+                                      QStringLiteral("Latin Modern Math"),
+                                      QStringLiteral("STIX Two Text"), QStringLiteral("CMU Serif"),
+                                      QStringLiteral("DejaVu Serif")};
+    QFont f;
+    f.setFamilies(families);
+    f.setStyleHint(QFont::Serif);
+    f.setPixelSize(std::max(1, static_cast<int>(std::lround(px))));
+    f.setItalic(italic);
+    return f;
+}
+
+void draw_delim(QPainter &p, const editor::MathDelim &d, QPointF o, double em)
+{
+    using K = editor::MathDelim::Kind;
+    const auto X = [&](double f) { return o.x() + (static_cast<double>(d.x) + f * d.w) * em; };
+    const double top = o.y() + static_cast<double>(d.top) * em;
+    const double bottom = o.y() + static_cast<double>(d.bottom) * em;
+    const double mid = (top + bottom) / 2;
+    QPainterPath path;
+    switch (d.kind) {
+    case K::LParen:
+    case K::RParen: {
+        const double out = d.kind == K::LParen ? 0.78 : 0.22, in = 1 - out;
+        path.moveTo(X(out), top);
+        path.cubicTo(X(in), top + (bottom - top) * 0.2, X(in), bottom - (bottom - top) * 0.2,
+                     X(out), bottom);
+        break;
+    }
+    case K::Bar:
+        path.moveTo(X(0.5), top);
+        path.lineTo(X(0.5), bottom);
+        break;
+    case K::LFloor:
+    case K::LCeil:
+        path.moveTo(X(0.75), d.kind == K::LCeil ? top : bottom);
+        path.lineTo(X(0.35), d.kind == K::LCeil ? top : bottom);
+        path.moveTo(X(0.35), top);
+        path.lineTo(X(0.35), bottom);
+        break;
+    case K::RFloor:
+    case K::RCeil:
+        path.moveTo(X(0.25), d.kind == K::RCeil ? top : bottom);
+        path.lineTo(X(0.65), d.kind == K::RCeil ? top : bottom);
+        path.moveTo(X(0.65), top);
+        path.lineTo(X(0.65), bottom);
+        break;
+    case K::LBrace: {
+        const double q = std::min(0.22 * em, (bottom - top) / 5);
+        path.moveTo(X(0.9), top);
+        path.quadTo(X(0.5), top, X(0.5), top + q);
+        path.lineTo(X(0.5), mid - q);
+        path.quadTo(X(0.5), mid, X(0.1), mid);
+        path.quadTo(X(0.5), mid, X(0.5), mid + q);
+        path.lineTo(X(0.5), bottom - q);
+        path.quadTo(X(0.5), bottom, X(0.9), bottom);
+        break;
+    }
+    }
+    p.drawPath(path);
+}
+
+} // namespace
+
+void draw_math(QPainter &p, const editor::MathLayout &m, QPointF origin, double em,
+               const QColor &ink)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.setBrush(Qt::NoBrush);
+    for (const editor::MathRun &r : m.runs) {
+        const QFont f =
+            math_font(static_cast<double>(r.size) * em, r.style == editor::MathRun::Style::Italic);
+        p.setFont(f);
+        p.setPen(ink);
+        const QString text = QString::fromStdString(r.text);
+        const double cell = static_cast<double>(r.w) * em;
+        const double adv = QFontMetricsF(f).horizontalAdvance(text);
+        const QPointF base(origin.x() + static_cast<double>(r.x) * em,
+                           origin.y() + static_cast<double>(r.y) * em);
+        if (adv > cell && adv > 0) { // wider than estimated: narrowed into its cell
+            p.save();
+            p.translate(base);
+            p.scale(cell / adv, 1.0);
+            p.drawText(QPointF(0, 0), text);
+            p.restore();
+        } else {
+            p.drawText(base + QPointF((cell - adv) / 2, 0), text);
+        }
+    }
+    for (const editor::MathRule &r : m.rules) {
+        p.setPen(QPen(ink, std::max(0.8, static_cast<double>(r.width) * em), Qt::SolidLine,
+                      Qt::RoundCap, Qt::RoundJoin));
+        p.drawLine(QPointF(origin.x() + static_cast<double>(r.x1) * em,
+                           origin.y() + static_cast<double>(r.y1) * em),
+                   QPointF(origin.x() + static_cast<double>(r.x2) * em,
+                           origin.y() + static_cast<double>(r.y2) * em));
+    }
+    p.setPen(QPen(ink, std::max(0.8, 0.06 * em), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    for (const editor::MathDelim &d : m.delims)
+        draw_delim(p, d, origin, em);
+    p.restore();
+}
+
 } // namespace hy::editor_widgets

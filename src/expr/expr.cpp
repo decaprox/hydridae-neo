@@ -113,6 +113,7 @@ std::expected<std::vector<Tok>, ParseError> lex(std::string_view src)
                 return err(start, "bad number `" + std::string(text) + "`");
             Tok t{T::Num, start};
             t.num = v;
+            t.text = std::string(text); // the spelling, for display
             out.push_back(std::move(t));
             continue;
         }
@@ -245,9 +246,11 @@ using AstResult = std::expected<AstPtr, ParseError>;
 class Parser
 {
 public:
-    Parser(std::vector<Tok> toks, std::size_t end)
+    /// `keep_names`: constants stay variables named `pi`, `e`… (for display).
+    Parser(std::vector<Tok> toks, std::size_t end, bool keep_names = false)
         : toks_(std::move(toks))
         , end_(end)
+        , keep_names_(keep_names)
     {}
 
     bool done() const { return i_ >= toks_.size(); }
@@ -372,6 +375,7 @@ private:
         case T::Num: {
             auto n = make(A::Num);
             n->num = t.num;
+            n->name = t.text;
             return n;
         }
         case T::Dollar: {
@@ -399,7 +403,10 @@ private:
                 return call;
             }
             auto n = make(A::Num);
-            if (t.text == "pi")
+            if (keep_names_) {
+                n->kind = A::Var;
+                n->name = t.text;
+            } else if (t.text == "pi")
                 n->num = std::numbers::pi;
             else if (t.text == "e")
                 n->num = std::numbers::e;
@@ -429,7 +436,37 @@ private:
     std::vector<Tok> toks_;
     std::size_t i_ = 0;
     std::size_t end_;
+    bool keep_names_ = false;
 };
+
+Syntax to_syntax(const Ast &a)
+{
+    Syntax s;
+    switch (a.kind) {
+    case A::Num:
+        s.kind = Syntax::Kind::Num;
+        break;
+    case A::Var:
+        s.kind = Syntax::Kind::Var;
+        break;
+    case A::Unary:
+        s.kind = Syntax::Kind::Unary;
+        break;
+    case A::Binary:
+        s.kind = Syntax::Kind::Binary;
+        break;
+    case A::Cond:
+        s.kind = Syntax::Kind::Cond;
+        break;
+    case A::Call:
+        s.kind = Syntax::Kind::Call;
+        break;
+    }
+    s.text = a.name;
+    for (const AstPtr &k : a.kids)
+        s.kids.push_back(to_syntax(*k));
+    return s;
+}
 
 // ------------------------------------------------------------------ functions
 
@@ -884,6 +921,58 @@ std::vector<double> Program::eval(std::span<const double> inputs) const
     for (const auto &o : outputs_)
         out.push_back(s[o.second]);
     return out;
+}
+
+std::expected<std::vector<Statement>, ParseError> parse_statements(std::string_view src)
+{
+    auto lexed = lex(src);
+    if (!lexed)
+        return std::unexpected(lexed.error());
+    std::vector<std::vector<Tok>> lines(1);
+    for (auto &t : *lexed) {
+        if (t.kind == T::Sep)
+            lines.emplace_back();
+        else
+            lines.back().push_back(std::move(t));
+    }
+    std::vector<Statement> out;
+    for (auto &toks : lines) {
+        if (toks.empty())
+            continue;
+        const std::size_t pos = toks.front().pos;
+        const std::size_t end = toks.back().pos + 1;
+        if (toks.size() < 2 || toks[0].kind != T::Ident || toks[1].kind != T::Assign)
+            return err(pos, "expected `name = expression`");
+        std::string name = toks[0].text;
+        Parser p(std::vector<Tok>(toks.begin() + 2, toks.end()), end, true);
+        auto ast = p.expr();
+        if (!ast)
+            return std::unexpected(ast.error());
+        if (!p.done())
+            return err(p.pos(), "unexpected " + describe(p.peek_tok()));
+        out.push_back({std::move(name), to_syntax(**ast)});
+    }
+    if (out.empty())
+        return err(0, "empty formula: write `name = expression` lines");
+    return out;
+}
+
+std::expected<Syntax, ParseError> parse_syntax(std::string_view src)
+{
+    auto lexed = lex(src);
+    if (!lexed)
+        return std::unexpected(lexed.error());
+    std::vector<Tok> toks;
+    for (auto &t : *lexed)
+        if (t.kind != T::Sep)
+            toks.push_back(std::move(t));
+    Parser p(std::move(toks), src.size(), true);
+    auto ast = p.expr();
+    if (!ast)
+        return std::unexpected(ast.error());
+    if (!p.done())
+        return err(p.pos(), "unexpected " + describe(p.peek_tok()));
+    return to_syntax(**ast);
 }
 
 } // namespace hy::expr

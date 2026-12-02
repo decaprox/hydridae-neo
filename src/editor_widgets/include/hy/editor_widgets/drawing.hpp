@@ -15,6 +15,7 @@
 
 #include "hy/editor_core/geometry.hpp"
 #include "hy/editor_core/look.hpp"
+#include "hy/editor_core/math_layout.hpp"
 
 namespace hy::editor_widgets {
 
@@ -49,5 +50,10 @@ void draw_hatching(QPainter &p, const QRectF &outer, const QRectF &sheet, const 
 /// The path of a wire: the corners of `route`, with a half circle (convex upwards) at every hop.
 QPainterPath wire_path(const std::vector<editor::Vec2> &route, const std::vector<editor::Hop> &hops,
                        float radius = editor::hop_radius);
+
+/// A typeset formula (editor::MathLayout) with its top left at `origin`, `em` pixels to the em:
+/// a serif face (Latin Modern if installed), each run centred in its cell, brackets as strokes.
+void draw_math(QPainter &p, const editor::MathLayout &m, QPointF origin, double em,
+               const QColor &ink);
 
 } // namespace hy::editor_widgets

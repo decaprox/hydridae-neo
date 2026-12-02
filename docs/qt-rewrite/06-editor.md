@@ -79,6 +79,7 @@ hy-editor:
 
 - **Ширина бокса обычного узла** (`w`): `max( mono_width(text, FONT_SIZE·zoom) + 2·PAD_X·zoom, ports·PORT_SPACING·zoom, 30·zoom )`, где `ports = max(число входов, число выходов)`, `mono_width(text, size) = число_символов · 0.6 · size`
   (фиксированная ячейка 0,6 em — приближение ADR-0008; **не** `QFontMetrics`, чтобы геометрия не зависела от шрифта и ОС). Высота — `NODE_H·zoom`.
+- **Бокс `formula`** показывает свой код набранным, как в TeX: строки `имя = выражение` с выравниванием по `=`, дроби, степени и индексы (`x_1`), корни (`sqrt`, `cbrt`, `hypot`), растягивающиеся скобки, `|x|`, `⌊x⌋`, `⌈x⌉`, `c ? a : b` как `cases`, греческие буквы по именам (`alpha` → α, `pi` → π). Вёрстка — `editor_core::typeset` (без Qt, в em, ширины глифов — оценка, а не `QFontMetrics`), размер бокса `max(w_math·MATH_EM + 2·8, ports·PORT_SPACING, 30) × max(h_math·MATH_EM + 2·5, NODE_H)`, умноженный на `zoom`, `MATH_EM` = 15; шрифт — Latin Modern Roman, если установлен. Узел с ошибкой или кодом, который не разбирается, — обычный бокс с текстом.
 - **Виджет** занимает `max(w_widget, ports·PORT_SPACING)·zoom × h_widget·zoom`, размеры по умолчанию — таблица раздела 7.
 - **Порты**: для `n` портов на ребре бокса (`n = 1` — прижат к левому краю: `x = rect.x + half`; `n ≥ 2` — равномерно между `rect.x + half` и `rect.x + rect.width − half`, `half = PORT_W·zoom/2`);
   входы лежат на верхней грани (`y = rect.y`), выходы — на нижней (`y = rect.y + rect.height`).

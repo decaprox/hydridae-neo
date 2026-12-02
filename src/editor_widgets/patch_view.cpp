@@ -328,12 +328,25 @@ void PatchView::draw_nodes(QPainter &p)
                 p.setPen(
                     QPen(qc(failing ? look_.error : look_.frame), static_cast<qreal>(line_heavy)));
                 p.drawRect(qr(r));
-                p.setPen(qc(look_.text));
-                mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
-                p.setFont(mono);
-                p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom), static_cast<qreal>(r.y),
-                                  static_cast<qreal>(r.w), static_cast<qreal>(r.h)),
-                           Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
+                if (const auto math = formula_layout(n)) {
+                    // a formula shows its lines typeset, centred in the box
+                    const double z = static_cast<double>(v.zoom);
+                    const double em = static_cast<double>(math_em) * z;
+                    const QPointF at(
+                        static_cast<double>(r.x) +
+                            (static_cast<double>(r.w) - static_cast<double>(math->w) * em) / 2,
+                        static_cast<double>(r.y) +
+                            (static_cast<double>(r.h) - static_cast<double>(math->h) * em) / 2);
+                    draw_math(p, *math, at, em, qc(look_.text));
+                } else {
+                    p.setPen(qc(look_.text));
+                    mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
+                    p.setFont(mono);
+                    p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom),
+                                      static_cast<qreal>(r.y), static_cast<qreal>(r.w),
+                                      static_cast<qreal>(r.h)),
+                               Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
+                }
             }
             // a widget on the front panel carries a small sign of it under its lower right corner
             if (n.panel && n.widget) {
