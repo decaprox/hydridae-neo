@@ -1,5 +1,6 @@
 // The normative geometry of 06 §4-5 and §7, on exact numbers.
 #include <cmath>
+#include <initializer_list>
 
 #include "catch_amalgamated.hpp"
 #include "hy/editor_core/geometry.hpp"
@@ -175,13 +176,23 @@ TEST_CASE("hit testing goes from the top: ports first by distance, nodes by the 
     REQUIRE(hit_node(nodes, v, {30, 20}) == std::optional<std::size_t>(2));
 }
 
-TEST_CASE("port colours follow the table", "[geometry]")
+TEST_CASE("port types fall into colour classes: similar types share a colour", "[geometry]")
 {
-    REQUIRE(port_color(PortType::Bang) == std::array<std::uint8_t, 3>{230, 190, 60});
-    REQUIRE(port_color(PortType::Float) == port_color(PortType::Quantity));
-    REQUIRE(port_color(PortType::Waveform) == std::array<std::uint8_t, 3>{80, 140, 230});
-    REQUIRE(port_color(PortType::Error) == std::array<std::uint8_t, 3>{220, 60, 60});
-    REQUIRE(port_color(PortType::Any) == port_color(PortType::Timestamp));
+    const auto all_are = [](std::initializer_list<PortType> types, PortClass c) {
+        for (const PortType t : types)
+            REQUIRE(port_class(t) == c);
+    };
+    all_are({PortType::Int, PortType::Float, PortType::Number, PortType::Quantity},
+            PortClass::Number);
+    all_are({PortType::Bang}, PortClass::Bang);
+    all_are({PortType::Bool}, PortClass::Bool);
+    all_are({PortType::Symbol, PortType::String}, PortClass::Text);
+    all_are({PortType::List, PortType::Dict}, PortClass::List);
+    all_are(
+        {PortType::Array, PortType::Waveform, PortType::Digital, PortType::Image, PortType::Bytes},
+        PortClass::Array);
+    all_are({PortType::Error}, PortClass::Error);
+    all_are({PortType::Any, PortType::Timestamp}, PortClass::Any);
 }
 
 TEST_CASE("a note lies under every other object", "[geometry]")

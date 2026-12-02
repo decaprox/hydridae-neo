@@ -1,9 +1,12 @@
-// The colours of the editor (06-editor §13, §13.1): two themes after Gruvbox, "graphite" (dark) and
-// "paper" (light). Every colour of the canvas and of the application style comes from here.
-// Qt-free: plain RGBA.
+// The colours of the editor (06-editor §13, §13.1; M12-01): two themes, dark and light. The
+// interface is neutral grey (R = G = B); only data is coloured: wires, ports, live values and chart
+// series. The colours of data are yellow, orange, green, red, blue, pink, lime, coral, violet and
+// grey; there is no teal and no light blue (cyan) anywhere. Every colour of the canvas and of the
+// application style comes from here. Qt-free: plain RGBA.
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "hy/core/ports.hpp"
@@ -16,21 +19,52 @@ struct Rgba
     friend bool operator==(const Rgba &, const Rgba &) = default;
 };
 
-enum class Theme { Graphite, Paper };
+enum class Theme { Dark, Light };
 
 struct Look
 {
-    Rgba bg, grid, grid_major, node, frame, text, weak, accent, error;
-    Rgba panel, border, hover; // the chrome around the canvas (docks, menus, fields)
+    // the canvas
+    Rgba bg;          // the canvas
+    Rgba grid;        // the fine grid of the canvas
+    Rgba grid_major;  // the coarse grid of the canvas (the same grey as the hairlines)
+    Rgba grid_widget; // the grid inside widgets
+    // the chrome around the canvas: floating windows, menus, fields
+    Rgba panel;        // windows and menus
+    Rgba hover;        // hover and active fill
+    Rgba border;       // thin lines
+    Rgba window_frame; // the frame of a floating window
+    Rgba scroll;       // the handle of a scroll bar
+    // objects of the patch
+    Rgba node;      // the fill of a block
+    Rgba frame;     // the outline of a block
+    Rgba selection; // the outline of what is selected; also the ink of widget marks
+    Rgba guide;     // guide lines and distances (M12-06)
+    // text
+    Rgba text, weak, dim; // text, weak text, dim text (captions of sections)
+    Rgba error;           // error text and the marker of an error (not red: it keeps to the grey)
+    // data: the only colours; one per class of port type (`port_class`, 06 §5)
+    Rgba data_number; // Int, Float, Number, Quantity: wires, ports, live values (green)
+    Rgba data_bang;   // Bang (yellow)
+    Rgba data_bool;   // Bool (pink)
+    Rgba data_text;   // Symbol, String (violet)
+    Rgba data_list;   // List, Dict (orange)
+    Rgba data_array;  // Array, Waveform, Digital, Image, Bytes (blue)
+    Rgba data_error;  // the type Error (red; the *state* of an error is told by `error`)
+    Rgba data_any;    // Any, Timestamp (grey)
+    /// Chart series, in this order: green (numbers), orange, blue, pink, yellow, red, lime, coral.
+    std::array<Rgba, 8> series;
+
     float grid_step = 20;     // patch units
     int grid_major_every = 5; // a thicker line every N cells
-    Theme theme = Theme::Graphite;
+    Theme theme = Theme::Dark;
 
-    static Look graphite();
-    static Look paper();
-    static Look of(Theme t) { return t == Theme::Graphite ? graphite() : paper(); }
-    /// The colour of a port type on this theme (darker on paper).
+    static Look dark();
+    static Look light();
+    static Look of(Theme t) { return t == Theme::Dark ? dark() : light(); }
+    /// The colour of a port type on this theme: the colour of data of its class.
     Rgba port(PortType t) const;
+    /// The colour of chart series `k` (the colours repeat after the eighth).
+    Rgba series_color(std::size_t k) const { return series[k % series.size()]; }
 };
 
 } // namespace hy::editor

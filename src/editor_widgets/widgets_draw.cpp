@@ -17,9 +17,6 @@ namespace hy::editor_widgets {
 using namespace hy::editor;
 using protocol::NodeView;
 
-const QColor series_colors[6] = {QColor(70, 180, 170), QColor(230, 140, 70), QColor(150, 120, 230),
-                                 QColor(230, 190, 60), QColor(220, 80, 110), QColor(110, 190, 90)};
-
 namespace {
 
 constexpr double note_px = 14; // the text of a note, patch units
@@ -72,8 +69,14 @@ struct Ctx
         p.setPen(qc(look.text));
         p.drawText(box, align, s);
     }
-    QColor accent() const { return qc(look.accent); }
+    QColor accent() const { return qc(look.selection); }
 };
+
+/// The colour of chart series `k` (06 §5; the colours of the theme, M12-01).
+QColor series_ink(const Ctx &c, std::size_t k)
+{
+    return qc(c.look.series_color(k));
+}
 
 void frame(Ctx &c, bool fill = true)
 {
@@ -114,8 +117,8 @@ void draw_toggle(Ctx &c)
     frame(c);
     if (c.state && c.state->is_truthy()) {
         c.p.setPen(QPen(c.accent(), std::max(1.5, 2 * c.z), Qt::SolidLine, Qt::SquareCap));
-        const QRectF in = c.r.adjusted(c.r.width() * 0.16, c.r.height() * 0.16,
-                                       -c.r.width() * 0.16, -c.r.height() * 0.16);
+        const QRectF in = c.r.adjusted(c.r.width() * 0.16, c.r.height() * 0.16, -c.r.width() * 0.16,
+                                       -c.r.height() * 0.16);
         c.p.drawLine(in.topLeft(), in.bottomRight());
         c.p.drawLine(in.topRight(), in.bottomLeft());
     }
@@ -184,12 +187,12 @@ void draw_scope(Ctx &c)
     // the graticule: 10 x 8 divisions, the centre lines stronger, tick marks on them
     c.p.setBrush(Qt::NoBrush);
     for (int i = 0; i <= 10; ++i) {
-        c.p.setPen(QPen(qc(i == 5 ? c.look.frame : c.look.grid_major), 1));
+        c.p.setPen(QPen(qc(i == 5 ? c.look.frame : c.look.grid_widget), 1));
         const double x = s.left() + s.width() * i / 10;
         c.p.drawLine(QPointF(x, s.top()), QPointF(x, s.bottom()));
     }
     for (int j = 0; j <= 8; ++j) {
-        c.p.setPen(QPen(qc(j == 4 ? c.look.frame : c.look.grid_major), 1));
+        c.p.setPen(QPen(qc(j == 4 ? c.look.frame : c.look.grid_widget), 1));
         const double y = s.top() + s.height() * j / 8;
         c.p.drawLine(QPointF(s.left(), y), QPointF(s.right(), y));
     }
@@ -222,13 +225,14 @@ void draw_scope(Ctx &c)
                                  ypix(ch[start + i]));
                 i == 0 ? path.moveTo(pt) : path.lineTo(pt);
             }
-            QColor glow = series_colors[k % 6];
+            QColor glow = series_ink(c, k);
             glow.setAlpha(60);
             c.p.setBrush(Qt::NoBrush);
-            c.p.setPen(QPen(glow, std::max(3.0, 4 * c.z), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            c.p.setPen(
+                QPen(glow, std::max(3.0, 4 * c.z), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             c.p.drawPath(path);
-            c.p.setPen(QPen(series_colors[k % 6], std::max(1.2, 1.5 * c.z), Qt::SolidLine,
-                            Qt::RoundCap, Qt::RoundJoin));
+            c.p.setPen(QPen(series_ink(c, k), std::max(1.2, 1.5 * c.z), Qt::SolidLine, Qt::RoundCap,
+                            Qt::RoundJoin));
             c.p.drawPath(path);
         }
         ++k;
@@ -456,13 +460,13 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
     // room for the labels: wider for the numbers on the left, a line under the axis
     const double fs = 10;
     QFontMetricsF fm(c.font(fs));
-    const double lw = std::max(fm.horizontalAdvance(tick(y1)), fm.horizontalAdvance(tick(y0))) +
-                      10 * c.z;
+    const double lw =
+        std::max(fm.horizontalAdvance(tick(y1)), fm.horizontalAdvance(tick(y0))) + 10 * c.z;
     const QRectF plot(c.r.left() + lw, c.r.top() + 8 * c.z,
                       std::max(1.0, c.r.width() - lw - 8 * c.z),
                       std::max(1.0, c.r.height() - 16 * c.z - fm.height()));
     // a grid: three lines across, as many down; the frame of the axes over it
-    c.p.setPen(QPen(qc(c.look.grid_major), 1));
+    c.p.setPen(QPen(qc(c.look.grid_widget), 1));
     for (int i = 1; i < 4; ++i) {
         const double y = plot.top() + plot.height() * i / 4;
         c.p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
@@ -504,8 +508,8 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             first = false;
         }
         c.p.setBrush(Qt::NoBrush);
-        c.p.setPen(QPen(series_colors[k % 6], std::max(1.2, 1.6 * c.z), Qt::SolidLine,
-                        Qt::RoundCap, Qt::RoundJoin));
+        c.p.setPen(QPen(series_ink(c, k), std::max(1.2, 1.6 * c.z), Qt::SolidLine, Qt::RoundCap,
+                        Qt::RoundJoin));
         c.p.drawPath(path);
         ++k;
     }
@@ -519,7 +523,7 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             c.p.setPen(qc(c.look.weak));
             c.p.drawText(QPointF(x, plot.top() + fm.ascent() + 2 * c.z), n);
             x -= 16 * c.z;
-            c.p.setPen(QPen(series_colors[i % 6], 2));
+            c.p.setPen(QPen(series_ink(c, i), 2));
             c.p.drawLine(QPointF(x, plot.top() + fm.ascent() / 2 + 2 * c.z),
                          QPointF(x + 12 * c.z, plot.top() + fm.ascent() / 2 + 2 * c.z));
             x -= 8 * c.z;
@@ -569,11 +573,12 @@ void draw_histogram(Ctx &c)
     const double mx = std::max(*std::max_element(counts.begin(), counts.end()), 1.0);
     QFontMetricsF fm(c.font(10));
     const double lw = fm.horizontalAdvance(tick(mx)) + 10 * c.z;
-    const QRectF plot(c.r.left() + lw, c.r.top() + 8 * c.z, std::max(1.0, c.r.width() - lw - 8 * c.z),
+    const QRectF plot(c.r.left() + lw, c.r.top() + 8 * c.z,
+                      std::max(1.0, c.r.width() - lw - 8 * c.z),
                       std::max(1.0, c.r.height() - 16 * c.z - fm.height()));
     const double w = plot.width() / static_cast<double>(counts.size());
     c.p.setPen(Qt::NoPen);
-    c.p.setBrush(series_colors[0]);
+    c.p.setBrush(series_ink(c, 0));
     for (std::size_t i = 0; i < counts.size(); ++i) {
         const double h = counts[i] / mx * plot.height();
         c.p.drawRect(
@@ -584,11 +589,12 @@ void draw_histogram(Ctx &c)
     c.p.drawLine(plot.bottomLeft(), plot.topLeft());
     c.p.setFont(c.font(10));
     c.p.setPen(qc(c.look.weak));
-    c.p.drawText(QRectF(c.r.left() + 2 * c.z, plot.top() - fm.height() / 2, lw - 8 * c.z, fm.height()),
-                 Qt::AlignRight | Qt::AlignVCenter, tick(mx));
-    c.p.drawText(QRectF(c.r.left() + 2 * c.z, plot.bottom() - fm.height() / 2, lw - 8 * c.z,
-                        fm.height()),
-                 Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("0"));
+    c.p.drawText(
+        QRectF(c.r.left() + 2 * c.z, plot.top() - fm.height() / 2, lw - 8 * c.z, fm.height()),
+        Qt::AlignRight | Qt::AlignVCenter, tick(mx));
+    c.p.drawText(
+        QRectF(c.r.left() + 2 * c.z, plot.bottom() - fm.height() / 2, lw - 8 * c.z, fm.height()),
+        Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("0"));
     c.p.drawText(QRectF(plot.left(), plot.bottom() + 3 * c.z, plot.width() / 2, fm.height()),
                  Qt::AlignLeft | Qt::AlignVCenter, tick(lo));
     c.p.drawText(QRectF(plot.center().x(), plot.bottom() + 3 * c.z, plot.width() / 2, fm.height()),
@@ -665,8 +671,9 @@ QString note_display_markdown(const QString &markdown)
             fenced = !fenced;
         out += l;
         if (i + 1 < lines.size())
-            out += (fenced || l.trimmed().isEmpty() || l.endsWith(QStringLiteral("  "))) ? QStringLiteral("\n")
-                                                                                        : QStringLiteral("  \n");
+            out += (fenced || l.trimmed().isEmpty() || l.endsWith(QStringLiteral("  ")))
+                       ? QStringLiteral("\n")
+                       : QStringLiteral("  \n");
     }
     return out;
 }
@@ -710,7 +717,7 @@ void draw_note(Ctx &c)
     c.p.translate(in.topLeft());
     QAbstractTextDocumentLayout::PaintContext ctx;
     ctx.palette.setColor(QPalette::Text, qc(c.look.text));
-    ctx.palette.setColor(QPalette::Link, qc(c.look.accent));
+    ctx.palette.setColor(QPalette::Link, qc(c.look.selection));
     ctx.clip = QRectF(0, 0, in.width(), in.height());
     it->second->documentLayout()->draw(&c.p, ctx);
     c.p.restore();
@@ -744,7 +751,7 @@ void draw_logic(Ctx &c)
         if (!bytes || bytes->empty())
             continue;
         const double cw = plot.width() / static_cast<double>(bytes->size());
-        c.p.setPen(QPen(series_colors[ch % 6], 1));
+        c.p.setPen(QPen(series_ink(c, ch), 1));
         for (std::size_t i = 0; i < bytes->size(); ++i) {
             const double x = plot.left() + cw * static_cast<double>(i);
             const double hi_y = y0 + rh * 0.2, lo_y = y0 + rh * 0.8;
@@ -819,7 +826,7 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
     }
     if (selected) {
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(qc(look.accent), 2));
+        p.setPen(QPen(qc(look.selection), 2));
         p.drawRect(rect.adjusted(-2, -2, 2, 2));
     }
     if (const auto it = n.attrs.find("label"); it != n.attrs.end()) {

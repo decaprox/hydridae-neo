@@ -1,6 +1,7 @@
 // The geometry of the patch canvas (06-editor §4, §5; normative): sizes of boxes and widgets,
-// port positions, orthogonal connection routes, hit testing, the colour of a port type. Qt-free:
-// plain structs, so that the tests need no display and no Qt (the views of the editor wrap these).
+// port positions, orthogonal connection routes, hit testing, the colour class of a port type.
+// Qt-free: plain structs, so that the tests need no display and no Qt (the views of the editor wrap
+// these).
 #pragma once
 
 #include <array>
@@ -128,7 +129,18 @@ std::string port_tooltip(const protocol::NodeView &n, const PortRef2 &p);
 std::optional<std::size_t> hit_node(const std::vector<protocol::NodeView> &nodes, const View &v,
                                     Vec2 p);
 
-/// The colour (r, g, b) of a port type (06 §5).
-std::array<std::uint8_t, 3> port_color(PortType t) noexcept;
+/// Which colour of data a port type is drawn in (06 §5, M12-01): similar types share a colour.
+/// `Look::port` turns the class into a colour of the theme.
+enum class PortClass : std::uint8_t {
+    Number, ///< Int, Float, Number, Quantity
+    Bang,   ///< Bang
+    Bool,   ///< Bool
+    Text,   ///< Symbol, String
+    List,   ///< List, Dict
+    Array,  ///< Array, Waveform, Digital, Image, Bytes
+    Error,  ///< Error
+    Any,    ///< Any, Timestamp
+};
+PortClass port_class(PortType t) noexcept;
 
 } // namespace hy::editor

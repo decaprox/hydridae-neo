@@ -26,6 +26,7 @@ struct Pen
 {
     QPainter &p;
     QColor line, weak, accent;
+    QColor series0, series1; // the first two chart series
 
     void stroke(double w = 1.6)
     {
@@ -173,10 +174,10 @@ void icon_chart(Pen &k)
 {
     axes(k);
     QPolygonF a({{4, 20}, {9, 12}, {14, 17}, {19, 7}, {25, 11}});
-    k.p.setPen(QPen(series_colors[0], 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    k.p.setPen(QPen(k.series0, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     k.p.setBrush(Qt::NoBrush);
     k.p.drawPolyline(a);
-    k.p.setPen(QPen(series_colors[1], 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    k.p.setPen(QPen(k.series1, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     k.p.drawPolyline(QPolygonF({{4, 14}, {10, 19}, {16, 12}, {25, 18}}));
 }
 void icon_plot(Pen &k)
@@ -185,21 +186,21 @@ void icon_plot(Pen &k)
     QPainterPath path(QPointF(4, 14));
     path.cubicTo(8, 2, 12, 2, 14.5, 14);
     path.cubicTo(17, 26, 21, 26, 25, 14);
-    k.p.setPen(QPen(series_colors[0], 1.8, Qt::SolidLine, Qt::RoundCap));
+    k.p.setPen(QPen(k.series0, 1.8, Qt::SolidLine, Qt::RoundCap));
     k.p.setBrush(Qt::NoBrush);
     k.p.drawPath(path);
 }
 void icon_xy(Pen &k)
 {
     axes(k);
-    k.fill(series_colors[0]);
+    k.fill(k.series0);
     for (const QPointF &q : {QPointF(8, 19), {12, 14}, {15, 16}, {19, 9}, {22, 11}, {10, 10}})
         k.p.drawEllipse(q, 1.8, 1.8);
 }
 void icon_histogram(Pen &k)
 {
     axes(k);
-    k.fill(series_colors[0]);
+    k.fill(k.series0);
     const double h[] = {5, 10, 15, 11, 6};
     for (int i = 0; i < 5; ++i)
         k.p.drawRect(QRectF(6 + i * 3.9, 24 - h[i], 3.4, h[i]));
@@ -226,7 +227,7 @@ void icon_logic(Pen &k)
     k.stroke(1.6);
     QPolygonF a({{3, 10}, {8, 10}, {8, 4}, {14, 4}, {14, 10}, {25, 10}});
     k.p.drawPolyline(a);
-    k.p.setPen(QPen(series_colors[1], 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    k.p.setPen(QPen(k.series1, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     k.p.drawPolyline(QPolygonF({{3, 24}, {10, 24}, {10, 17}, {18, 17}, {18, 24}, {25, 24}}));
 }
 void icon_video(Pen &k)
@@ -294,14 +295,19 @@ void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const Loo
     const double side = std::min(rect.width(), rect.height());
     p.translate(rect.center() - QPointF(side / 2, side / 2));
     p.scale(side / 28.0, side / 28.0);
-    Pen k{p, qc(look.text), qc(look.weak), qc(look.accent)};
+    Pen k{p,
+          qc(look.text),
+          qc(look.weak),
+          qc(look.selection),
+          qc(look.series[0]),
+          qc(look.series[1])};
     using Fn = void (*)(Pen &);
     // in the order of `widget_order()`
-    static const Fn fns[] = {icon_button,    icon_message, icon_toggle,  icon_number,  icon_slider,
-                             icon_knob,      icon_textedit, icon_menu,   icon_radio,   icon_display,
-                             icon_led,       icon_gauge,    icon_bar,    icon_chart,   icon_plot,
-                             icon_xy,        icon_histogram, icon_scope, icon_table,   icon_textlog,
-                             icon_logic,     icon_video,    icon_note};
+    static const Fn fns[] = {icon_button, icon_message,   icon_toggle, icon_number, icon_slider,
+                             icon_knob,   icon_textedit,  icon_menu,   icon_radio,  icon_display,
+                             icon_led,    icon_gauge,     icon_bar,    icon_chart,  icon_plot,
+                             icon_xy,     icon_histogram, icon_scope,  icon_table,  icon_textlog,
+                             icon_logic,  icon_video,     icon_note};
     static_assert(std::size(fns) == 23, "one drawing per kind of widget_order()");
     const std::size_t i = editor::widget_rank(kind);
     (i < std::size(fns) ? fns[i] : icon_unknown)(k);

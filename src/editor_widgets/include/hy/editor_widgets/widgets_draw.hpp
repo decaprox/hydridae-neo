@@ -49,7 +49,4 @@ private:
 /// the screen (plain Markdown would join the lines), except inside a fenced code block.
 QString note_display_markdown(const QString &markdown);
 
-/// Series colours of the charts (06 §5).
-extern const QColor series_colors[6];
-
 } // namespace hy::editor_widgets

@@ -178,7 +178,8 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
         if (distance_to_route(pos, l.path) > conn_hit)
             continue;
         const auto key = std::pair{l.conn->from, l.conn->to};
-        if ((mods.alt || mods.ctrl) && ed_->free()) { // Alt/Ctrl: a branch, a new wire from the same outlet
+        if ((mods.alt || mods.ctrl) &&
+            ed_->free()) { // Alt/Ctrl: a branch, a new wire from the same outlet
             drag = {Drag::Kind::Connect, pos, pos, l.conn->from, {}, {}, {}, false};
             return;
         }

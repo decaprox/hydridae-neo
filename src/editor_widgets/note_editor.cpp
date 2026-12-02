@@ -29,7 +29,7 @@ NoteEditor::NoteEditor(const QString &markdown, const editor::Look &look, double
     setStyleSheet(QStringLiteral("QTextEdit#noteeditor { background: %1; color: %2; border: 1px "
                                  "solid %3; padding: %5px %6px; selection-background-color: %3; "
                                  "selection-color: %4; }")
-                      .arg(css(look.node), css(look.text), css(look.accent), css(look.bg))
+                      .arg(css(look.node), css(look.text), css(look.selection), css(look.bg))
                       .arg(static_cast<int>(12 * zoom))
                       .arg(static_cast<int>(14 * zoom)));
     setMarkdown(note_display_markdown(markdown));
@@ -49,7 +49,7 @@ void NoteEditor::toggle(bool bold)
     QTextCharFormat fmt;
     if (bold)
         fmt.setFontWeight(currentCharFormat().fontWeight() > QFont::Normal ? QFont::Normal
-                                                                                 : QFont::Bold);
+                                                                           : QFont::Bold);
     else
         fmt.setFontItalic(!currentCharFormat().fontItalic());
     mergeCurrentCharFormat(fmt);

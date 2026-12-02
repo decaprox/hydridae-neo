@@ -35,7 +35,7 @@ void PythonHighlighter::build_formats()
         return f;
     };
     keyword_ = fmt("#c586c0", "#8a2be2", dark_);
-    builtin_ = fmt("#4ec9b0", "#006e6e", dark_);
+    builtin_ = fmt("#d0d0d0", "#3a3a3a", dark_); // no teal anywhere (M12-01)
     string_ = fmt("#ce9178", "#a31515", dark_);
     number_ = fmt("#b5cea8", "#098658", dark_);
     comment_ = fmt("#6a9955", "#5a7a3a", dark_, true);

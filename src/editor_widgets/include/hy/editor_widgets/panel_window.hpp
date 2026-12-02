@@ -13,9 +13,9 @@
 #include <QPushButton>
 #include <QWidget>
 
-#include "hy/editor_widgets/widgets_draw.hpp"
 #include "hy/editor_core/look.hpp"
 #include "hy/editor_core/panel_canvas.hpp"
+#include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
 
@@ -28,7 +28,11 @@ public:
     QLineEdit *number_editor() const noexcept { return number_.get(); }
     void refresh();
     /// Whether the corner of the view says which mode it is in (not while presenting).
-    void set_mode_hint(bool on) { hint_ = on; update(); }
+    void set_mode_hint(bool on)
+    {
+        hint_ = on;
+        update();
+    }
 
 protected:
     void contextMenuEvent(QContextMenuEvent *) override;
@@ -44,7 +48,7 @@ private:
     editor::Editor *ed_;
     FlashTracker flash_;
     editor::PanelCanvas *pc_;
-    editor::Look look_ = editor::Look::graphite();
+    editor::Look look_ = editor::Look::dark();
     std::unique_ptr<QLineEdit> number_;
     bool hint_ = true;
 };

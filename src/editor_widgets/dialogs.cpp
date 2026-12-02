@@ -53,10 +53,8 @@ void DevicesWindow::refresh()
         table_->setItem(i, 0,
                         new QTableWidgetItem(QStringLiteral("#%1  %2").arg(r.id.v).arg(q(r.text))));
         table_->setItem(i, 1, new QTableWidgetItem(q(r.status)));
-        auto *err = new QTableWidgetItem(q(r.error));
-        if (!r.error.empty())
-            err->setForeground(QColor(220, 60, 60));
-        table_->setItem(i, 2, err);
+        // an error is text in its own column: the interface has no red (M12-01)
+        table_->setItem(i, 2, new QTableWidgetItem(q(r.error)));
     }
 }
 

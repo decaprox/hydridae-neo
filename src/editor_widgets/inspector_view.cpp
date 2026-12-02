@@ -201,7 +201,7 @@ void InspectorView::build()
     connect(text_, &QLineEdit::returnPressed, this, [this] { apply_text(); });
     if (n->error) {
         auto *e = new QLabel(q(*n->error), body_);
-        e->setStyleSheet(QStringLiteral("color: #dc3c3c"));
+        e->setObjectName(QStringLiteral("error")); // the colour comes from the application style
         e->setWordWrap(true);
         lay->addWidget(e);
     }

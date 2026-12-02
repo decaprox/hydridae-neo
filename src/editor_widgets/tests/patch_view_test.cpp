@@ -60,7 +60,7 @@ private Q_SLOTS:
         QCOMPARE(img.pixelColor(51, 51), QColor(bg.r, bg.g, bg.b));
         // the grid line through the origin (40, 40) differs from it
         QVERIFY(img.pixelColor(40, 100) != QColor(bg.r, bg.g, bg.b));
-        r.view.set_theme(Theme::Paper);
+        r.view.set_theme(Theme::Light);
         const QImage paper = r.view.grab().toImage();
         QVERIFY(paper.pixelColor(51, 51).lightness() > 200);
     }
@@ -84,7 +84,7 @@ private Q_SLOTS:
         QVERIFY(r.view.box_signature()->text().contains("@min"));
         QVERIFY(r.view.box_suggestions()->isVisible());
         QCOMPARE(r.view.box_suggestions()->count(), 2); // @min @max
-        QTest::keyClick(box, Qt::Key_Down); // pick @max
+        QTest::keyClick(box, Qt::Key_Down);             // pick @max
         QTest::keyClick(box, Qt::Key_Down);
         QTest::keyClick(box, Qt::Key_Return); // accepts the pick instead of creating
         QCOMPARE(box->text(), QString("slider 0 @max "));
@@ -105,8 +105,9 @@ private Q_SLOTS:
         const auto &n = r.s.snapshot.nodes[0];
         QVERIFY(n.widget && *n.widget == "note");
         const Rect box = node_rect(n, r.ed.view);
-        QTest::mouseDClick(&r.view, Qt::LeftButton, {},
-                           QPoint(static_cast<int>(box.x + box.w / 2), static_cast<int>(box.y + box.h / 2)));
+        QTest::mouseDClick(
+            &r.view, Qt::LeftButton, {},
+            QPoint(static_cast<int>(box.x + box.w / 2), static_cast<int>(box.y + box.h / 2)));
         NoteEditor *ed = r.view.note_editor();
         QVERIFY(ed != nullptr);
         QVERIFY(r.view.box_editor() == nullptr); // not the line editor
@@ -134,7 +135,8 @@ private Q_SLOTS:
         QVERIFY(r.view.note_editor() == nullptr);
         r.pump();
         const Value *t = nullptr;
-        if (const auto it = r.s.snapshot.nodes[0].attrs.find("text"); it != r.s.snapshot.nodes[0].attrs.end())
+        if (const auto it = r.s.snapshot.nodes[0].attrs.find("text");
+            it != r.s.snapshot.nodes[0].attrs.end())
             t = &it->second;
         QVERIFY(t && t->get_if<StringPtr>());
         QVERIFY(QString::fromStdString(**t->get_if<StringPtr>()).contains("## Second"));
@@ -162,7 +164,8 @@ private Q_SLOTS:
         const Vec2 in = inlet_pos(box, 0, n.ports.inlets.size(), r.ed.view.zoom);
         QVERIFY(r.view.tooltip_at(QPointF(in.x, in.y - 5)).contains("inlet 0"));
         // over the body: what the node is
-        QVERIFY(r.view.tooltip_at(QPointF(box.x + box.w / 2, box.y + box.h / 2)).startsWith("metro"));
+        QVERIFY(
+            r.view.tooltip_at(QPointF(box.x + box.w / 2, box.y + box.h / 2)).startsWith("metro"));
         QVERIFY(r.view.tooltip_at(QPointF(500, 400)).isEmpty());
     }
 
@@ -179,10 +182,10 @@ private Q_SLOTS:
         const auto &n = r.s.snapshot.nodes[0];
         QCOMPARE(QString::fromStdString(n.text), QString("metro 100"));
         QCOMPARE(n.pos, (std::array<float, 2>{160, 110}));
-        // the selected node has an accent frame: look at a pixel of its top edge
+        // the selected node has a frame in the selection colour: look at a pixel of its top edge
         const Rect box = node_rect(n, r.ed.view);
         const QImage img = r.view.grab().toImage();
-        const Rgba acc = r.view.look().accent;
+        const Rgba acc = r.view.look().selection;
         const QColor c =
             img.pixelColor(static_cast<int>(box.x + box.w / 2) + 3, static_cast<int>(box.y));
         QVERIFY2(std::abs(c.red() - acc.r) < 40 && std::abs(c.blue() - acc.b) < 40,
@@ -217,6 +220,42 @@ private Q_SLOTS:
                     std::abs(c.blue() - col.b) < 30;
         }
         QVERIFY(found);
+    }
+
+    void a_wire_is_a_solid_line_whatever_its_type()
+    {
+        // M12-01: there is no dashed wire; the type is told by colour alone
+        Rig r(*this, protocol::Role::Editor);
+        r.ed.add_object("metro 100", {0, 0});
+        r.pump();
+        r.ed.add_object("print", {0, 160});
+        r.pump();
+        const auto &nodes = r.s.snapshot.nodes;
+        const Rect ra = node_rect(nodes[0], r.ed.view);
+        const Rect rb = node_rect(nodes[1], r.ed.view);
+        const QPoint out = pt(outlet_pos(ra, 0, 1, 1.0f));
+        const QPoint in = pt(inlet_pos(rb, 0, 1, 1.0f));
+        QTest::mousePress(&r.view, Qt::LeftButton, {}, out);
+        QTest::mouseMove(&r.view, QPoint(out.x(), out.y() + 30));
+        QTest::mouseMove(&r.view, in + QPoint(1, 1));
+        QTest::mouseRelease(&r.view, Qt::LeftButton, {}, in + QPoint(1, 1));
+        r.pump();
+        QCOMPARE(r.s.snapshot.connections.size(), std::size_t{1});
+        r.view.set_theme(Theme::Dark);
+        const QImage img = r.view.grab().toImage();
+        const Rgba col = r.view.look().port(PortType::Bang);
+        // every pixel row of the run between the two boxes (not the arrow head) has the wire
+        int rows = 0;
+        for (int y = out.y() + 2; y < in.y() - 12; ++y, ++rows) {
+            bool found = false;
+            for (int dx = -3; dx <= 3 && !found; ++dx) {
+                const QColor c = img.pixelColor(out.x() + dx, y);
+                found = std::abs(c.red() - col.r) < 30 && std::abs(c.green() - col.g) < 30 &&
+                        std::abs(c.blue() - col.b) < 30;
+            }
+            QVERIFY2(found, qPrintable(QStringLiteral("a gap in the wire at y=%1").arg(y)));
+        }
+        QVERIFY(rows > 40);
     }
 
     void paint_speed_on_500_nodes()

@@ -142,7 +142,8 @@ public:
             chans_[inlet].push_back(*v);
             trim(chans_[inlet]);
         } else {
-            ctx.error("expected a number, an array or clear, got " + std::string(value.type_name()));
+            ctx.error("expected a number, an array or clear, got " +
+                      std::string(value.type_name()));
             return;
         }
         ctx.clear_error();
@@ -863,14 +864,16 @@ void register_ui(Registry &r)
               .alias("msg")
               .with_args("<value…>"),
           [](std::span<const Value> args, const Attrs &) -> Created {
-              return Instance::make<Message>(Ports()
-                                                 .hot("in", PortType::Any, "any input sends the message")
-                                                 .outlet("out", PortType::Any, ""),
-                                             args)
+              return Instance::make<Message>(
+                         Ports()
+                             .hot("in", PortType::Any, "any input sends the message")
+                             .outlet("out", PortType::Any, ""),
+                         args)
                   .with_widget("message");
           });
-    r.add(doc("scope", "Oscilloscope: one trace per inlet (numbers are appended, arrays replace). "
-                       "@samples (default 512) @min @max @trigger (rising edge level) `clear` empties.")
+    r.add(doc("scope",
+              "Oscilloscope: one trace per inlet (numbers are appended, arrays replace). "
+              "@samples (default 512) @min @max @trigger (rising edge level) `clear` empties.")
               .with_args("[channels=1]"),
           [](std::span<const Value> args, const Attrs &attrs) -> Created {
               const auto given = args.empty() ? std::nullopt : to_i64(args[0]);

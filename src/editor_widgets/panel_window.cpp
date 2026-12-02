@@ -1,12 +1,12 @@
 #include "hy/editor_widgets/panel_window.hpp"
 
+#include <QContextMenuEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
-#include <QMouseEvent>
-#include <QContextMenuEvent>
 #include <QMenu>
-#include <QShortcut>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QShortcut>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -59,7 +59,8 @@ void PanelView::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(rect(), QColor(look_.bg.r, look_.bg.g, look_.bg.b));
     if (pc_->arrange) { // arranging: a grid under the widgets, like the patch canvas
-        const QColor g(look_.grid_major.r, look_.grid_major.g, look_.grid_major.b, look_.grid_major.a);
+        const QColor g(look_.grid_major.r, look_.grid_major.g, look_.grid_major.b,
+                       look_.grid_major.a);
         p.setPen(QPen(g, 1));
         for (int x = static_cast<int>(panel_margin) % 20; x < width(); x += 20)
             p.drawLine(x, 0, x, height());
@@ -74,15 +75,18 @@ void PanelView::paintEvent(QPaintEvent *)
         const bool sel = pc_->arrange && pc_->selected == n->id;
         const Value *st = ed_->session().widget_state(n->id);
         draw_widget(p, *n, qr(r), st, look_, 1.0, sel,
-                    n->widget && (*n->widget == "button" || *n->widget == "message") ? flash_.level(n->id.v, st) : 0.0);
+                    n->widget && (*n->widget == "button" || *n->widget == "message")
+                        ? flash_.level(n->id.v, st)
+                        : 0.0);
         if (pc_->arrange && !sel) { // every widget shows its frame, so that it can be grabbed
             p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(QColor(look_.accent.r, look_.accent.g, look_.accent.b, 120), 1, Qt::DashLine));
+            p.setPen(QPen(QColor(look_.selection.r, look_.selection.g, look_.selection.b, 120), 1,
+                          Qt::DashLine));
             p.drawRect(qr(r).adjusted(-2, -2, 2, 2));
         }
         if (sel) {
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(look_.accent.r, look_.accent.g, look_.accent.b));
+            p.setBrush(QColor(look_.selection.r, look_.selection.g, look_.selection.b));
             p.drawRect(QRectF(static_cast<qreal>(r.right() - 7), static_cast<qreal>(r.bottom() - 7),
                               7, 7));
         }
@@ -106,9 +110,10 @@ void PanelView::contextMenuEvent(QContextMenuEvent *e)
         return;
     QMenu menu(this);
     QMenu *add = menu.addMenu(QStringLiteral("New widget"));
-    for (const char *k : {"button", "message", "toggle", "number", "slider", "knob", "textedit",
-                          "menu", "radio", "display", "led", "gauge", "bar", "chart", "plot", "xy",
-                          "histogram", "scope", "table", "textlog", "logic"})
+    for (const char *k :
+         {"button", "message", "toggle",    "number", "slider", "knob",    "textedit",
+          "menu",   "radio",   "display",   "led",    "gauge",  "bar",     "chart",
+          "plot",   "xy",      "histogram", "scope",  "table",  "textlog", "logic"})
         add->addAction(QString::fromLatin1(k), this, [this, k] { pc_->new_widget(k); });
     if (const auto *n = pc_->widget_at(v2(e->pos()))) {
         const NodeId id = n->id;
@@ -198,9 +203,10 @@ PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
     row->addWidget(list_, 1);
     row->addWidget(toggle_);
     list_->setMaximumHeight(70);
-    for (const char *k : {"button", "message", "toggle", "number", "slider", "knob", "textedit",
-                          "menu", "radio", "display", "led", "gauge", "bar", "chart", "plot", "xy",
-                          "histogram", "scope", "table", "textlog", "logic"})
+    for (const char *k :
+         {"button", "message", "toggle",    "number", "slider", "knob",    "textedit",
+          "menu",   "radio",   "display",   "led",    "gauge",  "bar",     "chart",
+          "plot",   "xy",      "histogram", "scope",  "table",  "textlog", "logic"})
         kinds_->addItem(QString::fromLatin1(k));
     root->addWidget(controls_);
     root->addWidget(view_, 1);

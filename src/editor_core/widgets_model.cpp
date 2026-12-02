@@ -90,8 +90,8 @@ Rgba widget_color(const Attrs &attrs, Rgba dflt)
 
 bool mouse_driven(std::string_view k) noexcept
 {
-    return k == "button" || k == "message" || k == "toggle" || k == "number" || k == "slider" || k == "knob" ||
-           k == "radio" || k == "video";
+    return k == "button" || k == "message" || k == "toggle" || k == "number" || k == "slider" ||
+           k == "knob" || k == "radio" || k == "video";
 }
 
 WidgetGesture::WidgetGesture(std::string kind, Rect rect, float zoom, Attrs attrs,

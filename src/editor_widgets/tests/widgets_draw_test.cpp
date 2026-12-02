@@ -5,6 +5,7 @@
 
 #include "hy/editor_core/palette.hpp"
 #include "hy/editor_widgets/icons.hpp"
+#include "hy/editor_widgets/style.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 
@@ -30,7 +31,7 @@ QImage paint(const protocol::NodeView &n, const Value *state, QSizeF size = {160
 {
     QImage img(static_cast<int>(size.width()) + 20, static_cast<int>(size.height()) + 20,
                QImage::Format_ARGB32);
-    const Look look = Look::graphite();
+    const Look look = Look::dark();
     img.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing, false);
@@ -87,8 +88,29 @@ private Q_SLOTS:
                               {"video", nullptr},      {"mystery", nullptr}}) {
             const auto img =
                 paint(widget(c.kind, {}, {Value::symbol("a"), Value::symbol("b")}), c.state);
-            QVERIFY2(distinct(img) > 2, c.kind);
+            // the block has the colour of the canvas now (M12-01): blank is one colour, not two
+            QVERIFY2(distinct(img) > 1, c.kind);
         }
+    }
+
+    void the_application_style_is_built_from_the_look()
+    {
+        // M12-01: no Gruvbox, straight corners, thin scroll bars without arrows
+        for (const Look &look : {Look::dark(), Look::light()}) {
+            const QString css = app_stylesheet(look);
+            const auto rgba = [](Rgba c) {
+                return QStringLiteral("rgba(%1,%2,%3,").arg(c.r).arg(c.g).arg(c.b);
+            };
+            QVERIFY(css.contains(rgba(look.bg)));
+            QVERIFY(css.contains(rgba(look.panel)));
+            QVERIFY(css.contains(rgba(look.scroll))); // the handle of a scroll bar
+            QVERIFY(css.contains(rgba(look.selection)));
+            QVERIFY(!css.contains(QStringLiteral("radius")));
+            QVERIFY(css.contains(QStringLiteral("QScrollBar::add-line")));
+            for (const char *gruvbox : {"40,40,40", "235,219,178", "251,241,199", "60,56,54"})
+                QVERIFY2(!css.contains(QLatin1String(gruvbox)), gruvbox);
+        }
+        QVERIFY(app_stylesheet(Look::dark()) != app_stylesheet(Look::light()));
     }
 
     void every_widget_the_engine_offers_has_an_icon()
@@ -106,7 +128,7 @@ private Q_SLOTS:
 
     void icons_are_drawn_and_differ()
     {
-        const Look look = Look::graphite();
+        const Look look = Look::dark();
         std::vector<QImage> imgs;
         for (const std::string_view k : widget_order()) {
             QImage img = widget_icon(k, 28, look).pixmap(28).toImage();
@@ -120,7 +142,7 @@ private Q_SLOTS:
         QVERIFY(distinct(q) > 2); // a "?" is drawn
         // the colours come from the look: another theme paints other pixels
         QVERIFY(lit(widget_icon("slider", 28, look).pixmap(28).toImage(),
-                    widget_icon("slider", 28, Look::paper()).pixmap(28).toImage()) > 10);
+                    widget_icon("slider", 28, Look::light()).pixmap(28).toImage()) > 10);
     }
 
     void gallery_for_the_eyes()
@@ -128,53 +150,86 @@ private Q_SLOTS:
         const QString dir = qEnvironmentVariable("HY_SCREENSHOTS");
         if (dir.isEmpty())
             QSKIP("set HY_SCREENSHOTS to write the picture");
-        const Value one = Value::from(0.6), on = Value::from(true), n3 = Value::from(std::int64_t{1});
-        const Value s1 = Value::list({Value::list({Value::array(Array::f64({-10, -8, -6, -4, -2, 0})),
-                                                   Value::array(Array::f64({0.2, 0.9, 0.3, 0.7, 0.4, 0.8}))}),
-                                      Value::list({Value::array(Array::f64({-10, -5, 0})),
-                                                   Value::array(Array::f64({0.1, 0.5, 0.3}))})});
-        const Value xy = Value::list({Value::array(Array::f64({0, 1, 2, 3})),
-                                      Value::array(Array::f64({0, 2, 1, 3}))});
-        const Value hist = Value::list({Value::from(0.0), Value::from(1.0),
-                                        Value::array(Array::f64({1, 4, 7, 3, 2}))});
+        const Value one = Value::from(0.6), on = Value::from(true),
+                    n3 = Value::from(std::int64_t{1});
+        const Value s1 =
+            Value::list({Value::list({Value::array(Array::f64({-10, -8, -6, -4, -2, 0})),
+                                      Value::array(Array::f64({0.2, 0.9, 0.3, 0.7, 0.4, 0.8}))}),
+                         Value::list({Value::array(Array::f64({-10, -5, 0})),
+                                      Value::array(Array::f64({0.1, 0.5, 0.3}))})});
+        std::vector<Value> eight; // eight series: every colour of the palette of series
+        for (int k = 0; k < 8; ++k)
+            eight.push_back(
+                Value::list({Value::array(Array::f64({-10, -5, 0})),
+                             Value::array(Array::f64({0.1 * k, 0.1 * k + 0.2, 0.1 * k + 0.1}))}));
+        const Value s8 = Value::list(eight);
+        const Value xy = Value::list(
+            {Value::array(Array::f64({0, 1, 2, 3})), Value::array(Array::f64({0, 2, 1, 3}))});
+        const Value hist = Value::list(
+            {Value::from(0.0), Value::from(1.0), Value::array(Array::f64({1, 4, 7, 3, 2}))});
         const Value rows = Value::list({Value::string("12"), Value::string("34")});
-        struct Item { const char *k; const Value *st; QSizeF size; double flash; Attrs attrs; };
-        Attrs lbl; lbl["label"] = Value::symbol("hi");
+        struct Item
+        {
+            const char *k;
+            const Value *st;
+            QSizeF size;
+            double flash;
+            Attrs attrs;
+        };
+        Attrs lbl;
+        lbl["label"] = Value::symbol("hi");
         std::vector<double> w1, w2;
         for (int i = 0; i < 400; ++i) {
             w1.push_back(std::sin(i * 0.15));
             w2.push_back(0.5 * std::sin(i * 0.3 + 1));
         }
-        const Value wave = Value::list({Value::array(Array::f64(w1)), Value::array(Array::f64(w2))});
-        Attrs trig; trig["trigger"] = Value::from(0.0); trig["samples"] = Value::from(300);
-        Attrs note; note["text"] = Value::string("# Notes\n\nA **note** in *Markdown*:\n\n- never over other objects\n- `code` too");
+        const Value wave =
+            Value::list({Value::array(Array::f64(w1)), Value::array(Array::f64(w2))});
+        Attrs trig;
+        trig["trigger"] = Value::from(0.0);
+        trig["samples"] = Value::from(300);
+        Attrs note;
+        note["text"] = Value::string(
+            "# Notes\n\nA **note** in *Markdown*:\n\n- never over other objects\n- `code` too");
         const std::vector<Item> items = {
-            {"button", nullptr, {30, 30}, 0, {}}, {"button", nullptr, {30, 30}, 1, {}},
-            {"toggle", nullptr, {24, 24}, 0, {}}, {"toggle", &on, {24, 24}, 0, {}},
-            {"number", &one, {80, 22}, 0, {}}, {"slider", &one, {140, 22}, 0, {}},
-            {"slider", &one, {24, 90}, 0, {}}, {"knob", &one, {50, 50}, 0, lbl},
-            {"display", &one, {110, 36}, 0, {}}, {"led", &on, {24, 24}, 0, {}},
-            {"gauge", &one, {130, 100}, 0, {}}, {"bar", &one, {22, 100}, 0, {}},
-            {"radio", &n3, {110, 58}, 0, {}}, {"menu", &n3, {130, 22}, 0, {}},
-            {"chart", &s1, {300, 150}, 0, {}}, {"xy", &xy, {200, 150}, 0, {}},
-            {"histogram", &hist, {240, 140}, 0, {}}, {"table", &rows, {240, 80}, 0, {}},
-            {"note", nullptr, {240, 100}, 0, note}, {"message", nullptr, {80, 22}, 0, {}},
-            {"message", nullptr, {80, 22}, 1, {}}, {"scope", &wave, {300, 200}, 0, trig}};
-        QImage sheet(900, 780, QImage::Format_ARGB32);
-        const Look look = Look::graphite();
-        sheet.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
-        QPainter p(&sheet);
-        p.setRenderHint(QPainter::Antialiasing);
-        double x = 10, y = 24, row = 0;
-        for (const Item &it : items) {
-            if (x + it.size.width() > 890) { x = 10; y += row + 30; row = 0; }
-            draw_widget(p, widget(it.k, it.attrs, {Value::symbol("a"), Value::symbol("b"), Value::symbol("c")}),
-                        QRectF(x, y, it.size.width(), it.size.height()), it.st, look, 1.0, false, it.flash);
-            x += it.size.width() + 16;
-            row = std::max(row, it.size.height());
+            {"button", nullptr, {30, 30}, 0, {}},  {"button", nullptr, {30, 30}, 1, {}},
+            {"toggle", nullptr, {24, 24}, 0, {}},  {"toggle", &on, {24, 24}, 0, {}},
+            {"number", &one, {80, 22}, 0, {}},     {"slider", &one, {140, 22}, 0, {}},
+            {"slider", &one, {24, 90}, 0, {}},     {"knob", &one, {50, 50}, 0, lbl},
+            {"display", &one, {110, 36}, 0, {}},   {"led", &on, {24, 24}, 0, {}},
+            {"gauge", &one, {130, 100}, 0, {}},    {"bar", &one, {22, 100}, 0, {}},
+            {"radio", &n3, {110, 58}, 0, {}},      {"menu", &n3, {130, 22}, 0, {}},
+            {"chart", &s1, {300, 150}, 0, {}},     {"xy", &xy, {200, 150}, 0, {}},
+            {"chart", &s8, {300, 150}, 0, {}},     {"histogram", &hist, {240, 140}, 0, {}},
+            {"table", &rows, {240, 80}, 0, {}},    {"note", nullptr, {240, 100}, 0, note},
+            {"message", nullptr, {80, 22}, 0, {}}, {"message", nullptr, {80, 22}, 1, {}},
+            {"scope", &wave, {300, 200}, 0, trig}};
+        // one sheet per theme: the pictures are shown to the owner next to the mock-up
+        for (const auto &[theme_name, look] :
+             {std::pair<const char *, Look>{"dark", Look::dark()},
+              std::pair<const char *, Look>{"light", Look::light()}}) {
+            QImage sheet(900, 780, QImage::Format_ARGB32);
+            sheet.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
+            QPainter p(&sheet);
+            p.setRenderHint(QPainter::Antialiasing);
+            double x = 10, y = 24, row = 0;
+            for (const Item &it : items) {
+                if (x + it.size.width() > 890) {
+                    x = 10;
+                    y += row + 30;
+                    row = 0;
+                }
+                draw_widget(p,
+                            widget(it.k, it.attrs,
+                                   {Value::symbol("a"), Value::symbol("b"), Value::symbol("c")}),
+                            QRectF(x, y, it.size.width(), it.size.height()), it.st, look, 1.0,
+                            false, it.flash);
+                x += it.size.width() + 16;
+                row = std::max(row, it.size.height());
+            }
+            p.end();
+            sheet.save(dir + "/widgets-" + theme_name + ".png");
         }
-        p.end();
-        sheet.save(dir + "/widgets.png");
     }
 
     void a_note_renders_markdown_inside_its_frame()
@@ -218,6 +273,46 @@ private Q_SLOTS:
         QVERIFY(lit(drawn, paint(widget("scope", t), &wave, {300, 200})) > 100);
     }
 
+    void the_lines_of_chart_series_are_solid()
+    {
+        // two horizontal series on a fixed range: a dashed pen would leave gaps in the runs
+        // (M12-01: wires and series are solid, the type is told by colour)
+        const auto line = [](double a, double b) {
+            return Value::list(
+                {Value::array(Array::f64({-10, 0})), Value::array(Array::f64({a, b}))});
+        };
+        const Value series = Value::list({line(0.3, 0.3), line(0.7, 0.7)});
+        Attrs range;
+        range["min"] = Value::from(0.0);
+        range["max"] = Value::from(1.0);
+        const QImage img = paint(widget("chart", range), &series, {300, 150});
+        const Look look = Look::dark();
+        for (const std::size_t k : {std::size_t{0}, std::size_t{1}}) {
+            const Rgba col = look.series[k];
+            const auto is_col = [&](int x, int y) {
+                const QColor c = img.pixelColor(x, y);
+                return std::abs(c.red() - col.r) < 30 && std::abs(c.green() - col.g) < 30 &&
+                       std::abs(c.blue() - col.b) < 30;
+            };
+            int best_y = -1, best_n = 0;
+            for (int y = 0; y < img.height(); ++y) {
+                int n = 0;
+                for (int x = 0; x < img.width(); ++x)
+                    n += is_col(x, y);
+                if (n > best_n)
+                    best_n = n, best_y = y;
+            }
+            QVERIFY2(best_n > 150, qPrintable(QString::number(k))); // the run is long
+            int first = img.width(), last = -1;
+            for (int x = 0; x < img.width(); ++x)
+                if (is_col(x, best_y))
+                    first = std::min(first, x), last = std::max(last, x);
+            for (int x = first; x <= last; ++x)
+                QVERIFY2(is_col(x, best_y - 1) || is_col(x, best_y) || is_col(x, best_y + 1),
+                         qPrintable(QStringLiteral("series %1 has a gap at x=%2").arg(k).arg(x)));
+        }
+    }
+
     void the_state_shows_in_the_pixels()
     {
         // a lit LED differs from an unlit one, and from another colour
@@ -248,9 +343,9 @@ private Q_SLOTS:
         for (int y = 0; y < ch.height() && !found; ++y)
             for (int x = 0; x < ch.width() && !found; ++x) {
                 const QColor c = ch.pixelColor(x, y);
-                found = std::abs(c.red() - series_colors[0].red()) < 20 &&
-                        std::abs(c.green() - series_colors[0].green()) < 20 &&
-                        std::abs(c.blue() - series_colors[0].blue()) < 20;
+                found = std::abs(c.red() - Look::dark().series[0].r) < 20 &&
+                        std::abs(c.green() - Look::dark().series[0].g) < 20 &&
+                        std::abs(c.blue() - Look::dark().series[0].b) < 20;
             }
         QVERIFY(found);
         // the display formats numbers with its decimals and unit: different text, different pixels

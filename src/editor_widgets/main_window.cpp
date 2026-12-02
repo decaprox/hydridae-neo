@@ -10,13 +10,12 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
-#include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QStatusBar>
+#include <QTime>
 #include <QToolTip>
-#include <QToolBar>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 
 #include "hy/client_qt/websocket_transport.hpp"
 #include "hy/editor_core/palette.hpp"
@@ -31,31 +30,35 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     : QMainWindow(parent)
     , settings_(std::move(settings))
     , persist_(persist)
-    , stack_(new QStackedWidget(this))
+    , shell_(new Shell(this))
+    , stack_(shell_->stack())
 {
     setWindowTitle(QStringLiteral("Hydridae"));
     resize(1100, 700);
-    setCentralWidget(stack_);
+    setCentralWidget(shell_);
     build_connect_page();
     build_docks();
     build_menus();
-    crumb_bar_ = addToolBar(QStringLiteral("Subpatches"));
-    crumb_bar_->setObjectName(QStringLiteral("crumbs"));
-    crumb_bar_->setMovable(false);
-    crumb_bar_->hide();
-    status_ = new QLabel(this);
-    statusBar()->addPermanentWidget(status_);
+    // a click on a level of the breadcrumbs leaves the subpatches below it
+    connect(shell_->crumb_bar(), &CrumbBar::level_clicked, this, [this](int level) {
+        const int up = static_cast<int>(crumbs().size()) - 1 - level;
+        for (int k = 0; k < up && editor_; ++k)
+            editor_->close_subpatch();
+    });
+    connect(shell_->mode_pill(), &ModePill::panel_clicked, this, [this] { open_panel(); });
+    connect(shell_->mode_pill(), &ModePill::run_clicked, this,
+            [this] { trigger(QStringLiteral("view.run_mode")); });
     show_connect_page({});
     default_layout_ = saveState();
     apply_scale();
     apply_theme();
     // no tooltip stays on the screen once the application loses the focus
-    connect(qApp, &QGuiApplication::applicationStateChanged, this,
-            [](Qt::ApplicationState st) {
-                if (st != Qt::ApplicationActive)
-                    QToolTip::hideText();
-            });
-    connect(qApp, &QApplication::focusChanged, this, [](QWidget *, QWidget *) { QToolTip::hideText(); });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [](Qt::ApplicationState st) {
+        if (st != Qt::ApplicationActive)
+            QToolTip::hideText();
+    });
+    connect(qApp, &QApplication::focusChanged, this,
+            [](QWidget *, QWidget *) { QToolTip::hideText(); });
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start();
@@ -161,11 +164,14 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     logged_ = 0;
     types_seen_ = 0;
     console_->clear();
+    marks_.clear();
+    shell_->log_mark()->set_lines({});
     inspector_ = new InspectorView(*editor_, inspector_dock_);
     inspector_dock_->setWidget(inspector_);
     inspector_->show(); // created after the dock was shown
     view_->setFocus();
     update_menus();
+    update_shell();
 }
 
 void MainWindow::open_panel(bool present)
@@ -174,7 +180,7 @@ void MainWindow::open_panel(bool present)
         return;
     if (!panel_) {
         panel_ = std::make_unique<PanelWindow>(*editor_);
-        panel_->set_look(view_ ? view_->look() : Look::graphite());
+        panel_->set_look(view_ ? view_->look() : Look::dark());
     }
     panel_->show();
     panel_->raise();
@@ -218,9 +224,12 @@ void MainWindow::disconnect()
 
 void MainWindow::apply_theme()
 {
-    const Theme t = settings_.theme == "Light" ? Theme::Paper : Theme::Graphite;
+    const Theme t = settings_.theme == "Light" ? Theme::Light : Theme::Dark;
     const Look look = Look::of(t);
     qApp->setStyleSheet(app_stylesheet(look, settings_.scale));
+    shell_->set_look(look);
+    if (header_)
+        header_->set_look(look);
     if (palette_)
         palette_->set_look(look);
     if (view_)
@@ -238,26 +247,32 @@ void MainWindow::build_docks()
     palette_ = new PaletteView(pal);
     pal->setWidget(palette_);
     addDockWidget(Qt::LeftDockWidgetArea, pal);
-    connect(palette_, &PaletteView::chosen, this, [this](const QString &t) { add_from_palette(t); });
+    connect(palette_, &PaletteView::chosen, this,
+            [this](const QString &t) { add_from_palette(t); });
 
     inspector_dock_ = new QDockWidget(QStringLiteral("Inspector"), this);
     inspector_dock_->setObjectName(QStringLiteral("inspector"));
     addDockWidget(Qt::RightDockWidgetArea, inspector_dock_);
 
-    auto *con = new QDockWidget(QStringLiteral("Console"), this);
-    con->setObjectName(QStringLiteral("console"));
-    auto *cbox = new QWidget(con);
-    auto *clay = new QVBoxLayout(cbox);
+    // the full log: a window of its own, hidden until View → Log window (the log in the corner of
+    // the canvas shows only the last lines, M12-02)
+    log_window_ = new QWidget(this, Qt::Window);
+    log_window_->setObjectName(QStringLiteral("logwindow"));
+    log_window_->setWindowTitle(QStringLiteral("Log"));
+    log_window_->resize(640, 360);
+    auto *clay = new QVBoxLayout(log_window_);
     clay->setContentsMargins(4, 4, 4, 4);
-    console_ = new QPlainTextEdit(cbox);
+    console_ = new QPlainTextEdit(log_window_);
     console_->setReadOnly(true);
     console_->setMaximumBlockCount(1000);
-    auto *clear = new QPushButton(QStringLiteral("clear"), cbox);
+    auto *clear = new QPushButton(QStringLiteral("clear"), log_window_);
     clay->addWidget(console_);
     clay->addWidget(clear, 0, Qt::AlignRight);
-    connect(clear, &QPushButton::clicked, console_, &QPlainTextEdit::clear);
-    con->setWidget(cbox);
-    addDockWidget(Qt::BottomDockWidgetArea, con);
+    connect(clear, &QPushButton::clicked, this, [this] {
+        console_->clear();
+        marks_.clear();
+        shell_->log_mark()->set_lines({});
+    });
 }
 
 void MainWindow::update_palette()
@@ -270,9 +285,10 @@ void MainWindow::add_from_palette(const QString &type)
 {
     if (!editor_ || !view_)
         return;
-    editor_->add_from_palette(type.toStdString(),
-                              {static_cast<float>(view_->width()), static_cast<float>(view_->height())},
-                              view_->mouse_over());
+    editor_->add_from_palette(
+        type.toStdString(),
+        {static_cast<float>(view_->width()), static_cast<float>(view_->height())},
+        view_->mouse_over());
 }
 
 void MainWindow::update_console()
@@ -281,33 +297,80 @@ void MainWindow::update_console()
         return;
     // the session keeps at most 1000 lines; print what is new
     const auto &logs = session_->logs;
+    const Look look = Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark);
     if (logged_ > logs.size())
         logged_ = 0;
+    const bool any_new = logged_ < logs.size();
     for (std::size_t i = logged_; i < logs.size(); ++i) {
         QString line = QString::fromStdString(logs[i].text);
         if (logs[i].node)
             line = QStringLiteral("#%1  ").arg(logs[i].node->v) + line;
-        console_->appendHtml(logs[i].error
-                                 ? QStringLiteral("<span style=\"color:#dc3c3c\">%1</span>")
-                                       .arg(line.toHtmlEscaped())
-                                 : line.toHtmlEscaped());
+        // an error line is brighter than the others, not red (M12-01): `error` against `weak`
+        const Rgba col = logs[i].error ? look.error : look.weak;
+        console_->appendHtml(QStringLiteral("<span style=\"color:#%1%2%3\">%4</span>")
+                                 .arg(col.r, 2, 16, QLatin1Char('0'))
+                                 .arg(col.g, 2, 16, QLatin1Char('0'))
+                                 .arg(col.b, 2, 16, QLatin1Char('0'))
+                                 .arg(line.toHtmlEscaped()));
+        // the watermark: one line each, with the time of arrival
+        LogMark::Line m;
+        m.time = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
+        if (logs[i].node)
+            m.node = QStringLiteral("#%1").arg(logs[i].node->v);
+        m.text = QString::fromStdString(logs[i].text).simplified();
+        m.error = logs[i].error;
+        marks_.push_back(std::move(m));
+        if (marks_.size() > static_cast<std::size_t>(LogMark::max_lines))
+            marks_.erase(marks_.begin());
     }
     logged_ = logs.size();
+    if (any_new)
+        shell_->log_mark()->set_lines(marks_);
 }
 
 // ------------------------------------------------------------------ menus
 
 void MainWindow::build_menus()
 {
+    // one popup menu behind the menu button: the header (LED, address, role, action), then the
+    // four menus as submenus that open to the right (no menu bar, M12-02)
+    main_menu_ = new QMenu(this);
+    main_menu_->setObjectName(QStringLiteral("mainmenu"));
+    main_menu_->setAttribute(Qt::WA_NoMouseReplay); // a second click on the button closes the menu
+    header_ = new MenuHeader(main_menu_);
+    auto *header_action = new QWidgetAction(main_menu_);
+    header_action->setDefaultWidget(header_);
+    main_menu_->addAction(header_action);
+    main_menu_->addSeparator();
+    connect(header_, &MenuHeader::action_clicked, this, [this] {
+        main_menu_->hide();
+        this->header_action();
+    });
+    connect(shell_->menu_button(), &MenuButton::pressed, this, [this] {
+        if (main_menu_->isVisible()) {
+            main_menu_->hide();
+            return;
+        }
+        shell_->menu_button()->set_open(true);
+        auto *b = shell_->menu_button();
+        main_menu_->popup(b->mapToGlobal(QPoint(0, b->height() + 4)));
+    });
+    connect(main_menu_, &QMenu::aboutToShow, this, [this] {
+        update_menus();
+        update_shell();
+    });
+    connect(main_menu_, &QMenu::aboutToHide, this,
+            [this] { shell_->menu_button()->set_open(false); });
+
     struct Def
     {
         Menu menu;
         const char *title;
     };
     const MenuState none;
-    for (const Def &d : {Def{Menu::File, "&File"}, Def{Menu::Edit, "&Edit"},
-                         Def{Menu::View, "&View"}, Def{Menu::Help, "&Help"}}) {
-        QMenu *m = menuBar()->addMenu(QString::fromLatin1(d.title));
+    for (const Def &d : {Def{Menu::File, "File"}, Def{Menu::Edit, "Edit"}, Def{Menu::View, "View"},
+                         Def{Menu::Help, "Help"}}) {
+        QMenu *m = main_menu_->addMenu(QString::fromLatin1(d.title));
         menus_[d.menu] = m;
         for (const MenuItem &it : menu_items(d.menu, none)) {
             if (it.separator) {
@@ -322,6 +385,7 @@ void MainWindow::build_menus()
             a->setCheckable(it.checkable);
             const QString id = QString::fromStdString(it.id);
             actions_[id] = a;
+            addAction(a); // the shortcuts work while the menu is closed
             connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
         }
         connect(m, &QMenu::aboutToShow, this, [this] { update_menus(); });
@@ -352,13 +416,16 @@ void MainWindow::update_menus()
     if (editor_)
         st = editor_->menu_state();
     st.devices_open = devices_ && devices_->isVisible();
+    st.log_shown = shell_->log_shown();
+    st.log_window_open = log_window_ && log_window_->isVisible();
     for (const auto &[menu, qm] : menus_) {
         for (const MenuItem &it : menu_items(menu, st)) {
             if (it.separator)
                 continue;
             if (QAction *a = action(QString::fromStdString(it.id))) {
-                a->setEnabled(it.enabled && (editor_ != nullptr || it.id.starts_with("file.quit") ||
-                                             it.id.starts_with("help.")));
+                a->setEnabled(it.enabled &&
+                              (editor_ != nullptr || it.id.starts_with("file.quit") ||
+                               it.id.starts_with("help.") || it.id.starts_with("view.log")));
                 if (it.checkable)
                     a->setChecked(it.checked);
             }
@@ -398,6 +465,16 @@ void MainWindow::trigger(const QString &id)
             panel_->hide();
         else
             open_panel();
+        update_menus();
+        return;
+    }
+    if (id == QStringLiteral("view.log")) {
+        shell_->set_log_shown(!shell_->log_shown());
+        update_menus();
+        return;
+    }
+    if (id == QStringLiteral("view.log_window")) {
+        show_log_window(!(log_window_ && log_window_->isVisible()));
         update_menus();
         return;
     }
@@ -485,21 +562,25 @@ void MainWindow::trigger(const QString &id)
     } else if (id == QStringLiteral("edit.new_object")) {
         if (view_)
             view_->canvas().key(Key::N, {},
-                                view_->mouse_over().value_or(
-                                    Vec2{static_cast<float>(view_->width()) / 2,
-                                         static_cast<float>(view_->height()) / 2})); // under the mouse
-    } else if (id.startsWith(QStringLiteral("edit.new_")) && id != QStringLiteral("edit.new_object")) {
-        static const std::map<QString, Key> keys = {
-            {QStringLiteral("edit.new_message"), Key::M}, {QStringLiteral("edit.new_button"), Key::B},
-            {QStringLiteral("edit.new_toggle"), Key::T},  {QStringLiteral("edit.new_note"), Key::C},
-            {QStringLiteral("edit.new_int"), Key::I},     {QStringLiteral("edit.new_float"), Key::F},
-            {QStringLiteral("edit.new_slider"), Key::S},  {QStringLiteral("edit.new_dial"), Key::D},
-            {QStringLiteral("edit.new_led"), Key::L}};
+                                view_->mouse_over().value_or(Vec2{
+                                    static_cast<float>(view_->width()) / 2,
+                                    static_cast<float>(view_->height()) / 2})); // under the mouse
+    } else if (id.startsWith(QStringLiteral("edit.new_")) &&
+               id != QStringLiteral("edit.new_object")) {
+        static const std::map<QString, Key> keys = {{QStringLiteral("edit.new_message"), Key::M},
+                                                    {QStringLiteral("edit.new_button"), Key::B},
+                                                    {QStringLiteral("edit.new_toggle"), Key::T},
+                                                    {QStringLiteral("edit.new_note"), Key::C},
+                                                    {QStringLiteral("edit.new_int"), Key::I},
+                                                    {QStringLiteral("edit.new_float"), Key::F},
+                                                    {QStringLiteral("edit.new_slider"), Key::S},
+                                                    {QStringLiteral("edit.new_dial"), Key::D},
+                                                    {QStringLiteral("edit.new_led"), Key::L}};
         if (view_ && keys.contains(id))
-            view_->canvas().key(keys.at(id), {},
-                                view_->mouse_over().value_or(
-                                    Vec2{static_cast<float>(view_->width()) / 2,
-                                         static_cast<float>(view_->height()) / 2}));
+            view_->canvas().key(
+                keys.at(id), {},
+                view_->mouse_over().value_or(Vec2{static_cast<float>(view_->width()) / 2,
+                                                  static_cast<float>(view_->height()) / 2}));
     } else if (id == QStringLiteral("edit.edit_text")) {
         if (view_)
             view_->canvas().key(Key::Enter, {}, {});
@@ -519,6 +600,7 @@ void MainWindow::trigger(const QString &id)
     if (view_)
         view_->refresh();
     update_menus();
+    update_shell(); // the run button follows the mode
 }
 
 // ------------------------------------------------------------------ scale, breadcrumbs
@@ -531,6 +613,7 @@ void MainWindow::apply_scale()
     QFont f = QApplication::font();
     f.setPointSizeF(base * settings_.scale);
     QApplication::setFont(f);
+    shell_->set_scale(settings_.scale);
     apply_theme(); // paddings follow the scale
     update_menus();
 }
@@ -552,23 +635,10 @@ void MainWindow::update_crumbs()
     if (session_)
         for (const auto &s : session_->snapshot.scope)
             scope.push_back(s.node);
-    if (scope == shown_scope_ && crumb_bar_->isVisible() == !scope.empty())
+    if (scope == shown_scope_)
         return;
     shown_scope_ = scope;
-    crumb_bar_->clear();
-    crumb_bar_->setVisible(!scope.empty());
-    const QStringList names = crumbs();
-    for (int i = 0; i < names.size(); ++i) {
-        // a click on level i leaves the subpatches below it
-        auto *a = crumb_bar_->addAction(names[i]);
-        const int up = static_cast<int>(names.size()) - 1 - i;
-        connect(a, &QAction::triggered, this, [this, up] {
-            for (int k = 0; k < up && editor_; ++k)
-                editor_->close_subpatch();
-        });
-        if (i + 1 < names.size())
-            crumb_bar_->addAction(QStringLiteral("\u203a"))->setEnabled(false);
-    }
+    shell_->set_crumbs(scope.empty() ? QStringList() : crumbs());
 }
 
 // ------------------------------------------------------------------ polling
@@ -617,30 +687,74 @@ void MainWindow::poll()
 
 void MainWindow::update_status()
 {
-    if (!session_ || !session_->welcomed) {
-        status_->setText(session_ ? QStringLiteral("connecting…")
-                                  : QStringLiteral("not connected"));
-        return;
-    }
-    QString text = session_->can_edit() ? QStringLiteral("editor") : QStringLiteral("viewer");
-    if (session_->editor && !session_->can_edit())
-        text += QStringLiteral(" (editing: %1)").arg(QString::fromStdString(*session_->editor));
-    const auto &doc = session_->snapshot.doc;
-    text += QStringLiteral("  ·  %1%2  ·  %3 nodes")
+    // what the status line showed: the role is the LED and the header of the menu, the document is
+    // the title of the window, the open subpatches are the crumbs; the node count is gone
+    if (session_ && session_->welcomed) {
+        const auto &doc = session_->snapshot.doc;
+        setWindowTitle(
+            QStringLiteral("Hydridae — %1%2")
                 .arg(doc.path ? QString::fromStdString(*doc.path) : QStringLiteral("untitled"),
-                     doc.dirty ? QStringLiteral(" *") : QString())
-                .arg(session_->snapshot.nodes.size());
-    if (!session_->snapshot.scope.empty()) {
-        QString crumbs;
-        for (const auto &s : session_->snapshot.scope)
-            crumbs += QStringLiteral(" › ") + QString::fromStdString(s.name);
-        text += QStringLiteral("  ·  main") + crumbs;
+                     doc.dirty ? QStringLiteral(" *") : QString()));
     }
-    status_->setText(text);
-    setWindowTitle(
-        QStringLiteral("Hydridae — %1%2")
-            .arg(doc.path ? QString::fromStdString(*doc.path) : QStringLiteral("untitled"),
-                 doc.dirty ? QStringLiteral(" *") : QString()));
+    update_shell();
+}
+
+void MainWindow::update_shell()
+{
+    Link link = Link::Lost;
+    QString address, role, action, tip;
+    if (session_ && session_->welcomed) {
+        link = session_->can_edit() ? Link::Editor : Link::ReadOnly;
+        address = QString::fromStdString(session_->addr);
+        role = session_->can_edit() ? QStringLiteral("editor") : QStringLiteral("read-only");
+        if (session_->editor && !session_->can_edit())
+            role += QStringLiteral(" (editing: %1)").arg(QString::fromStdString(*session_->editor));
+        if (!session_->can_edit())
+            action = QStringLiteral("Take lock");
+    } else if (session_) { // the transport is up, the engine has not said hello yet
+        address = QString::fromStdString(session_->addr);
+        role = QStringLiteral("connecting…");
+        action = QStringLiteral("Cancel");
+    } else {
+        address = QString::fromStdString(settings_.addr);
+        tip = connect_error();
+        role = tip.isEmpty() ? QStringLiteral("not connected") : QStringLiteral("connection lost");
+        if (!tip.isEmpty())
+            action = QStringLiteral("Retry");
+    }
+    shell_->menu_button()->set_link(link);
+    header_->set_state(link, address, role, action);
+    header_->setToolTip(tip);
+    // the run button is the edit lock's: Ctrl+E locks the canvas for running
+    shell_->mode_pill()->set_run(editor_ && editor_->run_mode);
+    shell_->mode_pill()->set_run_enabled(session_ && session_->welcomed && session_->can_edit());
+    shell_->set_patch_chrome(view_ != nullptr);
+}
+
+void MainWindow::header_action()
+{
+    const QString what = header_->action_text();
+    if (what == QStringLiteral("Take lock")) {
+        if (session_)
+            session_->req(protocol::req::TakeLock{});
+    } else if (what == QStringLiteral("Cancel")) {
+        disconnect();
+        show_connect_page({});
+    } else if (what == QStringLiteral("Retry")) {
+        connect_to(QString::fromStdString(settings_.addr), token_edit_->text());
+    }
+}
+
+void MainWindow::show_log_window(bool on)
+{
+    if (!log_window_)
+        return;
+    if (on) {
+        log_window_->show();
+        log_window_->raise();
+    } else {
+        log_window_->hide();
+    }
 }
 
 } // namespace hy::editor_widgets

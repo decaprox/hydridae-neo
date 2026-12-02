@@ -75,7 +75,9 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 item("view.reset_layout", "Reset layout", "", true),
                 sep(),
                 item("view.panel", "Panel window", "", true),
-                check("view.devices", "Devices window", "", s.devices_open)};
+                check("view.devices", "Devices window", "", s.devices_open),
+                check("view.log", "Log", "", s.log_shown),
+                check("view.log_window", "Log window", "", s.log_window_open)};
     case Menu::Help:
         return {item("help.shortcuts", "Keyboard shortcuts", "", true),
                 item("help.about", "About", "", true)};

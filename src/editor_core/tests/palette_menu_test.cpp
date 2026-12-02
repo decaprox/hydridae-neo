@@ -96,7 +96,8 @@ TEST_CASE("sections: widgets in icon order, unknown ones last", "[palette]")
 TEST_CASE("the box editor completes names and aliases, then hints the attributes", "[palette]")
 {
     std::vector<NodeDoc> t = types();
-    t.emplace_back(NodeDoc("knob", "ui", "Rotary knob (default 0..1). @min @max @int").with_args("[initial]"));
+    t.emplace_back(
+        NodeDoc("knob", "ui", "Rotary knob (default 0..1). @min @max @int").with_args("[initial]"));
     t.emplace_back(NodeDoc("kb", "ui", "Other"));
     // a prefix: shorter names first; aliases lead to their node
     const BoxHint h = box_hint(t, "m");
@@ -124,7 +125,8 @@ TEST_CASE("the box editor completes names and aliases, then hints the attributes
     for (int i = 0; i < 20; ++i)
         many.emplace_back("n" + std::to_string(i), "x", "d");
     REQUIRE(box_hint(many, "n").items.size() == max_suggestions);
-    REQUIRE(doc_attributes(NodeDoc("w", "ui", "Say a@b @x @y @x")) == std::vector<std::string>{"@x", "@y"});
+    REQUIRE(doc_attributes(NodeDoc("w", "ui", "Say a@b @x @y @x")) ==
+            std::vector<std::string>{"@x", "@y"});
 }
 
 TEST_CASE("added objects step diagonally and wrap after eight", "[palette]")
@@ -211,4 +213,22 @@ TEST_CASE("run mode locks the canvas but not copying or navigating", "[menu]")
     REQUIRE(find(view, "view.run_mode").checked);
     REQUIRE(find(view, "view.run_mode").shortcut == "Ctrl+E");
     REQUIRE_FALSE(shortcut_list().empty());
+}
+
+TEST_CASE("View offers the log watermark and the log window as checkable items", "[menu]")
+{
+    MenuState s;
+    auto view = menu_items(Menu::View, s);
+    REQUIRE(find(view, "view.log").checkable);
+    REQUIRE(find(view, "view.log").checked); // the watermark is shown by default
+    REQUIRE(find(view, "view.log_window").checkable);
+    REQUIRE_FALSE(find(view, "view.log_window").checked); // the full log is hidden by default
+    s.log_shown = false;
+    s.log_window_open = true;
+    view = menu_items(Menu::View, s);
+    REQUIRE_FALSE(find(view, "view.log").checked);
+    REQUIRE(find(view, "view.log_window").checked);
+    // both work without the edit lock: they only change what is shown
+    REQUIRE(find(view, "view.log").enabled);
+    REQUIRE(find(view, "view.log_window").enabled);
 }

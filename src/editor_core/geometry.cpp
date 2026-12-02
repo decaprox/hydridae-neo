@@ -206,8 +206,8 @@ std::optional<PortRef2> hit_port(const std::vector<NodeView> &nodes, const View 
             for (const bool outlet : {false, true}) {
                 const std::size_t count = outlet ? n.ports.outlets.size() : n.ports.inlets.size();
                 for (std::size_t k = 0; k < count; ++k) {
-                    const Vec2 c = outlet ? outlet_pos(r, k, count, v.zoom)
-                                          : inlet_pos(r, k, count, v.zoom);
+                    const Vec2 c =
+                        outlet ? outlet_pos(r, k, count, v.zoom) : inlet_pos(r, k, count, v.zoom);
                     const float dx = p.x - c.x, dy = p.y - c.y;
                     // an inlet sits on the top edge (the box is below it), an outlet on the bottom
                     const float up = outlet ? port_hit_inside : port_hit_outside;
@@ -250,37 +250,37 @@ std::optional<std::size_t> hit_node(const std::vector<NodeView> &nodes, const Vi
     return std::nullopt;
 }
 
-std::array<std::uint8_t, 3> port_color(PortType t) noexcept
+PortClass port_class(PortType t) noexcept
 {
     switch (t) {
     case PortType::Bang:
-        return {230, 190, 60};
+        return PortClass::Bang;
     case PortType::Bool:
-        return {200, 120, 200};
+        return PortClass::Bool;
     case PortType::Int:
     case PortType::Float:
     case PortType::Number:
     case PortType::Quantity:
-        return {70, 180, 170};
+        return PortClass::Number;
     case PortType::Symbol:
     case PortType::String:
-        return {150, 120, 230};
+        return PortClass::Text;
     case PortType::List:
     case PortType::Dict:
-        return {230, 140, 70};
+        return PortClass::List;
     case PortType::Array:
     case PortType::Waveform:
     case PortType::Digital:
     case PortType::Image:
     case PortType::Bytes:
-        return {80, 140, 230};
+        return PortClass::Array;
     case PortType::Error:
-        return {220, 60, 60};
+        return PortClass::Error;
     case PortType::Any:
     case PortType::Timestamp:
-        return {150, 150, 150};
+        return PortClass::Any;
     }
-    return {150, 150, 150};
+    return PortClass::Any;
 }
 
 } // namespace hy::editor

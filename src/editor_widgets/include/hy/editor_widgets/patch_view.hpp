@@ -75,7 +75,7 @@ private:
 
     editor::Editor *ed_;
     editor::Canvas canvas_;
-    editor::Look look_ = editor::Look::graphite();
+    editor::Look look_ = editor::Look::dark();
     std::unique_ptr<QLineEdit> box_;
     std::unique_ptr<NoteEditor> note_;
     QListWidget *sugg_ = nullptr;

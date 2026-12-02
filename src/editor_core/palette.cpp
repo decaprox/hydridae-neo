@@ -105,9 +105,9 @@ std::vector<std::string> category_order(const std::vector<NodeDoc> &types)
 const std::vector<std::string_view> &widget_order() noexcept
 {
     static const std::vector<std::string_view> order = {
-        "button", "message",   "toggle", "number", "slider", "knob",    "textedit", "menu",
-        "radio",  "display",   "led",    "gauge",  "bar",    "chart",   "plot",     "xy",
-        "histogram", "scope",  "table",  "textlog", "logic", "video",   "note"};
+        "button",    "message", "toggle", "number",  "slider", "knob",  "textedit", "menu",
+        "radio",     "display", "led",    "gauge",   "bar",    "chart", "plot",     "xy",
+        "histogram", "scope",   "table",  "textlog", "logic",  "video", "note"};
     return order;
 }
 
@@ -191,8 +191,8 @@ BoxHint box_hint(const std::vector<NodeDoc> &types, std::string_view text)
             for (const auto &[name, d] : hits) {
                 if (out.items.size() >= max_suggestions)
                     break;
-                out.items.push_back({name, name == d->name ? name : name + " → " + d->name,
-                                     d->description});
+                out.items.push_back(
+                    {name, name == d->name ? name : name + " → " + d->name, d->description});
             }
         if (const NodeDoc *d = find_type(types, text)) {
             out.signature = d->name + (d->args.empty() ? "" : " " + d->args);

@@ -4,17 +4,17 @@
 #include <cmath>
 
 #include <QDragEnterEvent>
-#include <QHelpEvent>
-#include <QToolTip>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QTimer>
 #include <QPainterPath>
+#include <QTimer>
+#include <QToolTip>
 #include <QWheelEvent>
 
 #include "hy/editor_widgets/palette_view.hpp"
@@ -147,10 +147,12 @@ void PatchView::paintEvent(QPaintEvent *)
     draw_flash_timer();
     draw_gestures(p);
     if (!ghost_type_.isEmpty()) { // a palette entry on its way: where it would land
-        const QRectF g(ghost_pos_, QSizeF(std::max(60.0, 9.0 * static_cast<double>(ghost_type_.size()) + 12), 22));
+        const QRectF g(
+            ghost_pos_,
+            QSizeF(std::max(60.0, 9.0 * static_cast<double>(ghost_type_.size()) + 12), 22));
         p.setOpacity(0.6);
         p.setBrush(qc(look_.node));
-        p.setPen(QPen(qc(look_.accent), 1.5, Qt::DashLine));
+        p.setPen(QPen(qc(look_.selection), 1.5, Qt::DashLine));
         p.drawRect(g);
         p.setPen(qc(look_.text));
         p.drawText(g, Qt::AlignCenter, ghost_type_);
@@ -219,12 +221,12 @@ void PatchView::draw_connections(QPainter &p)
         for (std::size_t i = 1; i < path.size(); ++i)
             pp.lineTo(qp(path[i]));
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(selected ? qc(look_.accent) : col,
+        p.setPen(QPen(selected ? qc(look_.selection) : col,
                       selected ? 3.0 : 1.5 * std::sqrt(static_cast<double>(z))));
         p.drawPath(pp);
         // the arrow at the inlet
         p.setPen(Qt::NoPen);
-        p.setBrush(selected ? qc(look_.accent) : col);
+        p.setBrush(selected ? qc(look_.selection) : col);
         const QPointF tip = qp(l.to);
         p.drawPolygon(QPolygonF{tip, tip + QPointF(-3.5, -9), tip + QPointF(3.5, -9)});
         // a selected connection shows a handle on the run that can be pulled (X-20)
@@ -232,7 +234,7 @@ void PatchView::draw_connections(QPainter &p)
             const QPointF mid((static_cast<qreal>(path[1].x) + static_cast<qreal>(path[2].x)) / 2,
                               static_cast<qreal>(path[1].y));
             p.setBrush(qc(look_.bg));
-            p.setPen(QPen(qc(look_.accent), 1.5));
+            p.setPen(QPen(qc(look_.selection), 1.5));
             p.drawRect(QRectF(mid.x() - 4, mid.y() - 4, 8, 8));
         }
         // the branch point: a dot where the wires of one outlet part
@@ -270,86 +272,98 @@ void PatchView::draw_nodes(QPainter &p)
     flash_.reset_round();
     // notes lie under everything else (06 §7): they are drawn first
     for (const bool under : {true, false})
-    for (const NodeView &n : ed_->nodes()) {
-        if (is_underlay(n) != under)
-            continue;
-        Rect r = node_rect(n, v);
-        if (shift.x != 0 || shift.y != 0) {
-            if (ed_->selection.contains(n.id)) {
-                r.x += shift.x * v.zoom;
-                r.y += shift.y * v.zoom;
+        for (const NodeView &n : ed_->nodes()) {
+            if (is_underlay(n) != under)
+                continue;
+            Rect r = node_rect(n, v);
+            if (shift.x != 0 || shift.y != 0) {
+                if (ed_->selection.contains(n.id)) {
+                    r.x += shift.x * v.zoom;
+                    r.y += shift.y * v.zoom;
+                }
             }
-        }
-        const bool selected = ed_->selection.contains(n.id);
-        const bool failing = n.error.has_value();
-        if (n.widget) {
-            // a widget shows its state in edit mode too (the reference look, 06 §7)
-            const Value *st = ed_->session().widget_state(n.id);
-            draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom), selected,
-                        (*n.widget == "button" || *n.widget == "message") ? flash_.level(n.id.v, st) : 0.0);
-            if (failing) {
-                p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(qc(look_.error), 1.5));
+            const bool selected = ed_->selection.contains(n.id);
+            const bool failing = n.error.has_value();
+            if (n.widget) {
+                // a widget shows its state in edit mode too (the reference look, 06 §7)
+                const Value *st = ed_->session().widget_state(n.id);
+                draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom), selected,
+                            (*n.widget == "button" || *n.widget == "message")
+                                ? flash_.level(n.id.v, st)
+                                : 0.0);
+                if (failing) {
+                    p.setBrush(Qt::NoBrush);
+                    p.setPen(QPen(qc(look_.error), 1.5));
+                    p.drawRect(qr(r));
+                }
+            } else {
+                p.setBrush(qc(look_.node));
+                p.setPen(QPen(selected  ? qc(look_.selection)
+                              : failing ? qc(look_.error)
+                                        : qc(look_.frame),
+                              selected  ? 2.0
+                              : failing ? 1.5
+                                        : 1.0));
                 p.drawRect(qr(r));
+                p.setPen(qc(look_.text));
+                mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
+                p.setFont(mono);
+                p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom), static_cast<qreal>(r.y),
+                                  static_cast<qreal>(r.w), static_cast<qreal>(r.h)),
+                           Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
             }
-        } else {
-            p.setBrush(qc(look_.node));
-            p.setPen(QPen(selected  ? qc(look_.accent)
-                          : failing ? qc(look_.error)
-                                    : qc(look_.frame),
-                          selected  ? 2.0
-                          : failing ? 1.5
-                                    : 1.0));
-            p.drawRect(qr(r));
-            p.setPen(qc(look_.text));
-            mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
-            p.setFont(mono);
-            p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom), static_cast<qreal>(r.y),
-                              static_cast<qreal>(r.w), static_cast<qreal>(r.h)),
-                       Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
+            // ports: hot inlets filled, cold ones outlined, outlets filled
+            for (std::size_t i = 0; i < n.ports.inlets.size(); ++i) {
+                const Vec2 c = inlet_pos(r, i, n.ports.inlets.size(), v.zoom);
+                const QColor col = qc(look_.port(n.ports.inlets[i].ty));
+                const QRectF pr(static_cast<qreal>(c.x - port_w * v.zoom / 2),
+                                static_cast<qreal>(c.y - 0.0f), static_cast<qreal>(port_w * v.zoom),
+                                static_cast<qreal>(port_h * v.zoom));
+                const bool hov = canvas_.hover && !canvas_.hover->is_outlet &&
+                                 canvas_.hover->port == i &&
+                                 ed_->nodes()[canvas_.hover->node_index].id == n.id;
+                p.setPen(QPen(hov ? qc(look_.selection) : col, 1));
+                p.setBrush(n.ports.inlets[i].hot ? col : Qt::NoBrush);
+                p.drawRect(pr);
+            }
+            for (std::size_t i = 0; i < n.ports.outlets.size(); ++i) {
+                const Vec2 c = outlet_pos(r, i, n.ports.outlets.size(), v.zoom);
+                const QColor col = qc(look_.port(n.ports.outlets[i].ty));
+                const QRectF pr(static_cast<qreal>(c.x - port_w * v.zoom / 2),
+                                static_cast<qreal>(c.y - port_h * v.zoom),
+                                static_cast<qreal>(port_w * v.zoom),
+                                static_cast<qreal>(port_h * v.zoom));
+                const bool hov = canvas_.hover && canvas_.hover->is_outlet &&
+                                 canvas_.hover->port == i &&
+                                 ed_->nodes()[canvas_.hover->node_index].id == n.id;
+                p.setPen(QPen(hov ? qc(look_.selection) : col, 1));
+                p.setBrush(col);
+                p.drawRect(pr);
+            }
+            // the status under the node
+            const QString status = failing    ? QString::fromStdString(*n.error)
+                                   : n.status ? QString::fromStdString(*n.status)
+                                              : QString();
+            if (!status.isEmpty()) {
+                QFont f = font();
+                f.setPixelSize(std::max(6, static_cast<int>(9.5f * v.zoom)));
+                p.setFont(f);
+                p.setPen(failing ? qc(look_.error) : qc(look_.weak));
+                qreal tx = static_cast<qreal>(r.x);
+                const qreal ty = static_cast<qreal>(r.bottom() + 11 * v.zoom);
+                if (failing) { // the marker of an error is a filled square: the grey has no red
+                               // (M12-01)
+                    const qreal m = static_cast<qreal>(5 * v.zoom);
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(qc(look_.error));
+                    p.drawRect(QRectF(tx, ty - m - static_cast<qreal>(0.5f * v.zoom), m, m));
+                    p.setBrush(Qt::NoBrush);
+                    p.setPen(qc(look_.error));
+                    tx += m + static_cast<qreal>(3 * v.zoom);
+                }
+                p.drawText(QPointF(tx, ty), status);
+            }
         }
-        // ports: hot inlets filled, cold ones outlined, outlets filled
-        for (std::size_t i = 0; i < n.ports.inlets.size(); ++i) {
-            const Vec2 c = inlet_pos(r, i, n.ports.inlets.size(), v.zoom);
-            const QColor col = qc(look_.port(n.ports.inlets[i].ty));
-            const QRectF pr(static_cast<qreal>(c.x - port_w * v.zoom / 2),
-                            static_cast<qreal>(c.y - 0.0f), static_cast<qreal>(port_w * v.zoom),
-                            static_cast<qreal>(port_h * v.zoom));
-            const bool hov = canvas_.hover && !canvas_.hover->is_outlet &&
-                             canvas_.hover->port == i &&
-                             ed_->nodes()[canvas_.hover->node_index].id == n.id;
-            p.setPen(QPen(hov ? qc(look_.accent) : col, 1));
-            p.setBrush(n.ports.inlets[i].hot ? col : Qt::NoBrush);
-            p.drawRect(pr);
-        }
-        for (std::size_t i = 0; i < n.ports.outlets.size(); ++i) {
-            const Vec2 c = outlet_pos(r, i, n.ports.outlets.size(), v.zoom);
-            const QColor col = qc(look_.port(n.ports.outlets[i].ty));
-            const QRectF pr(static_cast<qreal>(c.x - port_w * v.zoom / 2),
-                            static_cast<qreal>(c.y - port_h * v.zoom),
-                            static_cast<qreal>(port_w * v.zoom),
-                            static_cast<qreal>(port_h * v.zoom));
-            const bool hov = canvas_.hover && canvas_.hover->is_outlet &&
-                             canvas_.hover->port == i &&
-                             ed_->nodes()[canvas_.hover->node_index].id == n.id;
-            p.setPen(QPen(hov ? qc(look_.accent) : col, 1));
-            p.setBrush(col);
-            p.drawRect(pr);
-        }
-        // the status under the node
-        const QString status = failing    ? QString::fromStdString(*n.error)
-                               : n.status ? QString::fromStdString(*n.status)
-                                          : QString();
-        if (!status.isEmpty()) {
-            QFont f = font();
-            f.setPixelSize(std::max(6, static_cast<int>(9.5f * v.zoom)));
-            p.setFont(f);
-            p.setPen(failing ? qc(look_.error) : qc(look_.weak));
-            p.drawText(
-                QPointF(static_cast<qreal>(r.x), static_cast<qreal>(r.bottom() + 11 * v.zoom)),
-                status);
-        }
-    }
 }
 
 void PatchView::draw_flash_timer()
@@ -363,10 +377,10 @@ void PatchView::draw_gestures(QPainter &p)
     const Drag &d = canvas_.drag;
     if (d.kind == Drag::Kind::Rubber) {
         const QRectF r = QRectF(qp(d.start), qp(d.now)).normalized();
-        QColor fill = qc(look_.accent);
+        QColor fill = qc(look_.selection);
         fill.setAlpha(26);
         p.setBrush(fill);
-        p.setPen(QPen(qc(look_.accent), 1));
+        p.setPen(QPen(qc(look_.selection), 1));
         p.drawRect(r);
     } else if (d.kind == Drag::Kind::Connect) {
         const auto *a = ed_->session().snapshot.node(d.from.node);
@@ -377,13 +391,13 @@ void PatchView::draw_gestures(QPainter &p)
             d.from_inlet
                 ? route(d.now, inlet_pos(ra, d.from.port, a->ports.inlets.size(), ed_->view.zoom),
                         0.5f, ra.x, ed_->view.zoom)
-                : route(outlet_pos(ra, d.from.port, a->ports.outlets.size(), ed_->view.zoom),
-                        d.now, 0.5f, ra.x, ed_->view.zoom);
+                : route(outlet_pos(ra, d.from.port, a->ports.outlets.size(), ed_->view.zoom), d.now,
+                        0.5f, ra.x, ed_->view.zoom);
         QPainterPath pp(qp(path[0]));
         for (std::size_t i = 1; i < path.size(); ++i)
             pp.lineTo(qp(path[i]));
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(qc(look_.accent), 1.5));
+        p.setPen(QPen(qc(look_.selection), 1.5));
         p.drawPath(pp);
     }
 }
@@ -712,8 +726,9 @@ void PatchView::accept_suggestion()
     const int row = std::max(sugg_->currentRow(), 0);
     if (row >= static_cast<int>(hint_.items.size()))
         return;
-    box_->setText(QString::fromStdString(hint_.head + hint_.items[static_cast<std::size_t>(row)].insert) +
-                  QLatin1Char(' '));
+    box_->setText(
+        QString::fromStdString(hint_.head + hint_.items[static_cast<std::size_t>(row)].insert) +
+        QLatin1Char(' '));
     box_->setCursorPosition(static_cast<int>(box_->text().size()));
 }
 

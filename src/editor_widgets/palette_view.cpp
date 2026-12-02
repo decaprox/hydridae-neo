@@ -6,9 +6,9 @@
 #include <QApplication>
 #include <QDrag>
 #include <QEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QMimeData>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -195,7 +195,8 @@ void PaletteView::rebuild()
             auto *it = new QListWidgetItem(list);
             const QString name = QString::fromStdString(d->name);
             it->setData(Qt::UserRole, name);
-            const QString tip = name + QStringLiteral("  —  ") + QString::fromStdString(d->description);
+            const QString tip =
+                name + QStringLiteral("  —  ") + QString::fromStdString(d->description);
             it->setToolTip(tip);
             if (grid) {
                 it->setIcon(widget_icon(d->name, icon_px, look_));
@@ -205,7 +206,8 @@ void PaletteView::rebuild()
             }
         }
         const QString c = cat;
-        connect(head, &QToolButton::clicked, this, [this, c] { set_collapsed(c, !collapsed_.contains(c)); });
+        connect(head, &QToolButton::clicked, this,
+                [this, c] { set_collapsed(c, !collapsed_.contains(c)); });
         connect(list, &QListWidget::itemClicked, this, [this](QListWidgetItem *i) {
             if (!read_only_)
                 Q_EMIT chosen(i->data(Qt::UserRole).toString());

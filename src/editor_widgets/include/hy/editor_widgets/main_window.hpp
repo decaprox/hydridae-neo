@@ -1,6 +1,8 @@
-// The main window of the editor (06-editor §2, §3, §8, §10, §12): the connect screen, the patch
-// view with its docks (palette, console), the menu bar and the status line. It owns the session,
-// polls it on a timer and routes menu actions to the same `Editor` methods the keys use.
+// The main window of the editor (06-editor §2, §3, §8, §10, §12; M12-02): the central widget is a
+// shell (shell.hpp): the connect screen or the patch view fills it, and the menu button, the
+// "Patch | Panel" switch and the log lie over it. No menu bar, no status bar, no tool bars. The
+// palette and the inspector are still docks (they become floating windows in M12-03). It owns the
+// session, polls it on a timer and routes menu actions to the same `Editor` methods the keys use.
 #pragma once
 
 #include <functional>
@@ -22,10 +24,10 @@
 #include "hy/editor_widgets/palette_view.hpp"
 #include "hy/editor_widgets/panel_window.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
+#include "hy/editor_widgets/shell.hpp"
 
 class QLineEdit;
 class QDockWidget;
-class QToolBar;
 class QCheckBox;
 class QMenu;
 class QAction;
@@ -61,7 +63,7 @@ public:
     /// Polls the session once (the timer does this every 16 ms).
     void poll();
     InspectorView *inspector() noexcept { return inspector_; }
-    /// The breadcrumb buttons of the open subpatches ("main" first), for tests and the status.
+    /// The breadcrumb buttons of the open subpatches ("main" first), for tests.
     QStringList crumbs() const;
     PanelWindow *panel_window() noexcept { return panel_.get(); }
     /// Opens (and raises) the panel window; `present`: straight to full screen.
@@ -70,8 +72,18 @@ public:
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
     PaletteView *palette() noexcept { return palette_; }
+    /// The full log (the "Log window"; hidden until View → Log window).
     QPlainTextEdit *console() noexcept { return console_; }
+    QWidget *log_window() noexcept { return log_window_; }
     QAction *action(const QString &id) const;
+    // the shell and its parts
+    Shell *shell() noexcept { return shell_; }
+    MenuButton *menu_button() noexcept { return shell_->menu_button(); }
+    ModePill *mode_pill() noexcept { return shell_->mode_pill(); }
+    LogMark *log_mark() noexcept { return shell_->log_mark(); }
+    CrumbBar *crumb_bar() noexcept { return shell_->crumb_bar(); }
+    MenuHeader *menu_header() noexcept { return header_; }
+    QMenu *main_menu() noexcept { return main_menu_; }
 
 private:
     void build_menus();
@@ -80,7 +92,10 @@ private:
     void update_menus();
     void update_palette();
     void update_status();
+    void update_shell();
     void update_console();
+    void header_action();
+    void show_log_window(bool on);
     void add_from_palette(const QString &type);
     void show_connect_page(const QString &error);
     void apply_theme();
@@ -89,6 +104,7 @@ private:
 
     editor::Settings settings_;
     bool persist_;
+    Shell *shell_;
     QStackedWidget *stack_;
     QWidget *connect_page_ = nullptr;
     QLineEdit *addr_edit_ = nullptr, *name_edit_ = nullptr, *token_edit_ = nullptr;
@@ -99,12 +115,14 @@ private:
     QDockWidget *inspector_dock_ = nullptr;
     std::unique_ptr<DevicesWindow> devices_;
     std::unique_ptr<PanelWindow> panel_;
-    QToolBar *crumb_bar_ = nullptr;
+    MenuHeader *header_ = nullptr;
+    QMenu *main_menu_ = nullptr;
+    QWidget *log_window_ = nullptr;
     QByteArray default_layout_;
     std::vector<NodeId> shown_scope_;
     PaletteView *palette_ = nullptr;
     QPlainTextEdit *console_ = nullptr;
-    QLabel *status_ = nullptr;
+    std::vector<LogMark::Line> marks_; // the watermark: the last lines of the log
     QTimer timer_;
     std::map<QString, QAction *> actions_;
     std::map<editor::Menu, QMenu *> menus_;

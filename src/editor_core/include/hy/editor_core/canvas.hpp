@@ -4,8 +4,8 @@
 #pragma once
 
 #include <optional>
-#include <string>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "hy/editor_core/editor.hpp"
@@ -22,7 +22,31 @@ struct Mods
     bool alt = false;
 };
 
-enum class Key { Delete, Backspace, Enter, Escape, N, M, B, T, I, F, L, A, C, D, E, G, S, V, X, Y, Z, Up, Down };
+enum class Key {
+    Delete,
+    Backspace,
+    Enter,
+    Escape,
+    N,
+    M,
+    B,
+    T,
+    I,
+    F,
+    L,
+    A,
+    C,
+    D,
+    E,
+    G,
+    S,
+    V,
+    X,
+    Y,
+    Z,
+    Up,
+    Down
+};
 
 /// Ask the view to open the box editor (a line edit over the canvas): at a new place, or on an
 /// existing node.
@@ -37,14 +61,14 @@ struct Drag
 {
     enum class Kind { None, Move, Connect, Resize, Rubber, Pan, Bend };
     Kind kind = Kind::None;
-    Vec2 start;       // screen
-    Vec2 now;         // screen
-    PortRef from;     // Connect: the port the wire was started from (an outlet, or an inlet)
-    NodeId node;      // Resize
-    Vec2 base_size;   // Resize: the size when the gesture began, patch units
-    Vec2 view_offset; // Pan: the offset when the gesture began
+    Vec2 start;              // screen
+    Vec2 now;                // screen
+    PortRef from;            // Connect: the port the wire was started from (an outlet, or an inlet)
+    NodeId node;             // Resize
+    Vec2 base_size;          // Resize: the size when the gesture began, patch units
+    Vec2 view_offset;        // Pan: the offset when the gesture began
     bool from_inlet = false; // Connect: the wire is pulled from an inlet towards an outlet
-    PortRef bend_to = {};    // Bend: the inlet of the connection being reshaped (`from` is its outlet)
+    PortRef bend_to = {}; // Bend: the inlet of the connection being reshaped (`from` is its outlet)
 };
 
 /// The object a Max-style key creates under the mouse (`b` bang, `t` toggle, `c` note,
@@ -56,9 +80,9 @@ struct ConnLayout
 {
     const Connection *conn = nullptr;
     std::vector<Vec2> path;
-    Vec2 from, to;      // the two ends
-    float frac = 0.5f;  // where the horizontal run lies (after `Editor::bends`)
-    bool fan = false;   // the outlet has more than one connection (the order marker is drawn)
+    Vec2 from, to;     // the two ends
+    float frac = 0.5f; // where the horizontal run lies (after `Editor::bends`)
+    bool fan = false;  // the outlet has more than one connection (the order marker is drawn)
 };
 
 /// The routes of all connections of the snapshot, with the form edited by hand. The nodes in

@@ -2,22 +2,29 @@
 // console, the status line, and the return to the connect screen when the connection is lost.
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 
 #include <QAction>
-#include <QShortcut>
+#include <QApplication>
 #include <QCheckBox>
+#include <QDockWidget>
 #include <QDragEnterEvent>
-#include <QTimer>
-#include <QWindow>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
-#include <QMimeData>
-#include <QApplication>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMimeData>
+#include <QShortcut>
+#include <QStatusBar>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
+#include <QWidgetAction>
+#include <QWindow>
 #include <QtTest/QtTest>
 
 #include "hy/editor_widgets/main_window.hpp"
@@ -93,7 +100,10 @@ private Q_SLOTS:
         QVERIFY(!w->action("file.save")->isEnabled());
         QVERIFY(!w->action("edit.new_object")->isEnabled());
         QVERIFY(w->action("file.quit")->isEnabled());
-        QVERIFY(w->findChild<QLabel *>() != nullptr);
+        // the read-only role shows in the header of the menu, with the way to take the lock
+        QVERIFY(w->menu_header()->role().startsWith("read-only"));
+        QCOMPARE(w->menu_header()->action_text(), QString("Take lock"));
+        QVERIFY(!w->mode_pill()->run_enabled()); // the run button is the editor's
     }
 
     void the_palette_searches_and_adds()
@@ -404,25 +414,79 @@ private Q_SLOTS:
         w->trigger("view.devices");
         const QString dir = qEnvironmentVariable("HY_SCREENSHOTS");
         QTest::qWait(100); // the layouts settle
-        const auto check = [&](QWidget *widget, const char *name) {
-            const QImage img = widget->grab().toImage();
-            QVERIFY2(!img.isNull() && img.width() > 50 && img.height() > 50, name);
-            // not blank: more than one colour
-            QSet<QRgb> colours;
-            for (int y = 0; y < img.height(); y += 2)
-                for (int x = 0; x < img.width(); x += 2)
-                    colours.insert(img.pixel(x, y));
-            QVERIFY2(colours.size() > 3, name);
-            if (!dir.isEmpty())
-                img.save(dir + "/" + name + ".png");
-        };
-        check(w.get(), "main");
-        check(w->view(), "patch");
-        check(w->inspector(), "inspector");
-        check(w->devices_window(), "devices");
-        MainWindow fresh(Settings{}, false);
-        fresh.show();
-        check(&fresh, "connect");
+        // every window in both themes (M12-01); the pictures carry the name of the theme
+        for (const char *theme : {"dark", "light"}) {
+            const bool light = std::string_view(theme) == "light";
+            w->trigger(light ? "view.theme.Light" : "view.theme.Dark");
+            QTest::qWait(50);
+            const auto check = [&](QWidget *widget, const char *name) {
+                const QImage img = widget->grab().toImage();
+                QVERIFY2(!img.isNull() && img.width() > 50 && img.height() > 50, name);
+                // not blank: more than one colour
+                QSet<QRgb> colours;
+                for (int y = 0; y < img.height(); y += 2)
+                    for (int x = 0; x < img.width(); x += 2)
+                        colours.insert(img.pixel(x, y));
+                QVERIFY2(colours.size() > 3, name);
+                if (!dir.isEmpty())
+                    img.save(dir + "/" + name + "-" + theme + ".png");
+            };
+            if (!dir.isEmpty() && std::string_view(theme) == "dark") { // a log for the pictures
+                for (const char *t :
+                     {"connected to 127.0.0.1:7477 as editor", "loaded 7 nodes, 7 connections"})
+                    w->session()->logs.push_back(client::LogLine{std::nullopt, t, false});
+                for (int i = 4; i < 10; ++i)
+                    w->session()->logs.push_back(
+                        client::LogLine{NodeId{6}, "print cnt " + std::to_string(i), false});
+                w->session()->logs.push_back(
+                    client::LogLine{NodeId{4}, "scale: lo expects number, got bang", true});
+                w->poll();
+            }
+            check(w.get(), "main");
+            check(w->view(), "patch");
+            check(w->inspector(), "inspector");
+            check(w->devices_window(), "devices");
+            Settings fresh_settings;
+            fresh_settings.theme = light ? "Light" : "Dark";
+            MainWindow fresh(fresh_settings, false);
+            fresh.show();
+            check(&fresh, "connect");
+            if (!dir.isEmpty()) { // the menu, its File submenu, and the LED in its three states
+                QTest::mouseClick(w->menu_button(), Qt::LeftButton);
+                QTest::qWait(50);
+                check(w->main_menu(), "menu");
+                for (QAction *a : w->main_menu()->actions())
+                    if (a->menu() && a->text() == "File") {
+                        w->main_menu()->setActiveAction(a);
+                        QTest::qWait(300);
+                        check(a->menu(), "menu-file");
+                    }
+                w->main_menu()->hide();
+                const struct
+                {
+                    const char *name;
+                    Link link;
+                    const char *role, *action;
+                } states[] = {{"editor", Link::Editor, "editor", ""},
+                              {"read-only", Link::ReadOnly, "read-only", "Take lock"},
+                              {"lost", Link::Lost, "connection lost", "Retry"}};
+                QImage sheet(3 * 230, 130, QImage::Format_ARGB32);
+                const Look look = w->view()->look();
+                sheet.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
+                QPainter sp(&sheet);
+                int x = 10;
+                for (const auto &st : states) {
+                    w->menu_button()->set_link(st.link);
+                    w->menu_header()->set_state(st.link, "127.0.0.1:7477", st.role, st.action);
+                    w->menu_header()->resize(210, w->menu_header()->sizeHint().height());
+                    sp.drawImage(x, 10, w->menu_button()->grab().toImage());
+                    sp.drawImage(x, 48, w->menu_header()->grab().toImage());
+                    x += 230;
+                }
+                sp.end();
+                sheet.save(dir + "/led-states-" + theme + ".png");
+            }
+        }
     }
 
     void breadcrumbs_follow_the_open_subpatches_and_lead_back()
@@ -438,16 +502,18 @@ private Q_SLOTS:
         w->trigger("edit.open_sub");
         w->poll();
         QCOMPARE(w->crumbs(), (QStringList{"main", "outer", "inner"}));
-        // the toolbar buttons: main, a separator, outer, a separator, inner
-        auto *bar = w->findChild<QToolBar *>("crumbs");
-        QVERIFY(bar != nullptr);
+        // the crumbs over the canvas: main › outer › inner, a button for each level
+        auto *bar = w->crumb_bar();
         QVERIFY(bar->isVisible());
-        QList<QAction *> buttons;
-        for (QAction *a : bar->actions())
-            if (a->isEnabled())
-                buttons << a;
-        QCOMPARE(buttons.size(), 3);
-        buttons.first()->trigger(); // "main": out of both
+        QCOMPARE(bar->findChildren<QToolButton *>("crumb").size(), 3);
+        QCOMPARE(bar->findChildren<QToolButton *>("crumb").first()->text(), QString("main"));
+        // a click on "outer" leaves only "inner"
+        bar->findChildren<QToolButton *>("crumb").at(1)->click();
+        w->poll();
+        w->poll();
+        QCOMPARE(w->session()->snapshot.scope.size(), std::size_t{1});
+        QCOMPARE(w->crumbs(), (QStringList{"main", "outer"}));
+        bar->findChildren<QToolButton *>("crumb").first()->click(); // "main": out of all
         w->poll();
         w->poll();
         QVERIFY(w->session()->snapshot.scope.empty());
@@ -536,7 +602,8 @@ private Q_SLOTS:
         QTest::keyClicks(w->view()->box_editor(), "hello 42");
         QTest::keyClick(w->view()->box_editor(), Qt::Key_Return);
         w->poll();
-        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes.back().text), QString("message hello 42"));
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes.back().text),
+                 QString("message hello 42"));
         QVERIFY(*w->session()->snapshot.nodes.back().widget == "message");
         // b, t, c: the objects at once
         for (const char *id : {"edit.new_button", "edit.new_toggle", "edit.new_note"})
@@ -548,8 +615,8 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(nodes[2].ty), QString("toggle"));
         QCOMPARE(QString::fromStdString(nodes[3].ty), QString("note"));
         // i f s d l: the number boxes, a slider, a dial, an LED
-        for (const char *id : {"edit.new_int", "edit.new_float", "edit.new_slider", "edit.new_dial",
-                               "edit.new_led"})
+        for (const char *id :
+             {"edit.new_int", "edit.new_float", "edit.new_slider", "edit.new_dial", "edit.new_led"})
             w->trigger(id);
         w->poll();
         QCOMPARE(nodes.size(), std::size_t{9});
@@ -632,6 +699,298 @@ private Q_SLOTS:
         QTest::keyClick(pw, Qt::Key_Escape);
         QVERIFY(!pw->presenting());
         QVERIFY(!pw->controls()->isHidden());
+    }
+
+    // ------------------------------------------------------------------ the shell (M12-02)
+
+    void there_is_no_menubar_statusbar_toolbar_or_console_dock()
+    {
+        auto w = window();
+        QVERIFY(w->findChild<QMenuBar *>() == nullptr);
+        QVERIFY(w->findChild<QStatusBar *>() == nullptr);
+        QVERIFY(w->findChild<QToolBar *>() == nullptr);
+        // the palette and the inspector are still docks (they float in M12-03); the console is not
+        for (QDockWidget *d : w->findChildren<QDockWidget *>())
+            QVERIFY2(d->objectName() == "palette" || d->objectName() == "inspector",
+                     qPrintable(d->objectName()));
+        // the canvas fills the central widget, the small widgets lie over it
+        QCOMPARE(w->centralWidget(), static_cast<QWidget *>(w->shell()));
+        QTRY_COMPARE(w->view()->size(), w->shell()->size());
+        QCOMPARE(w->menu_button()->parentWidget(), static_cast<QWidget *>(w->shell()));
+        QCOMPARE(w->mode_pill()->parentWidget(), static_cast<QWidget *>(w->shell()));
+        QCOMPARE(w->log_mark()->parentWidget(), static_cast<QWidget *>(w->shell()));
+        QVERIFY(w->menu_button()->isVisible());
+        QVERIFY(w->mode_pill()->isVisible());
+    }
+
+    void the_menu_button_and_the_switch_sit_where_the_mock_up_has_them()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 400);
+        QCOMPARE(w->menu_button()->geometry(), QRect(8, 8, 30, 30));
+        QCOMPARE(w->mode_pill()->size(), QSize(156, 30));
+        QCOMPARE(w->mode_pill()->y(), 8);
+        const int centre = w->mode_pill()->x() + w->mode_pill()->width() / 2;
+        QVERIFY(std::abs(centre - w->shell()->width() / 2) <= 1);
+        // the log lies in the bottom right corner: 12 px from the right, 10 px from the bottom
+        const QRect log = w->log_mark()->geometry();
+        QCOMPARE(w->shell()->width() - log.right() - 1, 12);
+        QCOMPARE(w->shell()->height() - log.bottom() - 1, 10);
+    }
+
+    void the_menu_button_opens_a_menu_with_a_header_and_four_submenus()
+    {
+        auto w = window();
+        QVERIFY(!w->main_menu()->isVisible());
+        QTest::mouseClick(w->menu_button(), Qt::LeftButton);
+        QVERIFY(w->main_menu()->isVisible());
+        // the header, a separator, then File, Edit, View, Help
+        QStringList titles;
+        bool header = false;
+        for (QAction *a : w->main_menu()->actions()) {
+            if (qobject_cast<QWidgetAction *>(a))
+                header = true;
+            else if (a->menu())
+                titles << a->text();
+        }
+        QVERIFY(header);
+        QCOMPARE(titles, (QStringList{"File", "Edit", "View", "Help"}));
+        // the items of the old menus are all there, with their shortcuts
+        QVERIFY(w->action("file.save")->shortcut() == QKeySequence("Ctrl+S"));
+        QVERIFY(w->action("view.run_mode")->shortcut() == QKeySequence("Ctrl+E"));
+        w->main_menu()->hide();
+        QVERIFY(!w->main_menu()->isVisible());
+    }
+
+    void the_led_tells_the_connection_by_shape()
+    {
+        auto w = window();
+        // an editor: a filled square
+        QCOMPARE(w->menu_button()->link(), Link::Editor);
+        QCOMPARE(w->menu_header()->link(), Link::Editor);
+        QCOMPARE(w->menu_header()->role(), QString("editor"));
+        QCOMPARE(w->menu_header()->address(), QString("loop"));
+        QVERIFY(w->menu_header()->action_text().isEmpty());
+        // a viewer: an outline, and "Take lock" in the header
+        auto v = window(protocol::Role::Viewer);
+        QCOMPARE(v->menu_button()->link(), Link::ReadOnly);
+        QVERIFY(v->menu_header()->role().startsWith("read-only")); // + who is editing
+        QCOMPARE(v->menu_header()->action_text(), QString("Take lock"));
+        // no connection: a crossed square, and "Retry" once an attempt has failed
+        MainWindow lost(Settings{}, false);
+        lost.show();
+        QCOMPARE(lost.menu_button()->link(), Link::Lost);
+        QCOMPARE(lost.menu_header()->role(), QString("not connected"));
+        QVERIFY(lost.menu_header()->action_text().isEmpty());
+        lost.connect_to(QStringLiteral("127.0.0.1:1"));
+        QCOMPARE(lost.menu_header()->role(), QString("connecting…"));
+        QCOMPARE(lost.menu_header()->action_text(), QString("Cancel"));
+        QTRY_VERIFY_WITH_TIMEOUT(!lost.connected(), 3000);
+        QCOMPARE(lost.menu_button()->link(), Link::Lost);
+        QCOMPARE(lost.menu_header()->role(), QString("connection lost"));
+        QCOMPARE(lost.menu_header()->action_text(), QString("Retry"));
+        QCOMPARE(lost.menu_header()->address(), QString("127.0.0.1:1"));
+        // the shapes are drawn differently
+        QImage a(9, 9, QImage::Format_ARGB32), b = a, c = a;
+        for (QImage *img : {&a, &b, &c})
+            img->fill(Qt::black);
+        const struct
+        {
+            QImage *img;
+            Link link;
+        } shapes[] = {{&a, Link::Editor}, {&b, Link::ReadOnly}, {&c, Link::Lost}};
+        for (const auto &sh : shapes) {
+            QPainter p(sh.img);
+            paint_led(p, QRectF(0, 0, 9, 9), sh.link, Qt::white);
+        }
+        QVERIFY(a != b && b != c && a != c);
+        QCOMPARE(a.pixelColor(4, 4), QColor(Qt::white)); // filled
+        QCOMPARE(b.pixelColor(4, 4), QColor(Qt::black)); // hollow
+        QVERIFY(c.pixelColor(4, 4).lightness() > 100); // the cross passes the middle (anti-aliased)
+        QCOMPARE(c.pixelColor(4, 0), QColor(Qt::white)); // and it has a frame
+    }
+
+    void a_viewer_takes_the_lock_from_the_header_of_the_menu()
+    {
+        auto w = window(protocol::Role::Viewer);
+        QVERIFY(!w->session()->can_edit());
+        w->menu_header()->action_button()->click();
+        w->poll();
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->session()->can_edit()), 2000);
+        QCOMPARE(w->menu_button()->link(), Link::Editor);
+        QCOMPARE(w->menu_header()->role(), QString("editor"));
+        QVERIFY(w->menu_header()->action_text().isEmpty());
+        QVERIFY(w->mode_pill()->run_enabled());
+    }
+
+    void the_switch_runs_and_opens_the_panel()
+    {
+        auto w = window();
+        auto *pill = w->mode_pill();
+        QVERIFY(pill->run_enabled());
+        QVERIFY(!pill->run());
+        // the triangle is Ctrl+E: it locks the canvas for running, and back
+        QTest::mouseClick(pill, Qt::LeftButton, {}, pill->part_rect(ModePill::Part::Run).center());
+        QVERIFY(w->editor()->run_mode);
+        QVERIFY(pill->run());
+        QTest::mouseClick(pill, Qt::LeftButton, {}, pill->part_rect(ModePill::Part::Run).center());
+        QVERIFY(!w->editor()->run_mode);
+        QVERIFY(!pill->run());
+        // "Patch" is where we are; "Panel" opens the panel window (a mode of this window: M12-04)
+        QVERIFY(w->panel_window() == nullptr);
+        QTest::mouseClick(pill, Qt::LeftButton, {},
+                          pill->part_rect(ModePill::Part::Patch).center());
+        QVERIFY(w->panel_window() == nullptr);
+        QTest::mouseClick(pill, Qt::LeftButton, {},
+                          pill->part_rect(ModePill::Part::Panel).center());
+        QVERIFY(w->panel_window() != nullptr);
+        QVERIFY(w->panel_window()->isVisible());
+        // a viewer has no run button
+        auto v = window(protocol::Role::Viewer);
+        QTest::mouseClick(v->mode_pill(), Qt::LeftButton, {},
+                          v->mode_pill()->part_rect(ModePill::Part::Run).center());
+        QVERIFY(!v->editor()->run_mode);
+    }
+
+    void shortcuts_work_while_the_menu_is_closed()
+    {
+        // there is no menu bar to carry them now: the actions belong to the window as well
+        auto w = window();
+        w->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        QVERIFY(!w->main_menu()->isVisible());
+        QVERIFY(!w->editor()->run_mode);
+        QTest::keyClick(w.get(), Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(w->editor()->run_mode);
+        QVERIFY(w->mode_pill()->run()); // the run button follows
+        QTest::keyClick(w.get(), Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(!w->editor()->run_mode);
+    }
+
+    void the_connect_screen_shows_only_the_menu_button()
+    {
+        MainWindow w(Settings{}, false);
+        w.show();
+        QVERIFY(w.menu_button()->isVisible());
+        QVERIFY(!w.mode_pill()->isVisible());
+        QVERIFY(!w.log_mark()->isVisible());
+        QVERIFY(!w.crumb_bar()->isVisible());
+        // File, Help and Quit work without a connection; the editing items are off
+        QVERIFY(w.action("file.quit")->isEnabled());
+        QVERIFY(w.action("help.about")->isEnabled());
+        QVERIFY(!w.action("file.save")->isEnabled());
+    }
+
+    void the_log_is_a_watermark_of_the_last_ten_lines()
+    {
+        auto w = window();
+        QVERIFY(w->log_mark()->isVisible());
+        QVERIFY(w->log_mark()->lines().empty());
+        auto &logs = w->session()->logs;
+        for (int i = 0; i < 14; ++i)
+            logs.push_back(client::LogLine{NodeId{static_cast<std::uint32_t>(i)},
+                                           "line " + std::to_string(i), false});
+        logs.push_back(client::LogLine{std::nullopt, "something failed", true});
+        w->poll();
+        const auto &lines = w->log_mark()->lines();
+        QCOMPARE(lines.size(), std::size_t{10}); // the last ten of fifteen
+        QCOMPARE(lines.front().text, QString("line 5"));
+        QCOMPARE(lines.front().node, QString("#5"));
+        QCOMPARE(lines.front().time.size(), 8); // HH:mm:ss
+        QCOMPARE(lines.back().text, QString("something failed"));
+        QVERIFY(lines.back().node.isEmpty());
+        QVERIFY(lines.back().error);
+        QVERIFY(!lines.front().error);
+        // the full log keeps everything, in a window that is hidden by default
+        QVERIFY(w->console()->toPlainText().contains("line 0"));
+        QVERIFY(w->log_window() != nullptr);
+        QVERIFY(!w->log_window()->isVisible());
+        // the mouse goes through the watermark to the canvas
+        QVERIFY(w->log_mark()->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QTRY_VERIFY(w->log_mark()->width() > 100);
+        QWidget *under = w->shell()->childAt(w->log_mark()->geometry().center());
+        QVERIFY(under != nullptr);
+        QVERIFY(under != w->log_mark());
+        // it is painted: text pixels over nothing else (the widget has no background)
+        const QImage img = w->log_mark()->grab().toImage();
+        int painted = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                painted += img.pixelColor(x, y).alpha() > 0;
+        QVERIFY(painted > 200);
+    }
+
+    void an_error_line_is_brighter_than_the_others_not_red()
+    {
+        auto w = window();
+        w->session()->logs.push_back(client::LogLine{std::nullopt, "plain words here", false});
+        w->session()->logs.push_back(client::LogLine{std::nullopt, "error words here", true});
+        w->poll();
+        QCOMPARE(w->log_mark()->lines().size(), std::size_t{2});
+        // paint each on its own: the brightest pixel of the error row is `error`, of the other
+        // row `weak` (both at the opacity of the watermark, on the colour of the canvas)
+        const Look look = w->view()->look();
+        const QImage img = w->log_mark()->grab().toImage();
+        const int row_h = img.height() / 10;
+        const auto brightest = [&](int row) {
+            int best = 0;
+            for (int y = row * row_h; y < (row + 1) * row_h && y < img.height(); ++y)
+                for (int x = img.width() * 1 / 2; x < img.width(); ++x) {
+                    const QColor c = img.pixelColor(x, y);
+                    if (c.alpha() > 0)
+                        best = std::max(best, c.red());
+                }
+            return best;
+        };
+        // the last two rows of the ten are ours
+        const int plain = brightest(8), error = brightest(9);
+        QVERIFY2(error > plain, qPrintable(QStringLiteral("%1 vs %2").arg(error).arg(plain)));
+        // no red: R = G = B on the lines
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.alpha() > 200)
+                    QVERIFY(std::abs(c.red() - c.green()) <= 2 &&
+                            std::abs(c.green() - c.blue()) <= 2);
+            }
+        QVERIFY(look.error.r > look.weak.r);
+    }
+
+    void view_log_hides_the_watermark_and_view_log_window_shows_the_full_log()
+    {
+        auto w = window();
+        QVERIFY(w->action("view.log")->isChecked());
+        w->trigger("view.log");
+        QVERIFY(!w->log_mark()->isVisible());
+        QVERIFY(!w->action("view.log")->isChecked());
+        w->trigger("view.log");
+        QVERIFY(w->log_mark()->isVisible());
+        QVERIFY(!w->action("view.log_window")->isChecked());
+        w->trigger("view.log_window");
+        QVERIFY(w->log_window()->isVisible());
+        QVERIFY(w->action("view.log_window")->isChecked());
+        w->trigger("view.log_window");
+        QVERIFY(!w->log_window()->isVisible());
+        // "clear" of the full log clears the watermark too
+        w->session()->logs.push_back(client::LogLine{std::nullopt, "hello", false});
+        w->poll();
+        QCOMPARE(w->log_mark()->lines().size(), std::size_t{1});
+        w->log_window()->findChild<QPushButton *>()->click();
+        QVERIFY(w->log_mark()->lines().empty());
+        QVERIFY(w->console()->toPlainText().isEmpty());
+    }
+
+    void the_crumbs_hide_with_no_subpatch_and_sit_right_of_the_menu_button()
+    {
+        auto w = window();
+        QVERIFY(!w->crumb_bar()->isVisible());
+        w->editor()->add_object("p inner", {0, 0});
+        w->poll();
+        w->trigger("edit.open_sub");
+        w->poll();
+        QVERIFY(w->crumb_bar()->isVisible());
+        QVERIFY(w->crumb_bar()->x() > w->menu_button()->geometry().right());
+        QCOMPARE(w->crumb_bar()->y(), 8);
     }
 
     void theme_switch_repaints_with_the_other_look()

@@ -60,7 +60,7 @@ private:
     void fit();
 
     std::vector<NodeDoc> types_;
-    editor::Look look_ = editor::Look::graphite();
+    editor::Look look_ = editor::Look::dark();
     bool read_only_ = false;
     QString best_; // the best hit of the query: `Enter` adds it
     std::set<QString> collapsed_;
