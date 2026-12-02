@@ -1,6 +1,6 @@
 # M9-04 MIDI: `midiin`, `midiout`, `midiparse`, `midi.ports`
 
-Статус: todo · Этап: M9 · После: M9-01
+Статус: done (2026-12-03) · Этап: M9 · После: M9-01
 Jira: [HYD-91](https://decaprox.atlassian.net/browse/HYD-91)
 
 **Цель.** Ввод и вывод MIDI через RtMidi, кодировщик и парсер как чистые функции.
