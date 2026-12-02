@@ -85,6 +85,8 @@ void FloatingWindow::set_host_visible(bool on)
 
 void FloatingWindow::set_available(bool on)
 {
+    if (available_ == on)
+        return; // asked on every poll tick: only a change touches the widget
     available_ = on;
     update_visibility();
 }

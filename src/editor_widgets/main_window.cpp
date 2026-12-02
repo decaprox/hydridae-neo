@@ -246,8 +246,7 @@ void MainWindow::set_mode(ModePill::Mode mode)
 void MainWindow::apply_mode()
 {
     const bool panel = mode_ == ModePill::Mode::Panel;
-    palette_window_->set_available(!panel);
-    widgets_window_->set_available(panel);
+    apply_lock();
     // the inspector keeps a layout of its own in each mode
     const auto it = settings_.layout.find(layout_key(inspector_window_).toStdString());
     if (it != settings_.layout.end())
@@ -261,6 +260,26 @@ void MainWindow::apply_mode()
     shell_->mode_pill()->set_mode(mode_);
     if (inspector_)
         inspector_->set_panel_mode(panel);
+}
+
+bool MainWindow::locked() const
+{
+    // the patch in run mode, the panel out of Arrange (Ctrl+E either way)
+    return mode_ == ModePill::Mode::Panel ? panel_canvas_ && !panel_canvas_->arrange
+                                          : editor_ && editor_->run_mode;
+}
+
+void MainWindow::apply_lock()
+{
+    // locked, the canvas is for running: Palette and Inspector step aside; they come back as
+    // they were (shown, place, size) when it is unlocked
+    if (!palette_window_ || !widgets_window_ || !inspector_window_)
+        return; // not built yet
+    const bool panel = mode_ == ModePill::Mode::Panel;
+    const bool lock = locked();
+    palette_window_->set_available(!panel && !lock);
+    widgets_window_->set_available(panel); // its On panel works without Arrange (§11)
+    inspector_window_->set_available(!lock);
 }
 
 QString MainWindow::layout_key(const FloatingWindow *w) const
@@ -890,6 +909,7 @@ void MainWindow::trigger(const QString &id)
             toggle_panel_arrange();
         else
             e.toggle_run_mode();
+        apply_lock(); // at once, not on the next tick
     } else if (id == QStringLiteral("view.reset_zoom")) {
         e.reset_zoom();
     } else if (id == QStringLiteral("view.reset_layout")) {
@@ -1040,9 +1060,8 @@ void MainWindow::update_shell()
     header_->setToolTip(tip);
     // the run button is the edit lock's: Ctrl+E locks the canvas for running
     shell_->mode_pill()->set_mode(mode_);
-    shell_->mode_pill()->set_run(mode_ == ModePill::Mode::Panel
-                                     ? panel_canvas_ && !panel_canvas_->arrange
-                                     : editor_ && editor_->run_mode);
+    shell_->mode_pill()->set_run(locked());
+    apply_lock();
     shell_->mode_pill()->set_run_enabled(session_ && session_->welcomed && session_->can_edit());
     shell_->set_patch_chrome(view_ != nullptr);
 }

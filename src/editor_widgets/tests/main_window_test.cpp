@@ -839,6 +839,52 @@ private Q_SLOTS:
         QVERIFY(!v->widgets_list()->checkbox(sl) || !v->widgets_list()->checkbox(sl)->isEnabled());
     }
 
+    void locking_hides_the_palette_and_the_inspector()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        FloatingWindow *pal = w->palette_window();
+        FloatingWindow *ins = w->inspector_window();
+        FloatingWindow *widgets = w->shell()->window(QStringLiteral("widgets"));
+        w->editor()->add_object("bang", {0, 0});
+        w->poll();
+        QVERIFY(pal->isVisible());
+        QVERIFY(ins->isVisible());
+        const QString shot = QString::fromUtf8(qgetenv("HY_SHOT")); // for a look by eye
+        if (!shot.isEmpty())
+            w->grab().save(shot + "-unlocked.png");
+        w->trigger("view.run_mode"); // the patch is locked: the editing windows step aside
+        QVERIFY(!pal->isVisible());
+        QVERIFY(!ins->isVisible());
+        if (!shot.isEmpty())
+            w->grab().save(shot + "-locked.png");
+        w->poll(); // and stay aside on the next tick
+        QVERIFY(!pal->isVisible());
+        w->trigger("view.run_mode");
+        QVERIFY(pal->isVisible());
+        QVERIFY(ins->isVisible());
+        // the panel starts locked: no Inspector until Arrange; Widgets stays (On panel works
+        // without Arrange)
+        click_pill(*w, ModePill::Part::Panel);
+        QVERIFY(widgets->isVisible());
+        QVERIFY(!ins->isVisible());
+        w->trigger("view.run_mode");
+        QVERIFY(w->panel_canvas()->arrange);
+        QVERIFY(ins->isVisible());
+        QVERIFY(!pal->isVisible()); // the patch's palette belongs to the patch mode
+        w->trigger("view.run_mode");
+        QVERIFY(widgets->isVisible());
+        QVERIFY(!ins->isVisible());
+        // a window closed by hand stays closed after unlocking
+        click_pill(*w, ModePill::Part::Patch);
+        QVERIFY(pal->isVisible());
+        w->trigger("view.palette");
+        QVERIFY(!pal->isVisible());
+        w->trigger("view.run_mode");
+        w->trigger("view.run_mode");
+        QVERIFY(!pal->isVisible());
+    }
+
     void ctrl_e_arranges_and_locks_the_panel_and_arrange_creates_nothing()
     {
         auto w = window();

@@ -113,6 +113,10 @@ private:
     void apply_layouts();
     void show_window(FloatingWindow *w, bool on);
     void apply_mode();
+    /// The patch (run mode) or the panel (out of Arrange) is locked.
+    bool locked() const;
+    /// Palette and Inspector are not available while the canvas is locked.
+    void apply_lock();
     void teardown_panel();
     void toggle_panel_arrange();
     QString layout_key(const FloatingWindow *w) const;
