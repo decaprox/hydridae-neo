@@ -2,7 +2,12 @@
 
 #include <cstdlib>
 
+#include <string_view>
+
 #include "hy/nodes_std/nodes_std.hpp"
+#ifdef HYD_WITH_PLUGINS
+#include "hy/plugin/host.hpp"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -35,10 +40,47 @@ std::vector<fs::path> lib_dirs(const std::vector<fs::path> &given)
     return dirs;
 }
 
-Loaded build_registry(const std::vector<fs::path> &dirs)
+std::vector<fs::path> plugin_paths(const std::vector<fs::path> &given)
+{
+    if (!given.empty())
+        return given;
+    std::vector<fs::path> out;
+    const char *env = std::getenv("HYDRIDAE_PLUGINS");
+    if (!env)
+        return out;
+    std::string_view rest(env);
+    while (!rest.empty()) {
+        const auto colon = rest.find(':');
+        const std::string_view part = rest.substr(0, colon);
+        if (!part.empty())
+            out.emplace_back(part);
+        if (colon == std::string_view::npos)
+            break;
+        rest.remove_prefix(colon + 1);
+    }
+    return out;
+}
+
+Loaded build_registry(const std::vector<fs::path> &dirs, const std::vector<fs::path> &plugins)
 {
     Loaded l;
     nodes_std::register_all(l.registry);
+#ifdef HYD_WITH_PLUGINS
+    for (const fs::path &path : plugins) {
+        auto info = plugin::load(l.registry, path);
+        if (!info) {
+            l.problems.push_back(info.error());
+            continue;
+        }
+        for (const std::string &name : info->skipped)
+            l.problems.push_back(path.string() + ": node type `" + name +
+                                 "` already exists and is skipped");
+        l.plugins.push_back({info->path, info->name, info->version, info->types});
+    }
+#else
+    if (!plugins.empty())
+        l.problems.emplace_back("built without plugin support: --plugin is ignored");
+#endif
     if (!dirs.empty()) {
         // Python libraries (`.py`) come with M7; for now they are ignored, as in a build without
         // it.

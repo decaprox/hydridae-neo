@@ -3,6 +3,11 @@
 add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp)
 target_include_directories(hyd_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core PRIVATE hy_warnings)
+# Plugins (07 §2): only when the loader is built (HY_WITH_PLUGINS).
+if(TARGET hy_plugin_api)
+  target_link_libraries(hyd_lib PUBLIC hy::plugin_api)
+  target_compile_definitions(hyd_lib PUBLIC HYD_WITH_PLUGINS)
+endif()
 
 add_executable(hyd main.cpp)
 target_link_libraries(hyd PRIVATE hyd_lib hy_warnings)
@@ -26,8 +31,12 @@ if(BUILD_TESTING)
   # The binary on the examples: exit codes and texts of check, fmt, libs and list-nodes.
   find_program(HY_BASH bash)
   if(HY_BASH)
+    set(_hyd_cli_plugin "")
+    if(TARGET hy_plugin_example)
+      set(_hyd_cli_plugin $<TARGET_FILE:hy_plugin_example>)
+    endif()
     add_test(NAME hyd.cli COMMAND ${HY_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.sh
-             $<TARGET_FILE:hyd> ${CMAKE_SOURCE_DIR})
+             $<TARGET_FILE:hyd> ${CMAKE_SOURCE_DIR} ${_hyd_cli_plugin})
     set_tests_properties(hyd.cli PROPERTIES LABELS "core;conformance")
   endif()
 

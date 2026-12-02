@@ -40,7 +40,8 @@ std::expected<DocsResult, std::string> docs(const Registry &registry,
                                             const std::optional<std::filesystem::path> &patches);
 
 /// `hyd libs`: the search path, libraries, loose abstractions and problems.
-std::string describe_libs(const std::vector<std::filesystem::path> &dirs);
+std::string describe_libs(const std::vector<std::filesystem::path> &dirs,
+                          const std::vector<std::filesystem::path> &plugins = {});
 
 /// `hyd list-nodes [--category]`.
 std::string list_nodes(const Registry &registry, const std::optional<std::string> &category);

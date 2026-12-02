@@ -126,9 +126,9 @@ std::expected<DocsResult, std::string> docs(const Registry &registry,
     return r;
 }
 
-std::string describe_libs(const std::vector<fs::path> &dirs)
+std::string describe_libs(const std::vector<fs::path> &dirs, const std::vector<fs::path> &plugins)
 {
-    const Loaded loaded = build_registry(dirs);
+    const Loaded loaded = build_registry(dirs, plugins);
     std::string out;
     if (dirs.empty()) {
         out += "no library directories: use --lib DIR, HYDRIDAE_LIB_PATH or ./libs\n";
@@ -162,6 +162,11 @@ std::string describe_libs(const std::vector<fs::path> &dirs)
     }
     if (!loose.empty())
         out += "\nabstractions:\n" + loose;
+    for (const PluginRecord &p : loaded.plugins) {
+        out += "\nplugin " + p.name + " " + p.version + " (" + p.path.string() + ")\n";
+        for (const std::string &t : p.types)
+            out += "  " + t + "\n";
+    }
     for (const std::string &p : loaded.problems)
         out += "\nwarning: " + p + "\n";
     return out;

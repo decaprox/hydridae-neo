@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end checks of the `hyd` binary: exit codes and texts of check/fmt/libs/list-nodes on the
-# examples. Usage: cli.sh HYD SOURCE_DIR
+# examples. Usage: cli.sh HYD SOURCE_DIR [EXAMPLE_PLUGIN]
 set -u
 HYD="$1"
 SRC="$2"
+PLUGIN="${3:-}"
 cd "$SRC" || exit 2
 fail=0
 expect() { # expect <description> <condition...>
@@ -47,5 +48,21 @@ expect "libs lists an abstraction" contains "$out" "mathx/tally"
 out="$("$HYD" list-nodes --category math 2>/dev/null)"
 expect "list-nodes has math" contains "$out" "[math]"
 expect "list-nodes filters" test -z "$(echo "$out" | grep '^\[ui\]')"
+
+# plugins (07 §2): --plugin, HYDRIDAE_PLUGINS, a file that is not a plugin
+if [ -n "$PLUGIN" ]; then
+  out="$("$HYD" libs --plugin "$PLUGIN" 2>&1)"
+  expect "libs lists the plugin: [$out]" contains "$out" "plugin example 0.1.0 ($PLUGIN)"
+  expect "libs lists its types" contains "$out" "  example.scale"
+  out="$(HYDRIDAE_PLUGINS="$PLUGIN" "$HYD" list-nodes --category example 2>&1)"
+  expect "HYDRIDAE_PLUGINS: [$out]" contains "$out" "example.metro [period-ms=100]"
+  cat > "$tmp/plug.hyp" <<'JSON'
+{"format":"hydridae.patch","version":2,"nodes":[{"id":1,"type":"example.scale","args":[2],"pos":[0,0]}],"connections":[]}
+JSON
+  expect "check with the plugin is 0" test "$(rc "$HYD" check "$tmp/plug.hyp" --plugin "$PLUGIN")" = 0
+  expect "check without it is 1" test "$(rc "$HYD" check "$tmp/plug.hyp")" = 1
+  out="$("$HYD" libs --plugin "$tmp/plug.hyp" 2>&1)"
+  expect "a file that is not a library is a warning: [$out]" contains "$out" "warning: $tmp/plug.hyp: "
+fi
 
 exit $fail

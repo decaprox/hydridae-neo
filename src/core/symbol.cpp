@@ -43,9 +43,16 @@ private:
 
 Interner &interner()
 {
+#ifdef HY_CORE_IN_PLUGIN
+    // The plugin's own copy of the core (ADR-0014): destroyed when the plugin is unloaded, so
+    // that a reload does not leave the old table behind.
+    static Interner instance;
+    return instance;
+#else
     // Never destroyed: symbols may be used from static destructors.
     static Interner *const instance = new Interner;
     return *instance;
+#endif
 }
 
 const std::string *empty_entry()

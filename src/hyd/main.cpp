@@ -18,6 +18,9 @@
 #include "commands.hpp"
 #include "hy/engine/engine.hpp"
 #include "libs.hpp"
+#ifdef HYD_WITH_PLUGINS
+#include "hy/plugin/host.hpp"
+#endif
 #include "trace.hpp"
 
 namespace fs = std::filesystem;
@@ -56,7 +59,9 @@ constexpr const char *usage =
     "Options:\n"
     "  --lib DIR    Directory with libraries and abstractions (repeatable; also "
     "HYDRIDAE_LIB_PATH)\n"
-    "  --plugin F   Plugin (not supported yet; ignored)\n"
+    "  --plugin F   Plugin: a shared library with node types (repeatable; also "
+    "HYDRIDAE_PLUGINS,\n"
+    "               separated by `:`). Native code, unsandboxed: load only your own\n"
     "  -h, --help   Print help\n"
     "  -V, --version\n";
 
@@ -65,6 +70,7 @@ struct Args
     std::string command;
     std::vector<std::string> positional;
     std::vector<fs::path> libs;
+    std::vector<fs::path> plugins;
     std::optional<std::string> duration, until, script, wall_base, category, out, patches, listen,
         root, token;
     bool viewers_control = false;
@@ -110,6 +116,8 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
         } else if (arg == "--plugin") {
             std::optional<std::string> v;
             err = take(v);
+            if (v)
+                a.plugins.emplace_back(*v);
         } else if (arg == "--duration") {
             err = take(a.duration);
         } else if (arg == "--until") {
@@ -184,7 +192,33 @@ struct SharedLibs
 {
     std::mutex mutex;
     hy::Libraries libs;
+#ifdef HYD_WITH_PLUGINS
+    hy::plugin::Host plugins; // engine thread only
+#endif
 };
+
+/// Loads the plugins into a running engine, so that they are reloaded when their files change
+/// (ADR-0014). Problems are printed as warnings.
+void load_plugins(SharedLibs &shared, hy::Engine &engine, const std::vector<fs::path> &paths)
+{
+#ifdef HYD_WITH_PLUGINS
+    for (const fs::path &path : paths) {
+        auto info = shared.plugins.load(engine, path);
+        if (!info) {
+            std::fprintf(stderr, "warning: %s\n", info.error().c_str());
+            continue;
+        }
+        for (const std::string &name : info->skipped)
+            std::fprintf(stderr, "warning: %s: node type `%s` already exists and is skipped\n",
+                         path.c_str(), name.c_str());
+    }
+#else
+    (void)shared;
+    (void)engine;
+    if (!paths.empty())
+        std::fprintf(stderr, "warning: built without plugin support: --plugin is ignored\n");
+#endif
+}
 
 /// Polls library files once a second and reloads changed ones on the engine thread (ends with
 /// `g_stop`; `libs` must outlive it).
@@ -202,6 +236,9 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle,
                 const std::lock_guard lock(shared.mutex);
                 changed = shared.libs.changed();
             }
+#ifdef HYD_WITH_PLUGINS
+            changed = changed || !shared.plugins.plugins().empty(); // checked on the engine thread
+#endif
             if (!changed)
                 continue;
             const bool alive = handle.call([&shared, &after](hy::Engine &e) {
@@ -209,6 +246,10 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle,
                 {
                     const std::lock_guard lock(shared.mutex);
                     log = shared.libs.reload_changed(e);
+#ifdef HYD_WITH_PLUGINS
+                    for (std::string &line : shared.plugins.reload_changed(e))
+                        log.push_back(std::move(line));
+#endif
                 }
                 for (std::string &line : log)
                     e.log(std::move(line));
@@ -240,7 +281,9 @@ std::expected<bool, std::string> cmd_run(const Args &a)
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     hy::Engine engine(std::move(loaded.registry), hy::ClockMode::Real);
-    SharedLibs libs{{}, std::move(loaded.abstractions)};
+    SharedLibs libs;
+    libs.libs = std::move(loaded.abstractions);
+    load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
 
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
@@ -299,7 +342,8 @@ std::expected<bool, std::string> cmd_trace(const Args &a)
             return std::unexpected("--probe: " + spec.error());
         opts.probes.push_back(*spec);
     }
-    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    hy::hyd::Loaded loaded =
+        hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     auto text = hy::hyd::run_trace(std::move(loaded.registry), a.positional[0], opts);
@@ -313,7 +357,8 @@ std::expected<bool, std::string> cmd_check(const Args &a)
 {
     if (a.positional.size() != 1)
         return std::unexpected("check: expected one PATCH argument");
-    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    hy::hyd::Loaded loaded =
+        hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     auto r = hy::hyd::check(std::move(loaded.registry), a.positional[0]);
@@ -336,7 +381,8 @@ std::expected<bool, std::string> cmd_fmt(const Args &a)
 
 std::expected<bool, std::string> cmd_docs(const Args &a)
 {
-    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    hy::hyd::Loaded loaded =
+        hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     std::optional<fs::path> out, patches;
@@ -354,13 +400,16 @@ std::expected<bool, std::string> cmd_docs(const Args &a)
 
 std::expected<bool, std::string> cmd_libs(const Args &a)
 {
-    std::fputs(hy::hyd::describe_libs(hy::hyd::lib_dirs(a.libs)).c_str(), stdout);
+    std::fputs(
+        hy::hyd::describe_libs(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins)).c_str(),
+        stdout);
     return true;
 }
 
 std::expected<bool, std::string> cmd_list_nodes(const Args &a)
 {
-    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    hy::hyd::Loaded loaded =
+        hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     std::fputs(hy::hyd::list_nodes(loaded.registry, a.category).c_str(), stdout);
@@ -396,7 +445,9 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     hy::Engine engine(std::move(loaded.registry), hy::ClockMode::Real);
-    SharedLibs libs{{}, std::move(loaded.abstractions)};
+    SharedLibs libs;
+    libs.libs = std::move(loaded.abstractions);
+    load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
     hy::hub::Hub hub(hy::hub::HubConfig{root, "0.1.0", a.viewers_control}, engine);
 
     if (!a.positional.empty()) {
