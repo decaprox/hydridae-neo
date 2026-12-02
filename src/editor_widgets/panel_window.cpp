@@ -1,14 +1,20 @@
 #include "hy/editor_widgets/panel_window.hpp"
 
+#include <cmath>
+
+#include <QCloseEvent>
 #include <QContextMenuEvent>
+#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QShortcut>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include "hy/editor_widgets/widgets_draw.hpp"
 
@@ -38,11 +44,36 @@ PanelView::PanelView(Editor &editor, PanelCanvas &canvas, QWidget *parent)
 {
     setMinimumSize(240, 160);
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
 }
 
 void PanelView::set_look(const Look &look)
 {
     look_ = look;
+    update();
+}
+
+void PanelView::set_present(bool on)
+{
+    present_ = on;
+    pc_->present = on;
+    if (on) {
+        pc_->arrange = false;
+        pc_->selected.reset();
+    }
+    fit();
+    update();
+}
+
+void PanelView::fit()
+{
+    pc_->fit({static_cast<float>(width()), static_cast<float>(height())},
+             present_ ? 0.0f : ruler_margin);
+}
+
+void PanelView::resizeEvent(QResizeEvent *)
+{
+    fit();
     update();
 }
 
@@ -53,20 +84,44 @@ void PanelView::refresh()
     update();
 }
 
+namespace {
+QColor qcol(Rgba c, int alpha = -1)
+{
+    return QColor(c.r, c.g, c.b, alpha < 0 ? c.a : alpha);
+}
+} // namespace
+
 void PanelView::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), QColor(look_.bg.r, look_.bg.g, look_.bg.b));
-    if (pc_->arrange) { // arranging: a grid under the widgets, like the patch canvas
-        const QColor g(look_.grid_major.r, look_.grid_major.g, look_.grid_major.b,
-                       look_.grid_major.a);
-        p.setPen(QPen(g, 1));
-        for (int x = static_cast<int>(panel_margin) % 20; x < width(); x += 20)
-            p.drawLine(x, 0, x, height());
-        for (int y = static_cast<int>(panel_margin) % 20; y < height(); y += 20)
-            p.drawLine(0, y, width(), y);
+    fit();
+    const double z = static_cast<double>(pc_->zoom);
+    const Vec2 sheet = pc_->sheet_size();
+    const Vec2 s0 = pc_->to_screen({0, 0}), s1 = pc_->to_screen(sheet);
+    const QRectF sheet_r(static_cast<qreal>(s0.x), static_cast<qreal>(s0.y),
+                         static_cast<qreal>(s1.x - s0.x), static_cast<qreal>(s1.y - s0.y));
+    if (present_) { // the sheet and nothing else: the colour of the canvas all over
+        p.fillRect(rect(), qcol(look_.bg));
+    } else { // the desk is the colour of the windows, the sheet the colour of the canvas
+        p.fillRect(rect(), qcol(look_.panel));
+        p.fillRect(sheet_r, qcol(look_.bg));
+        p.setPen(QPen(qcol(look_.border), 1));
+        p.drawRect(sheet_r.adjusted(0, 0, -1, -1));
+        draw_rulers(p);
     }
+    if (pc_->arrange) { // arranging: a grid of dots on the sheet, a step of 20 panel units
+        const double step = static_cast<double>(panel_grid) * z;
+        if (step >= 6) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(qcol(look_.border));
+            for (double y = sheet_r.top() + step; y < sheet_r.bottom() - 1; y += step)
+                for (double x = sheet_r.left() + step; x < sheet_r.right() - 1; x += step)
+                    p.drawRect(QRectF(x - 0.75, y - 0.75, 1.5, 1.5));
+        }
+    }
+    p.save();
+    p.setClipRect(present_ ? QRectF(rect()) : sheet_r.adjusted(-4, -4, 4, 4));
     flash_.reset_round();
     for (const NodeView *n : pc_->panel_nodes()) {
         Rect r = pc_->rect_of(*n);
@@ -74,28 +129,28 @@ void PanelView::paintEvent(QPaintEvent *)
             r = *live;
         const bool sel = pc_->arrange && pc_->selected == n->id;
         const Value *st = ed_->session().widget_state(n->id);
-        draw_widget(p, *n, qr(r), st, look_, 1.0, sel,
+        draw_widget(p, *n, qr(r), st, look_, z, sel,
                     n->widget && (*n->widget == "button" || *n->widget == "message")
                         ? flash_.level(n->id.v, st)
                         : 0.0);
         if (pc_->arrange && !sel) { // every widget shows its frame, so that it can be grabbed
             p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(QColor(look_.selection.r, look_.selection.g, look_.selection.b, 120), 1,
-                          Qt::DashLine));
+            p.setPen(QPen(qcol(look_.selection, 120), 1, Qt::DashLine));
             p.drawRect(qr(r).adjusted(-2, -2, 2, 2));
         }
         if (sel) {
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(look_.selection.r, look_.selection.g, look_.selection.b));
+            p.setBrush(qcol(look_.selection));
             p.drawRect(QRectF(static_cast<qreal>(r.right() - 7), static_cast<qreal>(r.bottom() - 7),
                               7, 7));
         }
     }
-    if (hint_) { // which mode: the same words as the patch canvas
+    p.restore();
+    if (hint_ && !present_) { // which mode: the words of the patch canvas, for the window alone
         QFont f = font();
         f.setPointSizeF(8);
         p.setFont(f);
-        p.setPen(QColor(look_.weak.r, look_.weak.g, look_.weak.b, look_.weak.a));
+        p.setPen(qcol(look_.weak));
         p.drawText(rect().adjusted(8, 4, -8, 0), Qt::AlignTop | Qt::AlignRight,
                    pc_->arrange ? QStringLiteral("arrange  (Ctrl+E to lock)")
                                 : QStringLiteral("locked  (Ctrl+E to arrange)"));
@@ -104,23 +159,66 @@ void PanelView::paintEvent(QPaintEvent *)
         QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
 }
 
+// The rulers: a line with a tick at each end above and left of the sheet, and the size of the sheet
+// in panel units on it ("600 px" over the top, "400 px" rotated on the left).
+void PanelView::draw_rulers(QPainter &p)
+{
+    const Vec2 sheet = pc_->sheet_size();
+    const Vec2 s0 = pc_->to_screen({0, 0}), s1 = pc_->to_screen(sheet);
+    const double gap = 15, tick = 4;
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QPen(qcol(look_.dim), 1));
+    const double y = static_cast<double>(s0.y) - gap, x = static_cast<double>(s0.x) - gap;
+    p.drawLine(QPointF(static_cast<qreal>(s0.x), y), QPointF(static_cast<qreal>(s1.x), y));
+    p.drawLine(QPointF(static_cast<qreal>(s0.x), y - tick),
+               QPointF(static_cast<qreal>(s0.x), y + tick));
+    p.drawLine(QPointF(static_cast<qreal>(s1.x), y - tick),
+               QPointF(static_cast<qreal>(s1.x), y + tick));
+    p.drawLine(QPointF(x, static_cast<qreal>(s0.y)), QPointF(x, static_cast<qreal>(s1.y)));
+    p.drawLine(QPointF(x - tick, static_cast<qreal>(s0.y)),
+               QPointF(x + tick, static_cast<qreal>(s0.y)));
+    p.drawLine(QPointF(x - tick, static_cast<qreal>(s1.y)),
+               QPointF(x + tick, static_cast<qreal>(s1.y)));
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    f.setPixelSize(10);
+    p.setFont(f);
+    p.setPen(qcol(look_.dim));
+    const QString w = QStringLiteral("%1 px").arg(static_cast<int>(sheet.x));
+    const QString h = QStringLiteral("%1 px").arg(static_cast<int>(sheet.y));
+    p.drawText(QRectF(static_cast<qreal>(s0.x), y - 16, static_cast<qreal>(s1.x - s0.x), 14),
+               Qt::AlignHCenter | Qt::AlignBottom, w);
+    p.translate(x - 8, (static_cast<double>(s0.y) + static_cast<double>(s1.y)) / 2);
+    p.rotate(-90);
+    p.drawText(QRectF(-60, -12, 120, 14), Qt::AlignHCenter | Qt::AlignBottom, h);
+    p.restore();
+}
+
+void PanelView::wheelEvent(QWheelEvent *e)
+{
+    // a notch zooms by 10 %; the point under the pointer stays where it is
+    const double notches = e->angleDelta().y() / 120.0;
+    if (notches == 0)
+        return;
+    pc_->zoom_at(v2(e->position()), static_cast<float>(std::pow(1.1, notches)));
+    update();
+    e->accept();
+}
+
 void PanelView::contextMenuEvent(QContextMenuEvent *e)
 {
+    // Arrange: take the widget under the pointer off the panel (nothing is created here: a widget
+    // gets on the panel from the patch, with the flag On panel)
     if (!pc_->arrange || !ed_->session().can_edit())
         return;
-    QMenu menu(this);
-    QMenu *add = menu.addMenu(QStringLiteral("New widget"));
-    for (const char *k :
-         {"button", "message", "toggle",    "number", "slider", "knob",    "textedit",
-          "menu",   "radio",   "display",   "led",    "gauge",  "bar",     "chart",
-          "plot",   "xy",      "histogram", "scope",  "table",  "textlog", "logic"})
-        add->addAction(QString::fromLatin1(k), this, [this, k] { pc_->new_widget(k); });
     if (const auto *n = pc_->widget_at(v2(e->pos()))) {
         const NodeId id = n->id;
+        QMenu menu(this);
         menu.addAction(QStringLiteral("Remove from panel"), this,
                        [this, id] { pc_->remove_from_panel(id); });
+        menu.exec(e->globalPos());
     }
-    menu.exec(e->globalPos());
 }
 
 void PanelView::mousePressEvent(QMouseEvent *e)
@@ -179,116 +277,45 @@ void PanelView::open_number_editor()
 
 // ------------------------------------------------------------------ PanelWindow
 
-PanelWindow::PanelWindow(Editor &editor, QWidget *parent)
+PanelWindow::PanelWindow(PanelView *view, QWidget *parent)
     : QWidget(parent, Qt::Window)
-    , ed_(&editor)
-    , canvas_(editor)
-    , view_(new PanelView(editor, canvas_, this))
-    , controls_(new QWidget(this))
-    , arrange_(new QCheckBox(QStringLiteral("Arrange  Ctrl+E"), controls_))
-    , list_(new QListWidget(controls_))
-    , kinds_(new QComboBox(controls_))
-    , new_(new QPushButton(QStringLiteral("New widget"), controls_))
-    , toggle_(new QPushButton(QStringLiteral("put on panel / remove"), controls_))
+    , view_(view)
 {
     setWindowTitle(QStringLiteral("Panel"));
     resize(720, 480);
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    auto *row = new QHBoxLayout(controls_);
-    row->setContentsMargins(6, 4, 6, 4);
-    row->addWidget(arrange_);
-    row->addWidget(kinds_);
-    row->addWidget(new_);
-    row->addWidget(list_, 1);
-    row->addWidget(toggle_);
-    list_->setMaximumHeight(70);
-    for (const char *k :
-         {"button", "message", "toggle",    "number", "slider", "knob",    "textedit",
-          "menu",   "radio",   "display",   "led",    "gauge",  "bar",     "chart",
-          "plot",   "xy",      "histogram", "scope",  "table",  "textlog", "logic"})
-        kinds_->addItem(QString::fromLatin1(k));
-    root->addWidget(controls_);
-    root->addWidget(view_, 1);
-
-    connect(arrange_, &QCheckBox::toggled, this, [this](bool on) {
-        canvas_.arrange = on && ed_->session().can_edit();
-        if (!canvas_.arrange)
-            canvas_.selected.reset();
-        new_->setEnabled(canvas_.arrange);
-        toggle_->setEnabled(canvas_.arrange);
-        view_->update();
-    });
+    root->addWidget(view_);
+    view_->set_mode_hint(true); // this window has no switch: the corner says the mode
     // Ctrl+E locks and unlocks the panel, wherever the focus is in this window
     auto *sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+E")), this);
     sc->setContext(Qt::WindowShortcut);
-    connect(sc, &QShortcut::activated, this, [this] { toggle_arrange(); });
-    connect(new_, &QPushButton::clicked, this,
-            [this] { canvas_.new_widget(kinds_->currentText().toStdString()); });
-    connect(toggle_, &QPushButton::clicked, this, [this] {
-        const auto *item = list_->currentItem();
-        if (!item)
-            return;
-        const NodeId id{item->data(Qt::UserRole).toUInt()};
-        const NodeView *n = ed_->session().snapshot.node(id);
-        if (n && n->panel)
-            canvas_.remove_from_panel(id);
-        else
-            canvas_.put_on_panel(id);
-    });
-    refresh();
+    connect(sc, &QShortcut::activated, this, [this] { Q_EMIT toggle_arrange_requested(); });
 }
 
-void PanelWindow::toggle_arrange()
+PanelView *PanelWindow::release_view()
 {
-    if (present_ || !arrange_->isEnabled())
-        return;
-    arrange_->setChecked(!arrange_->isChecked());
-}
-
-void PanelWindow::set_look(const Look &look)
-{
-    view_->set_look(look);
-}
-
-void PanelWindow::refresh()
-{
-    const bool edit = ed_->session().can_edit();
-    arrange_->setEnabled(edit);
-    if (!edit && canvas_.arrange) {
-        canvas_.arrange = false;
-        arrange_->setChecked(false);
+    PanelView *v = view_;
+    view_ = nullptr;
+    if (v) {
+        layout()->removeWidget(v);
+        v->setParent(nullptr);
+        v->set_mode_hint(false);
     }
-    new_->setEnabled(canvas_.arrange);
-    toggle_->setEnabled(canvas_.arrange);
-    // the list of the patch's widgets: those on the panel are marked
-    const int row = list_->currentRow();
-    list_->clear();
-    for (const NodeView &n : ed_->session().snapshot.nodes) {
-        if (!n.widget)
-            continue;
-        auto *it = new QListWidgetItem((n.panel ? QStringLiteral("✓ ") : QStringLiteral("  ")) +
-                                       QString::fromStdString(n.text));
-        it->setData(Qt::UserRole, n.id.v);
-        list_->addItem(it);
-    }
-    if (row >= 0 && row < list_->count())
-        list_->setCurrentRow(row);
-    view_->refresh();
+    return v;
 }
 
 void PanelWindow::set_present(bool on)
 {
     present_ = on;
-    controls_->setVisible(!on);
+    if (!view_)
+        return;
+    view_->set_present(on);
     view_->set_mode_hint(!on);
-    if (on) {
-        canvas_.arrange = false;
-        arrange_->setChecked(false);
+    if (on)
         showFullScreen();
-    } else {
+    else
         showNormal();
-    }
 }
 
 void PanelWindow::keyPressEvent(QKeyEvent *e)
@@ -300,6 +327,13 @@ void PanelWindow::keyPressEvent(QKeyEvent *e)
     } else {
         QWidget::keyPressEvent(e);
     }
+}
+
+void PanelWindow::closeEvent(QCloseEvent *e)
+{
+    // closing the window of the panel puts the panel back in the main window
+    e->ignore();
+    Q_EMIT attach_requested();
 }
 
 } // namespace hy::editor_widgets

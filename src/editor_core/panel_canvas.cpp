@@ -18,8 +18,68 @@ std::vector<const NodeView *> PanelCanvas::panel_nodes() const
 
 Rect PanelCanvas::rect_of(const NodeView &n) const
 {
-    return {panel_margin + n.panel->pos[0] + pan.x, panel_margin + n.panel->pos[1] + pan.y,
-            n.panel->size[0], n.panel->size[1]};
+    return {origin.x + pan.x + n.panel->pos[0] * zoom, origin.y + pan.y + n.panel->pos[1] * zoom,
+            n.panel->size[0] * zoom, n.panel->size[1] * zoom};
+}
+
+Vec2 PanelCanvas::to_screen(Vec2 p) const
+{
+    return {origin.x + pan.x + p.x * zoom, origin.y + pan.y + p.y * zoom};
+}
+
+Vec2 PanelCanvas::to_panel(Vec2 s) const
+{
+    return {(s.x - origin.x - pan.x) / zoom, (s.y - origin.y - pan.y) / zoom};
+}
+
+Vec2 PanelCanvas::sheet_size() const
+{
+    float w = min_sheet_w, h = min_sheet_h;
+    for (const NodeView *n : panel_nodes()) {
+        w = std::max(w, n->panel->pos[0] + n->panel->size[0] + 2 * panel_margin);
+        h = std::max(h, n->panel->pos[1] + n->panel->size[1] + 2 * panel_margin);
+    }
+    return {w, h};
+}
+
+void PanelCanvas::fit(Vec2 view, float margin)
+{
+    view_ = view;
+    margin_ = margin;
+    const Vec2 sheet = sheet_size();
+    const float m = present ? 0 : margin, far = present ? 0 : 16;
+    const float aw = std::max(1.0f, view.x - m - far), ah = std::max(1.0f, view.y - m - far);
+    const float base = std::clamp(std::min(aw / sheet.x, ah / sheet.y), 0.05f, 8.0f);
+    zoom = base * user_zoom;
+    origin = {m + (aw - sheet.x * zoom) / 2, m + (ah - sheet.y * zoom) / 2};
+}
+
+void PanelCanvas::zoom_at(Vec2 screen, float factor)
+{
+    const Vec2 p = to_panel(screen); // the point of the panel under the pointer
+    user_zoom = std::clamp(user_zoom * factor, 0.25f, 8.0f);
+    fit(view_, margin_);
+    const Vec2 now = to_screen(p);
+    pan.x += screen.x - now.x;
+    pan.y += screen.y - now.y;
+}
+
+std::vector<WidgetRow> PanelCanvas::widget_rows() const
+{
+    std::vector<WidgetRow> out;
+    for (const NodeView &n : ed_->session().snapshot.nodes) {
+        if (!n.widget || *n.widget == "note")
+            continue;
+        WidgetRow r;
+        r.id = n.id;
+        r.kind = *n.widget;
+        r.text = n.text;
+        if (const auto it = n.attrs.find("label"); it != n.attrs.end())
+            r.label = to_string(it->second);
+        r.on_panel = n.panel.has_value();
+        out.push_back(std::move(r));
+    }
+    return out;
 }
 
 std::optional<Rect> PanelCanvas::live_rect(const NodeView &n) const
@@ -31,8 +91,11 @@ std::optional<Rect> PanelCanvas::live_rect(const NodeView &n) const
         r.x += drag.now.x - drag.start.x;
         r.y += drag.now.y - drag.start.y;
     } else {
-        r.w = std::max(drag.base_size.x + drag.now.x - drag.start.x, min_widget_side);
-        r.h = std::max(drag.base_size.y + drag.now.y - drag.start.y, min_widget_side);
+        // the size is in panel units: the screen distance is scaled back
+        r.w =
+            std::max(drag.base_size.x + (drag.now.x - drag.start.x) / zoom, min_widget_side) * zoom;
+        r.h =
+            std::max(drag.base_size.y + (drag.now.y - drag.start.y) / zoom, min_widget_side) * zoom;
     }
     return r;
 }
@@ -68,12 +131,15 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click)
     if (arrange && ed_->session().can_edit()) {
         if (!n) {
             selected.reset();
+            ed_->clear_selection();
             drag = {Drag::Kind::Pan, pos, pos, pan, {}, {}};
             return;
         }
         selected = n->id;
         const Rect r = rect_of(*n);
         const bool corner = pos.x >= r.right() - 8 && pos.y >= r.bottom() - 8;
+        // what is selected on the panel is selected for the inspector too
+        ed_->selection = {n->id};
         drag = {corner ? Drag::Kind::Resize : Drag::Kind::Move,
                 pos,
                 pos,
@@ -89,7 +155,7 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click)
         return;
     }
     const Value *state = ed_->session().widget_state(n->id);
-    gesture_.emplace(*n->widget, rect_of(*n), 1.0f, n->attrs, n->args.size(),
+    gesture_.emplace(*n->widget, rect_of(*n), zoom, n->attrs, n->args.size(),
                      state ? *state : Value::bang(), pos);
     gesture_node_ = n->id;
     if (const auto v = gesture_->on_press())
@@ -120,8 +186,10 @@ void PanelCanvas::release(Vec2 pos)
     }
     const Drag d = std::exchange(drag, {});
     drag.now = pos;
-    const float dx = pos.x - d.start.x, dy = pos.y - d.start.y;
-    if (d.kind == Drag::Kind::Move && (std::fabs(dx) > 0.5f || std::fabs(dy) > 0.5f)) {
+    // the screen distance in panel units
+    const float dx = (pos.x - d.start.x) / zoom, dy = (pos.y - d.start.y) / zoom;
+    if (d.kind == Drag::Kind::Move &&
+        (std::fabs(dx) * zoom > 0.5f || std::fabs(dy) * zoom > 0.5f)) {
         const NodeView *n = ed_->session().snapshot.node(d.node);
         if (n && n->panel)
             ed_->session().req(protocol::req::SetPanel{
@@ -151,7 +219,7 @@ void PanelCanvas::commit_number_edit(const std::string &text)
 
 bool PanelCanvas::put_on_panel(NodeId id)
 {
-    if (!arrange || !ed_->session().can_edit() || !ed_->session().snapshot.scope.empty())
+    if (!ed_->session().can_edit() || !ed_->session().snapshot.scope.empty())
         return false;
     const NodeView *n = ed_->session().snapshot.node(id);
     if (!n || !n->widget || n->panel)
@@ -163,21 +231,9 @@ bool PanelCanvas::put_on_panel(NodeId id)
 
 bool PanelCanvas::remove_from_panel(NodeId id)
 {
-    if (!arrange || !ed_->session().can_edit())
+    if (!ed_->session().can_edit())
         return false;
     ed_->session().req(protocol::req::SetPanel{id, std::nullopt});
-    return true;
-}
-
-bool PanelCanvas::new_widget(const std::string &kind)
-{
-    if (!arrange || !ed_->session().can_edit() || !ed_->session().snapshot.scope.empty())
-        return false;
-    const Vec2 size = widget_default_size(kind, {}, {});
-    if (size.x == 0)
-        return false;
-    ed_->session().request(protocol::req::CreateNode{kind, {0, 0}},
-                           client::Pending{client::Pending::Kind::OnPanel, {size.x, size.y}});
     return true;
 }
 

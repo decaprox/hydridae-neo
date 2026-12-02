@@ -464,6 +464,34 @@ private Q_SLOTS:
                 w->palette()->search_field()->setText("");
                 QTest::qWait(50);
             }
+            if (!dir.isEmpty()) { // the panel mode, arranged: N2 / O2 of the mock-up
+                float x = 30;
+                for (const auto &n : w->session()->snapshot.nodes)
+                    if (n.ty == "knob" || n.ty == "chart" || n.ty == "led" || n.ty == "slider") {
+                        const bool big = n.ty == "chart";
+                        w->session()->req(protocol::req::SetPanel{
+                            n.id, PanelPlacement{{x, big ? 130.0f : 30.0f},
+                                                 big ? std::array<float, 2>{420, 200}
+                                                     : std::array<float, 2>{
+                                                           n.ty == "slider" ? 140.0f : 70.0f,
+                                                           n.ty == "slider" ? 22.0f : 70.0f}}});
+                        x += big ? 0 : 90;
+                    }
+                w->poll();
+                w->poll();
+                w->set_mode(ModePill::Mode::Panel);
+                if (!w->panel_canvas()->arrange)
+                    w->trigger("view.run_mode");
+                for (const auto &n : w->session()->snapshot.nodes)
+                    if (n.ty == "knob")
+                        w->panel_canvas()->selected = n.id;
+                w->poll();
+                QTest::qWait(150);
+                check(w.get(), "panel-mode");
+                w->set_mode(ModePill::Mode::Patch);
+                w->poll();
+                QTest::qWait(50);
+            }
             check(w.get(), "main");
             check(w->view(), "patch");
             check(w->inspector(), "inspector");
@@ -650,77 +678,317 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(nodes[8].ty), QString("led"));
     }
 
-    void ctrl_e_locks_and_unlocks_the_panel()
+    // ------------------------------------------------------------------ the panel mode (M12-04)
+
+    static void click_pill(MainWindow &w, ModePill::Part part)
     {
-        auto w = window();
-        w->trigger("view.panel");
-        PanelWindow *pw = w->panel_window();
-        QVERIFY(!pw->canvas().arrange);
-        pw->toggle_arrange();
-        QVERIFY(pw->canvas().arrange);
-        QVERIFY(pw->arrange_box()->isChecked());
-        pw->toggle_arrange();
-        QVERIFY(!pw->canvas().arrange);
-        // the shortcut Ctrl+E of the panel window (the offscreen platform does not route keys to
-        // inactive windows: fire it as the key would)
-        const auto shortcuts = pw->findChildren<QShortcut *>();
-        QVERIFY(!shortcuts.isEmpty());
-        QCOMPARE(shortcuts.front()->key(), QKeySequence("Ctrl+E"));
-        shortcuts.front()->activated();
-        QVERIFY(pw->canvas().arrange);
+        QTest::mouseClick(w.mode_pill(), Qt::LeftButton, {},
+                          w.mode_pill()->part_rect(part).center());
     }
 
-    void the_panel_window_operates_and_arranges_widgets()
+    void panel_is_a_mode_of_the_window_with_windows_of_its_own()
     {
         auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
+        QVERIFY(w->panel_view() != nullptr);
+        QVERIFY(w->palette_window()->isVisible());
+        QVERIFY(!w->widgets_window()->isVisible());
+        click_pill(*w, ModePill::Part::Panel);
+        // the panel fills the same window; no second window
+        QVERIFY(w->mode() == ModePill::Mode::Panel);
+        QVERIFY(w->panel_window() == nullptr);
+        QCOMPARE(w->shell()->stack()->currentWidget(), static_cast<QWidget *>(w->panel_view()));
+        QTRY_COMPARE(w->panel_view()->size(), w->shell()->size());
+        QVERIFY(w->mode_pill()->mode() == ModePill::Mode::Panel);
+        // Widgets instead of Palette, at x = 8, y = 42, 220 wide; the inspector stays
+        QVERIFY(!w->palette_window()->isVisible());
+        QVERIFY(w->widgets_window()->isVisible());
+        QCOMPARE(w->widgets_window()->pos(), QPoint(8, 42));
+        QCOMPARE(w->widgets_window()->width(), 220);
+        QCOMPARE(w->widgets_window()->caption(), QString());
+        QVERIFY(w->inspector_window()->isVisible() || w->inspector_window()->shown());
+        // the inspector has a layout of its own in each mode
+        w->inspector_window()->place(QRect(300, 120, 280, 200));
+        click_pill(*w, ModePill::Part::Patch);
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
+        QCOMPARE(w->shell()->stack()->currentWidget(), static_cast<QWidget *>(w->view()));
+        QVERIFY(w->palette_window()->isVisible());
+        QVERIFY(!w->widgets_window()->isVisible());
+        QVERIFY(w->inspector_window()->x() != 300); // its place in the patch mode
+        QVERIFY(w->settings().layout.contains("panel.inspector"));
+        QCOMPARE(w->settings().layout.at("panel.inspector").x, 300);
+        click_pill(*w, ModePill::Part::Panel);
+        QCOMPARE(w->inspector_window()->pos(), QPoint(300, 120)); // and in the panel mode
+        // closing the Widgets window is not closing the palette
+        click_part(w->widgets_window(), FloatingWindow::Part::Close);
+        QVERIFY(!w->widgets_window()->isVisible());
+        QVERIFY(w->palette_window()->shown());
+        click_pill(*w, ModePill::Part::Patch);
+        QVERIFY(w->palette_window()->isVisible());
+    }
+
+    void the_widgets_window_puts_widgets_on_the_panel_and_takes_them_off()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
         auto &e = *w->editor();
         e.add_object("toggle", {0, 0});
         w->poll();
         const NodeId t = *e.selection.begin();
-        w->trigger("view.panel");
-        PanelWindow *pw = w->panel_window();
-        QVERIFY(pw != nullptr);
-        QVERIFY(pw->isVisible());
-        QVERIFY(pw->arrange_box()->isEnabled());
-        // the toggle is not on the panel yet: the list shows it unmarked
-        QCOMPARE(pw->widget_list()->count(), 1);
-        QVERIFY(!pw->widget_list()->item(0)->text().startsWith(QString::fromUtf8("\u2713")));
-        pw->arrange_box()->setChecked(true);
-        pw->widget_list()->setCurrentRow(0);
-        QTest::mouseClick(pw->toggle_button(), Qt::LeftButton);
+        e.add_object("slider", {0, 60});
         w->poll();
-        pw->refresh();
+        const NodeId sl = *e.selection.begin();
+        e.add_object("print", {0, 120}); // not a widget
+        w->poll();
+        click_pill(*w, ModePill::Part::Panel);
+        w->poll();
+        WidgetsList *list = w->widgets_list();
+        QCOMPARE(list->row_count(), std::size_t{2});
+        QVERIFY(list->checkbox(t) != nullptr && list->checkbox(sl) != nullptr);
+        QVERIFY(!list->checkbox(t)->isChecked());
+        QVERIFY(list->checkbox(t)->isEnabled()); // the editor may flip the flag
+        // the flag puts the widget on the panel; no Arrange needed
+        QVERIFY(!w->panel_canvas()->arrange);
+        list->checkbox(t)->click();
+        w->poll();
+        w->poll();
         QVERIFY(w->session()->snapshot.node(t)->panel.has_value());
-        QVERIFY(pw->widget_list()->item(0)->text().startsWith(QString::fromUtf8("\u2713")));
-        // a new widget is created and put on the panel at once
-        pw->kind_box()->setCurrentText("knob");
-        QTest::mouseClick(pw->new_button(), Qt::LeftButton);
+        QVERIFY(list->checkbox(t)->isChecked());
+        QCOMPARE(w->panel_canvas()->panel_nodes().size(), std::size_t{1});
+        list->checkbox(t)->click();
         w->poll();
         w->poll();
-        int on_panel = 0;
-        for (const auto &n : w->session()->snapshot.nodes)
-            on_panel += n.panel.has_value();
-        QCOMPARE(on_panel, 2);
-        // leave Arrange and operate the toggle with the mouse
-        pw->arrange_box()->setChecked(false);
-        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(1));
+        QVERIFY(!w->session()->snapshot.node(t)->panel.has_value());
+        // a row selects the widget (the inspector shows it); "Go to patch" leaves the mode
+        list->checkbox(sl)->click();
         w->poll();
-        const auto *n = w->session()->snapshot.node(t);
-        const QPoint c(static_cast<int>(panel_margin + n->panel->pos[0] + n->panel->size[0] / 2),
-                       static_cast<int>(panel_margin + n->panel->pos[1] + n->panel->size[1] / 2));
-        QTest::mouseClick(pw->view(), Qt::LeftButton, {}, c);
+        w->poll();
+        QTest::mouseClick(list->row_widget(sl), Qt::LeftButton, {}, QPoint(40, 10));
+        w->poll();
+        QCOMPARE(w->panel_canvas()->selected, std::optional<NodeId>(sl));
+        QVERIFY(e.selection == std::set<NodeId>{sl});
+        QVERIFY(w->inspector_window()->caption().contains("slider"));
+        // the button for notes is there and waits for M12-05
+        QVERIFY(list->note_button() != nullptr);
+        QVERIFY(!list->note_button()->isEnabled());
+        QTest::mouseClick(list->go_button(), Qt::LeftButton);
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
+        // a viewer sees the list but cannot flip the flags
+        auto v = window(protocol::Role::Viewer);
+        click_pill(*v, ModePill::Part::Panel);
+        v->poll();
+        QVERIFY(!v->widgets_list()->checkbox(sl) || !v->widgets_list()->checkbox(sl)->isEnabled());
+    }
+
+    void ctrl_e_arranges_and_locks_the_panel_and_arrange_creates_nothing()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("toggle", {0, 0});
+        w->poll();
+        const NodeId t = *w->editor()->selection.begin();
+        w->session()->place_on_panel(t, {24, 24});
+        w->poll();
+        w->poll();
+        click_pill(*w, ModePill::Part::Panel);
+        auto *pc = w->panel_canvas();
+        // the panel starts locked: the run button is lit, Run mode is checked
+        QVERIFY(!pc->arrange);
+        QVERIFY(w->mode_pill()->run());
+        QVERIFY(w->action("view.run_mode")->isChecked());
+        // the button (and Ctrl+E) arranges: in the panel mode it is the panel's lock
+        QTest::mouseClick(w->mode_pill(), Qt::LeftButton, {},
+                          w->mode_pill()->part_rect(ModePill::Part::Run).center());
+        QVERIFY(pc->arrange);
+        QVERIFY(!w->mode_pill()->run());
+        QVERIFY(!w->editor()->run_mode); // the patch's own lock is untouched
+        w->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        QTest::keyClick(w.get(), Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(!pc->arrange);
+        QVERIFY(w->mode_pill()->run());
+        QTest::keyClick(w.get(), Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(pc->arrange);
+        // the right button offers only "Remove from panel": nothing is created from the panel
+        QTRY_VERIFY(w->panel_view()->width() > 300);
+        const Rect r = pc->rect_of(*w->session()->snapshot.node(t));
+        QStringList offered;
+        QTimer::singleShot(150, [&] {
+            for (QWidget *top : QApplication::topLevelWidgets())
+                if (auto *menu = qobject_cast<QMenu *>(top); menu && menu->isVisible()) {
+                    for (QAction *a : menu->actions())
+                        offered << a->text();
+                    menu->close();
+                }
+        });
+        QContextMenuEvent ev(QContextMenuEvent::Mouse,
+                             QPoint(static_cast<int>(r.x + 2), static_cast<int>(r.y + 2)),
+                             w->panel_view()->mapToGlobal(
+                                 QPoint(static_cast<int>(r.x + 2), static_cast<int>(r.y + 2))));
+        QApplication::sendEvent(w->panel_view(), &ev);
+        QCOMPARE(offered, QStringList{"Remove from panel"});
+        // on a viewer's panel nothing is arranged
+        auto v = window(protocol::Role::Viewer);
+        click_pill(*v, ModePill::Part::Panel);
+        v->trigger("view.run_mode");
+        QVERIFY(!v->panel_canvas()->arrange);
+    }
+
+    void the_sheet_is_fitted_with_rulers_and_the_wheel_zooms_around_the_pointer()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        click_pill(*w, ModePill::Part::Panel);
+        QTRY_COMPARE(w->panel_view()->size(), w->shell()->size());
+        auto *pc = w->panel_canvas();
+        const Look look = w->view()->look();
+        // the sheet is 600 x 400 at least and fits the view next to the rulers
+        w->panel_view()->grab(); // fits
+        QCOMPARE(pc->sheet_size(), (Vec2{600, 400}));
+        QVERIFY(pc->zoom > 1.0f);
+        const Vec2 corner = pc->to_screen({0, 0}), far = pc->to_screen({600, 400});
+        QVERIFY(corner.x >= PanelView::ruler_margin - 1);
+        QVERIFY(far.x <= static_cast<float>(w->panel_view()->width()) - 15);
+        QVERIFY(far.y <= static_cast<float>(w->panel_view()->height()) - 15);
+        // the desk has the colour of the windows, the sheet that of the canvas
+        const QImage img = w->panel_view()->grab().toImage();
+        const Rgba desk = look.panel, sheet = look.bg;
+        QCOMPARE(img.pixelColor(3, 3), QColor(desk.r, desk.g, desk.b));
+        QCOMPARE(img.pixelColor(static_cast<int>(corner.x) + 30, static_cast<int>(corner.y) + 30),
+                 QColor(sheet.r, sheet.g, sheet.b));
+        // the rulers: a line above the sheet, 15 px up, in the dim colour
+        int ruler = 0;
+        for (int x = static_cast<int>(corner.x) + 5; x < static_cast<int>(far.x) - 5; ++x)
+            ruler += img.pixelColor(x, static_cast<int>(corner.y) - 15) ==
+                     QColor(look.dim.r, look.dim.g, look.dim.b);
+        QVERIFY2(ruler > 100, qPrintable(QString::number(ruler)));
+        // the wheel zooms by 10 % a notch around the pointer
+        const QPointF at(400, 300);
+        const Vec2 under = pc->to_panel({400, 300});
+        QWheelEvent up(at, w->panel_view()->mapToGlobal(at), {}, QPoint(0, 120), Qt::NoButton, {},
+                       Qt::NoScrollPhase, false);
+        QApplication::sendEvent(w->panel_view(), &up);
+        QVERIFY(std::abs(pc->user_zoom - 1.1f) < 0.001f);
+        QVERIFY(std::abs(pc->to_panel({400, 300}).x - under.x) < 0.1f);
+        QVERIFY(std::abs(pc->to_panel({400, 300}).y - under.y) < 0.1f);
+        // widgets keep their meaning at any scale: a click on a toggle operates it
+        QWheelEvent down(at, w->panel_view()->mapToGlobal(at), {}, QPoint(0, -120), Qt::NoButton,
+                         {}, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(w->panel_view(), &down);
+        QVERIFY(std::abs(pc->user_zoom - 1.0f) < 0.001f);
+        w->editor()->add_object("toggle", {0, 0});
+        w->poll();
+        const NodeId t = *w->editor()->selection.begin();
+        w->session()->place_on_panel(t, {24, 24});
+        w->poll();
+        w->poll();
+        w->panel_view()->grab();
+        const Rect r = pc->rect_of(*w->session()->snapshot.node(t));
+        QVERIFY(r.w > 24); // drawn scaled
+        QTest::mouseClick(w->panel_view(), Qt::LeftButton, {},
+                          QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2)));
         hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(2));
         w->poll();
         QCOMPARE(w->session()->ui_states.at(t), Value::from(true));
-        const QImage img = pw->view()->grab().toImage();
-        QVERIFY(!img.isNull());
-        // present mode: only the panel
+    }
+
+    void present_shows_only_the_sheet_full_screen_and_esc_leaves()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        // present is a thing of the panel mode
+        w->set_present(true);
+        QVERIFY(!w->presenting());
+        click_pill(*w, ModePill::Part::Panel);
+        w->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        QTest::keyClick(w.get(), Qt::Key_F11);
+        QVERIFY(w->presenting());
+        QVERIFY(w->isFullScreen());
+        // nothing over the sheet: no menu button, no switch, no windows, no log
+        QVERIFY(!w->menu_button()->isVisible());
+        QVERIFY(!w->mode_pill()->isVisible());
+        QVERIFY(!w->log_mark()->isVisible());
+        QVERIFY(!w->widgets_window()->isVisible());
+        QVERIFY(!w->inspector_window()->isVisible());
+        QVERIFY(w->panel_canvas()->present);
+        QVERIFY(!w->panel_canvas()->arrange);
+        // no rulers: the whole view is the colour of the canvas
+        const QImage img = w->panel_view()->grab().toImage();
+        const Rgba bg = w->view()->look().bg;
+        QCOMPARE(img.pixelColor(3, 3), QColor(bg.r, bg.g, bg.b));
+        QCOMPARE(img.pixelColor(img.width() - 4, img.height() - 4), QColor(bg.r, bg.g, bg.b));
+        // Esc leaves; the chrome is back
+        QTest::keyClick(w.get(), Qt::Key_Escape);
+        QVERIFY(!w->presenting());
+        QVERIFY(!w->isFullScreen());
+        QVERIFY(w->menu_button()->isVisible());
+        QVERIFY(w->mode_pill()->isVisible());
+        QVERIFY(w->widgets_window()->isVisible());
+        // and F11 again; leaving the mode leaves present
+        QTest::keyClick(w.get(), Qt::Key_F11);
+        QVERIFY(w->presenting());
+        w->set_mode(ModePill::Mode::Patch);
+        QVERIFY(!w->presenting());
+        // `hy-editor --present`: the main window shows only the panel
+        w->open_panel(true);
+        QVERIFY(w->presenting());
+        QVERIFY(w->mode() == ModePill::Mode::Panel);
+        w->set_present(false);
+    }
+
+    void the_panel_detaches_into_a_window_of_its_own_and_comes_back()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(!w->action("view.detach_panel")->isChecked());
+        QCOMPARE(w->action("view.detach_panel")->shortcut(), QKeySequence("F2"));
+        PanelView *view = w->panel_view();
+        // View → Detach panel (F2)
+        w->trigger("view.detach_panel");
+        PanelWindow *pw = w->panel_window();
+        QVERIFY(pw != nullptr);
+        QVERIFY(pw->isVisible());
+        QVERIFY(w->action("view.detach_panel")->isChecked());
+        QVERIFY(w->panel_view() == view); // the same view
+        QCOMPARE(view->window(), static_cast<QWidget *>(pw));
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
+        // the segment "Panel" raises the window while the panel is detached
+        pw->hide();
+        click_pill(*w, ModePill::Part::Panel);
+        QVERIFY(pw->isVisible());
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
+        // Ctrl+E in the window arranges the panel; the corner of the view says which mode
+        const auto shortcuts = pw->findChildren<QShortcut *>();
+        QVERIFY(!shortcuts.isEmpty());
+        QCOMPARE(shortcuts.front()->key(), QKeySequence("Ctrl+E"));
+        QVERIFY(!w->panel_canvas()->arrange);
+        shortcuts.front()->activated();
+        QVERIFY(w->panel_canvas()->arrange);
+        // F11 in the window: its own full screen; Esc leaves
+        pw->show();
         pw->set_present(true);
         QVERIFY(pw->presenting());
-        QVERIFY(pw->controls()->isHidden());
         QTest::keyClick(pw, Qt::Key_Escape);
         QVERIFY(!pw->presenting());
-        QVERIFY(!pw->controls()->isHidden());
+        // close the window: the panel is attached again
+        pw->close();
+        QTRY_VERIFY(w->panel_window() == nullptr);
+        QVERIFY(!w->action("view.detach_panel")->isChecked());
+        QCOMPARE(view->parentWidget(), static_cast<QWidget *>(w->shell()->stack()));
+        QVERIFY(w->panel_view() == view);
+        click_pill(*w, ModePill::Part::Panel);
+        QVERIFY(w->mode() == ModePill::Mode::Panel);
+        QVERIFY(view->isVisible());
+        // F2 again, and `--panel` does the same
+        w->trigger("view.detach_panel");
+        QVERIFY(w->panel_window() != nullptr);
+        QVERIFY(w->mode() == ModePill::Mode::Patch); // detaching leaves the mode
+        w->trigger("view.detach_panel");
+        QVERIFY(w->panel_window() == nullptr);
+        w->open_panel(false);
+        QVERIFY(w->panel_window() != nullptr);
     }
 
     // ------------------------------------------------------------------ the shell (M12-02)
@@ -858,15 +1126,15 @@ private Q_SLOTS:
         QTest::mouseClick(pill, Qt::LeftButton, {}, pill->part_rect(ModePill::Part::Run).center());
         QVERIFY(!w->editor()->run_mode);
         QVERIFY(!pill->run());
-        // "Patch" is where we are; "Panel" opens the panel window (a mode of this window: M12-04)
+        // "Patch" is where we are; "Panel" is the other mode of this window (M12-04)
         QVERIFY(w->panel_window() == nullptr);
         QTest::mouseClick(pill, Qt::LeftButton, {},
                           pill->part_rect(ModePill::Part::Patch).center());
-        QVERIFY(w->panel_window() == nullptr);
+        QVERIFY(w->mode() == ModePill::Mode::Patch);
         QTest::mouseClick(pill, Qt::LeftButton, {},
                           pill->part_rect(ModePill::Part::Panel).center());
-        QVERIFY(w->panel_window() != nullptr);
-        QVERIFY(w->panel_window()->isVisible());
+        QVERIFY(w->mode() == ModePill::Mode::Panel);
+        QVERIFY(w->panel_window() == nullptr); // no window of its own
         // a viewer has no run button
         auto v = window(protocol::Role::Viewer);
         QTest::mouseClick(v->mode_pill(), Qt::LeftButton, {},

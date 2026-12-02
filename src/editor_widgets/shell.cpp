@@ -256,6 +256,14 @@ void ModePill::set_scale(double scale)
     update();
 }
 
+void ModePill::set_mode(Mode mode)
+{
+    if (mode_ == mode)
+        return;
+    mode_ = mode;
+    update();
+}
+
 void ModePill::set_run(bool run)
 {
     if (run_ == run)
@@ -291,17 +299,18 @@ void ModePill::paintEvent(QPaintEvent *)
     p.fillRect(rect(), qc(look_.panel));
     p.setPen(QPen(qc(look_.border), 1));
     p.drawRect(rect().adjusted(0, 0, -1, -1));
-    // "Patch" is the active segment: the hover fill and a bold text
-    p.fillRect(part_rect(Part::Patch), qc(look_.hover));
+    // the segment of the mode we are in is the active one: the hover fill and a bold text
     QFont f = font();
-    f.setBold(true);
-    p.setFont(f);
-    p.setPen(qc(look_.text));
-    p.drawText(part_rect(Part::Patch), Qt::AlignCenter, QStringLiteral("Patch"));
-    f.setBold(false);
-    p.setFont(f);
-    p.setPen(qc(look_.weak));
-    p.drawText(part_rect(Part::Panel), Qt::AlignCenter, QStringLiteral("Panel"));
+    for (const Part part : {Part::Patch, Part::Panel}) {
+        const bool active = (part == Part::Patch) == (mode_ == Mode::Patch);
+        if (active)
+            p.fillRect(part_rect(part), qc(look_.hover));
+        f.setBold(active);
+        p.setFont(f);
+        p.setPen(qc(active ? look_.text : look_.weak));
+        p.drawText(part_rect(part), Qt::AlignCenter,
+                   part == Part::Patch ? QStringLiteral("Patch") : QStringLiteral("Panel"));
+    }
     // the run button: an outline triangle; in run mode a filled one on the active fill
     const QRect run = part_rect(Part::Run);
     if (run_)
@@ -561,6 +570,12 @@ void Shell::set_patch_chrome(bool on)
     apply_visibility();
 }
 
+void Shell::set_present(bool on)
+{
+    present_ = on;
+    apply_visibility();
+}
+
 void Shell::set_log_shown(bool shown)
 {
     log_shown_ = shown;
@@ -577,11 +592,14 @@ void Shell::set_crumbs(const QStringList &names)
 
 void Shell::apply_visibility()
 {
-    pill_->setVisible(patch_chrome_);
-    crumbs_->setVisible(patch_chrome_ && crumbs_wanted_);
-    log_->setVisible(patch_chrome_ && log_shown_);
+    // presenting: the panel and nothing else, not even the menu button
+    const bool chrome = patch_chrome_ && !present_;
+    button_->setVisible(!present_);
+    pill_->setVisible(chrome);
+    crumbs_->setVisible(chrome && crumbs_wanted_);
+    log_->setVisible(chrome && log_shown_);
     for (FloatingWindow *w : windows_)
-        w->set_host_visible(patch_chrome_);
+        w->set_host_visible(chrome);
     restack();
 }
 

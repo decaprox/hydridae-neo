@@ -1,8 +1,9 @@
-// The main window of the editor (06-editor §2, §3, §8, §10, §12; M12-02): the central widget is a
-// shell (shell.hpp): the connect screen or the patch view fills it, and the menu button, the
-// "Patch | Panel" switch and the log lie over it, with the floating windows Palette, Inspector and
-// Log window (floating_window.hpp). No menu bar, no status bar, no tool bars, no docks. It owns the
-// session, polls it on a timer and routes menu actions to the same `Editor` methods the keys use.
+// The main window of the editor (06-editor §2, §3, §8, §10, §11, §12; M12-02…04): the central
+// widget is a shell (shell.hpp): the connect screen, the patch view or the panel fills it, and the
+// menu button, the "Patch | Panel" switch and the log lie over it, with the floating windows
+// (Palette and Inspector in the patch mode, Widgets and Inspector in the panel mode, the Log
+// window). No menu bar, no status bar, no tool bars, no docks. It owns the session, polls it on a
+// timer and routes menu actions to the same `Editor` methods the keys use.
 #pragma once
 
 #include <functional>
@@ -26,9 +27,11 @@
 #include "hy/editor_widgets/panel_window.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 #include "hy/editor_widgets/shell.hpp"
+#include "hy/editor_widgets/widgets_list.hpp"
 
 class QLineEdit;
 class QScrollArea;
+class QShortcut;
 class QCheckBox;
 class QMenu;
 class QAction;
@@ -66,9 +69,24 @@ public:
     InspectorView *inspector() noexcept { return inspector_; }
     /// The breadcrumb buttons of the open subpatches ("main" first), for tests.
     QStringList crumbs() const;
+    /// The window of the panel while it is detached (View → Detach panel, F2), else nullptr.
     PanelWindow *panel_window() noexcept { return panel_.get(); }
-    /// Opens (and raises) the panel window; `present`: straight to full screen.
+    PanelView *panel_view() noexcept { return panel_view_; }
+    editor::PanelCanvas *panel_canvas() noexcept { return panel_canvas_.get(); }
+    /// `Panel` shows the panel in this window (a detached panel is raised instead).
+    ModePill::Mode mode() const noexcept { return mode_; }
+    void set_mode(ModePill::Mode mode);
+    /// Moves the panel into a window of its own / back into this window.
+    void detach_panel(bool on);
+    bool panel_detached() const noexcept { return panel_ != nullptr; }
+    /// F11 in the panel mode: only the sheet, full screen; Esc leaves.
+    void set_present(bool on);
+    bool presenting() const noexcept { return presenting_; }
+    /// `hy-editor --panel` detaches the panel; with `present` this window shows only the panel,
+    /// full screen (`--present`).
     void open_panel(bool present = false);
+    WidgetsList *widgets_list() noexcept { return widgets_; }
+    FloatingWindow *widgets_window() noexcept { return widgets_window_; }
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
@@ -94,6 +112,10 @@ private:
     void save_layout();
     void apply_layouts();
     void show_window(FloatingWindow *w, bool on);
+    void apply_mode();
+    void teardown_panel();
+    void toggle_panel_arrange();
+    QString layout_key(const FloatingWindow *w) const;
     void build_connect_page();
     void update_menus();
     void update_palette();
@@ -118,6 +140,13 @@ private:
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;
     FloatingWindow *palette_window_ = nullptr, *inspector_window_ = nullptr;
+    FloatingWindow *widgets_window_ = nullptr;
+    WidgetsList *widgets_ = nullptr;
+    ModePill::Mode mode_ = ModePill::Mode::Patch;
+    bool presenting_ = false;
+    QShortcut *esc_ = nullptr;
+    PanelView *panel_view_ = nullptr;
+    std::unique_ptr<editor::PanelCanvas> panel_canvas_;
     QScrollArea *inspector_scroll_ = nullptr;
     int palette_prev_width_ = 0; // the width before a search widened the palette
     bool had_target_ = true;     // something was selected at the last poll (the inspector unfolds)

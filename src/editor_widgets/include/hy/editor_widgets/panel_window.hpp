@@ -1,21 +1,19 @@
-// The front panel window (06-editor §11): widgets at their panel positions, operated with the
-// mouse; Arrange (editor only) drags, resizes, adds and removes them; Present (F11) shows only the
-// panel, full screen. A top-level window of its own, it can sit on a second monitor.
+// The front panel (06-editor §11; M12-04): `PanelView` shows the widgets at their panel positions
+// on a sheet fitted into the view, operates them with the mouse, and in Arrange (editor only) drags
+// and resizes them. It is a mode of the main window ("Patch | Panel"), a page of the central stack.
+// `PanelWindow` is the same view in a window of its own (View → Detach panel, F2), for a second
+// monitor. Present (F11) shows only the sheet, full screen.
 #pragma once
 
 #include <memory>
 
-#include <QCheckBox>
-#include <QComboBox>
-#include <QLabel>
-#include <QLineEdit>
-#include <QListWidget>
-#include <QPushButton>
 #include <QWidget>
 
 #include "hy/editor_core/look.hpp"
 #include "hy/editor_core/panel_canvas.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
+
+class QLineEdit;
 
 namespace hy::editor_widgets {
 
@@ -27,12 +25,19 @@ public:
     void set_look(const editor::Look &look);
     QLineEdit *number_editor() const noexcept { return number_.get(); }
     void refresh();
-    /// Whether the corner of the view says which mode it is in (not while presenting).
+    /// Whether the corner of the view says which mode it is in (only in the window of its own,
+    /// which has no switch; never while presenting).
     void set_mode_hint(bool on)
     {
         hint_ = on;
         update();
     }
+    /// Present: the sheet fills the view, no rulers, no grid, no frames.
+    void set_present(bool on);
+    bool presenting() const noexcept { return present_; }
+    editor::PanelCanvas &canvas() noexcept { return *pc_; }
+    /// The pixels around the sheet that the rulers need (left and above).
+    static constexpr float ruler_margin = 44;
 
 protected:
     void contextMenuEvent(QContextMenuEvent *) override;
@@ -41,55 +46,50 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
 
 private:
     void open_number_editor();
+    void fit();
+    void draw_rulers(QPainter &p);
 
     editor::Editor *ed_;
     FlashTracker flash_;
     editor::PanelCanvas *pc_;
     editor::Look look_ = editor::Look::dark();
     std::unique_ptr<QLineEdit> number_;
-    bool hint_ = true;
+    bool hint_ = false;
+    bool present_ = false;
 };
 
+/// The panel in a window of its own. The window holds the view for as long as it lives; the main
+/// window takes the view back when the panel is attached again (or the window is closed).
 class PanelWindow : public QWidget
 {
     Q_OBJECT
 public:
-    PanelWindow(editor::Editor &editor, QWidget *parent = nullptr);
-    void set_look(const editor::Look &look);
-    /// To call after the session was polled.
-    void refresh();
-    /// F11: only the panel, full screen; Esc leaves.
+    explicit PanelWindow(PanelView *view, QWidget *parent = nullptr);
+    /// Gives the view back (it is no longer a child of the window).
+    PanelView *release_view();
+    PanelView *view() noexcept { return view_; }
+    /// F11: only the sheet, full screen; Esc leaves.
     void set_present(bool on);
     bool presenting() const noexcept { return present_; }
 
-    editor::PanelCanvas &canvas() noexcept { return canvas_; }
-    PanelView *view() noexcept { return view_; }
-    QCheckBox *arrange_box() noexcept { return arrange_; }
-    QListWidget *widget_list() noexcept { return list_; }
-    QComboBox *kind_box() noexcept { return kinds_; }
-    QPushButton *new_button() noexcept { return new_; }
-    QPushButton *toggle_button() noexcept { return toggle_; }
-    QWidget *controls() noexcept { return controls_; }
-    /// Ctrl+E: lock the panel / arrange it (the editor's own lock, for the panel).
-    void toggle_arrange();
+Q_SIGNALS:
+    /// Ctrl+E in this window: lock the panel / arrange it (the main window owns the state).
+    void toggle_arrange_requested();
+    /// The window was closed: the panel goes back into the main window.
+    void attach_requested();
 
 protected:
     void keyPressEvent(QKeyEvent *) override;
+    void closeEvent(QCloseEvent *) override;
 
 private:
-    editor::Editor *ed_;
-    editor::PanelCanvas canvas_;
     PanelView *view_;
-    QWidget *controls_;
-    QCheckBox *arrange_;
-    QListWidget *list_;
-    QComboBox *kinds_;
-    QPushButton *new_, *toggle_;
     bool present_ = false;
-    std::size_t listed_ = 0;
 };
 
 } // namespace hy::editor_widgets

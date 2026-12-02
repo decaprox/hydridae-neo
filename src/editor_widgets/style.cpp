@@ -1,5 +1,11 @@
 #include "hy/editor_widgets/style.hpp"
 
+#include <QApplication>
+#include <QPainter>
+#include <QProxyStyle>
+#include <QStyleFactory>
+#include <QStyleOption>
+
 namespace hy::editor_widgets {
 
 using editor::Rgba;
@@ -15,7 +21,62 @@ QString c(Rgba x)
         .arg(x.a / 255.0, 0, 'f', 3);
 }
 
+/// Fusion, with the check box drawn as a frame and a tick in the colours of the theme.
+class AppStyle : public QProxyStyle
+{
+public:
+    AppStyle()
+        : QProxyStyle(QStyleFactory::create(QStringLiteral("fusion")))
+    {}
+    editor::Look look = editor::Look::dark();
+
+    void drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPainter *p,
+                       const QWidget *w) const override
+    {
+        if (pe != PE_IndicatorCheckBox) {
+            QProxyStyle::drawPrimitive(pe, opt, p, w);
+            return;
+        }
+        const bool on = opt->state & State_On, enabled = opt->state & State_Enabled;
+        const auto col = [](Rgba x) { return QColor(x.r, x.g, x.b, x.a); };
+        const QRect r = opt->rect.adjusted(0, 0, -1, -1);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, false);
+        p->fillRect(opt->rect, col(look.bg));
+        p->setPen(QPen(col(enabled ? look.text : look.dim), 1));
+        p->setBrush(Qt::NoBrush);
+        p->drawRect(r);
+        if (on) { // the tick
+            p->setRenderHint(QPainter::Antialiasing, true);
+            p->setPen(QPen(col(enabled ? look.text : look.dim), 1.6, Qt::SolidLine, Qt::RoundCap,
+                           Qt::RoundJoin));
+            const QPointF a = QPointF(r.left(), r.top());
+            const double s = r.width() / 12.0;
+            p->drawPolyline(QPolygonF({{a.x() + 2.5 * s, a.y() + 6.5 * s},
+                                       {a.x() + 5 * s, a.y() + 9 * s},
+                                       {a.x() + 9.5 * s, a.y() + 3.5 * s}}));
+        }
+        p->restore();
+    }
+    int pixelMetric(PixelMetric m, const QStyleOption *opt, const QWidget *w) const override
+    {
+        if (m == PM_IndicatorWidth || m == PM_IndicatorHeight)
+            return 14;
+        return QProxyStyle::pixelMetric(m, opt, w);
+    }
+};
+
 } // namespace
+
+void install_app_style(const editor::Look &look)
+{
+    static AppStyle *style = [] {
+        auto *st = new AppStyle; // owned by the application
+        QApplication::setStyle(st);
+        return st;
+    }();
+    style->look = look;
+}
 
 QString app_stylesheet(const editor::Look &l, double scale)
 {
@@ -31,6 +92,8 @@ QToolTip { background: %6; color: %2; border: 1px solid %5; padding: 3px 6px; }
 QLabel { background: transparent; }
 QLabel#error { color: %7; }
 QLabel#weak { color: %8; }
+QLabel#dim { color: %15; }
+#floatingwindow QFrame#hairline { background: %5; border: none; }
 QLabel#section { color: %15; font-size: 10px; padding-top: 6px; }
 QLabel#chip { border: 1px solid %5; color: %15; padding: 0 5px; font-size: 11px; }
 #floatingwindow QLabel#value { background: %1; border: 1px solid %5; padding: 0 6px; }
@@ -63,9 +126,8 @@ QToolButton:hover { background: %11; }
 QToolButton:pressed, QToolButton:checked { background: %5; }
 
 QCheckBox, QRadioButton { spacing: 6px; background: transparent; }
-QCheckBox::indicator, QRadioButton::indicator { width: 13px; height: 13px; border: 1px solid %12; background: %1; }
-QRadioButton::indicator { }
-QCheckBox::indicator:checked, QRadioButton::indicator:checked { background: %3; border-color: %3; }
+QRadioButton::indicator { width: 13px; height: 13px; border: 1px solid %12; background: %1; }
+QRadioButton::indicator:checked { background: %3; border-color: %3; }
 
 QComboBox { background: %6; border: 1px solid %5; padding: 3px 8px; }
 QComboBox::drop-down { border: none; width: 16px; }

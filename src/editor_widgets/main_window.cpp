@@ -12,6 +12,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QTime>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -45,7 +46,20 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
         for (int k = 0; k < up && editor_; ++k)
             editor_->close_subpatch();
     });
-    connect(shell_->mode_pill(), &ModePill::panel_clicked, this, [this] { open_panel(); });
+    connect(shell_->mode_pill(), &ModePill::patch_clicked, this,
+            [this] { set_mode(ModePill::Mode::Patch); });
+    connect(shell_->mode_pill(), &ModePill::panel_clicked, this,
+            [this] { set_mode(ModePill::Mode::Panel); });
+    // F11 in the panel mode shows only the sheet; Esc leaves (it is a shortcut only while
+    // presenting)
+    auto *f11 = new QShortcut(QKeySequence(Qt::Key_F11), this);
+    connect(f11, &QShortcut::activated, this, [this] {
+        if (mode_ == ModePill::Mode::Panel && !panel_)
+            set_present(!presenting_);
+    });
+    esc_ = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    esc_->setEnabled(false);
+    connect(esc_, &QShortcut::activated, this, [this] { set_present(false); });
     connect(shell_->mode_pill(), &ModePill::run_clicked, this,
             [this] { trigger(QStringLiteral("view.run_mode")); });
     show_connect_page({});
@@ -68,6 +82,7 @@ MainWindow::~MainWindow()
 {
     timer_.stop();
     // the views refer to the editor and the session: they go first
+    teardown_panel();
     if (inspector_) {
         inspector_scroll_->takeWidget();
         delete inspector_;
@@ -160,6 +175,11 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     view_ = new PatchView(*editor_, stack_);
     apply_theme();
     stack_->addWidget(view_);
+    panel_canvas_ = std::make_unique<PanelCanvas>(*editor_);
+    panel_view_ = new PanelView(*editor_, *panel_canvas_, stack_);
+    panel_view_->set_look(view_->look());
+    stack_->addWidget(panel_view_);
+    mode_ = ModePill::Mode::Patch;
     stack_->setCurrentWidget(view_);
     logged_ = 0;
     types_seen_ = 0;
@@ -172,6 +192,7 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     inspector_->show(); // created after the window was shown
     had_target_ = true; // the first poll folds the window while nothing is selected
     view_->setFocus();
+    apply_mode();
     update_menus();
     update_shell();
 }
@@ -180,14 +201,146 @@ void MainWindow::open_panel(bool present)
 {
     if (!editor_)
         return;
-    if (!panel_) {
-        panel_ = std::make_unique<PanelWindow>(*editor_);
-        panel_->set_look(view_ ? view_->look() : Look::dark());
+    if (present) { // `--present`: this window shows only the panel, full screen
+        detach_panel(false);
+        set_mode(ModePill::Mode::Panel);
+        set_present(true);
+    } else { // `--panel`: the panel in a window of its own
+        detach_panel(true);
     }
-    panel_->show();
-    panel_->raise();
-    if (present)
-        panel_->set_present(true);
+}
+
+void MainWindow::set_mode(ModePill::Mode mode)
+{
+    if (!editor_ || !panel_view_)
+        return;
+    if (mode == ModePill::Mode::Panel && panel_) { // the panel is in its own window: bring it up
+        panel_->show();
+        panel_->raise();
+        panel_->activateWindow();
+        return;
+    }
+    if (mode_ == mode)
+        return;
+    if (presenting_)
+        set_present(false);
+    save_layout(); // the windows of the mode we leave
+    mode_ = mode;
+    stack_->setCurrentWidget(mode == ModePill::Mode::Panel ? static_cast<QWidget *>(panel_view_)
+                                                           : static_cast<QWidget *>(view_));
+    (mode == ModePill::Mode::Panel ? static_cast<QWidget *>(panel_view_)
+                                   : static_cast<QWidget *>(view_))
+        ->setFocus();
+    apply_mode();
+    update_menus();
+    update_shell();
+}
+
+void MainWindow::apply_mode()
+{
+    const bool panel = mode_ == ModePill::Mode::Panel;
+    palette_window_->set_available(!panel);
+    widgets_window_->set_available(panel);
+    // the inspector keeps a layout of its own in each mode
+    const auto it = settings_.layout.find(layout_key(inspector_window_).toStdString());
+    if (it != settings_.layout.end())
+        inspector_window_->apply_layout(it->second);
+    else
+        inspector_window_->reset();
+    if (inspector_) { // it folds while nothing is selected, whatever the other mode saved
+        had_target_ = inspector_->has_target();
+        inspector_window_->set_collapsed(!had_target_);
+    }
+    shell_->mode_pill()->set_mode(mode_);
+}
+
+QString MainWindow::layout_key(const FloatingWindow *w) const
+{
+    if (w == inspector_window_ && mode_ == ModePill::Mode::Panel)
+        return QStringLiteral("panel.inspector");
+    return w->id();
+}
+
+void MainWindow::detach_panel(bool on)
+{
+    if (!editor_ || !panel_view_)
+        return;
+    if (on == (panel_ != nullptr)) {
+        if (on) {
+            panel_->show();
+            panel_->raise();
+        }
+        return;
+    }
+    if (on) {
+        if (presenting_)
+            set_present(false);
+        if (mode_ == ModePill::Mode::Panel)
+            set_mode(ModePill::Mode::Patch); // before the view leaves the stack
+        stack_->removeWidget(panel_view_);
+        panel_ = std::make_unique<PanelWindow>(panel_view_);
+        connect(panel_.get(), &PanelWindow::toggle_arrange_requested, this,
+                [this] { toggle_panel_arrange(); });
+        connect(panel_.get(), &PanelWindow::attach_requested, this,
+                [this] { detach_panel(false); });
+        panel_->show();
+        panel_->raise();
+    } else {
+        PanelWindow *w = panel_.release();
+        w->hide();
+        stack_->addWidget(w->release_view());
+        w->deleteLater();
+    }
+    update_menus();
+    update_shell();
+}
+
+void MainWindow::set_present(bool on)
+{
+    if (on == presenting_)
+        return;
+    if (on && (!panel_view_ || mode_ != ModePill::Mode::Panel || panel_))
+        return;
+    presenting_ = on;
+    panel_view_->set_present(on);
+    shell_->set_present(on);
+    esc_->setEnabled(on);
+    if (on) {
+        showFullScreen();
+        panel_view_->setFocus();
+    } else {
+        showNormal();
+    }
+    update_menus();
+}
+
+void MainWindow::toggle_panel_arrange()
+{
+    if (!panel_canvas_ || !session_ || !session_->can_edit() || presenting_)
+        return;
+    panel_canvas_->arrange = !panel_canvas_->arrange;
+    if (!panel_canvas_->arrange)
+        panel_canvas_->selected.reset();
+    panel_view_->update();
+    update_menus();
+    update_shell();
+}
+
+void MainWindow::teardown_panel()
+{
+    if (presenting_)
+        set_present(false);
+    if (panel_) { // the view is not the window's: it goes with the rest
+        panel_->release_view();
+        panel_.reset();
+    }
+    if (panel_view_) {
+        stack_->removeWidget(panel_view_);
+        delete panel_view_;
+        panel_view_ = nullptr;
+    }
+    panel_canvas_.reset();
+    mode_ = ModePill::Mode::Patch;
 }
 
 QString MainWindow::ask_path(bool saving)
@@ -207,7 +360,7 @@ QString MainWindow::ask_path(bool saving)
 
 void MainWindow::disconnect()
 {
-    panel_.reset();
+    teardown_panel();
     devices_.reset();
     if (inspector_) {
         inspector_scroll_->takeWidget();
@@ -229,6 +382,7 @@ void MainWindow::apply_theme()
 {
     const Theme t = settings_.theme == "Light" ? Theme::Light : Theme::Dark;
     const Look look = Look::of(t);
+    install_app_style(look);
     qApp->setStyleSheet(app_stylesheet(look, settings_.scale));
     shell_->set_look(look);
     if (header_)
@@ -239,8 +393,10 @@ void MainWindow::apply_theme()
         inspector_->set_look(look);
     if (view_)
         view_->set_theme(t);
-    if (panel_)
-        panel_->set_look(look);
+    if (panel_view_)
+        panel_view_->set_look(look);
+    if (widgets_)
+        widgets_->set_look(look);
 }
 
 // ------------------------------------------------------------------ docks
@@ -287,6 +443,34 @@ void MainWindow::build_windows()
     inspector_window_->set_content(inspector_scroll_);
     inspector_window_->set_caption(QString());
 
+    // the Widgets window of the panel mode: the widgets of the patch with the flag On panel
+    widgets_window_ = shell_->add_window(QStringLiteral("widgets"), QStringLiteral("Widgets"));
+    widgets_window_->set_min_size({180, 120});
+    widgets_window_->set_default_rect([px](const QSize &p, double sc) {
+        return QRect(px(8, sc), px(42, sc), px(220, sc),
+                     std::max(px(120, sc), std::min(px(320, sc), p.height() - px(50, sc))));
+    });
+    widgets_ = new WidgetsList(widgets_window_);
+    widgets_window_->set_content(widgets_);
+    widgets_window_->set_available(false); // the patch mode comes first
+    connect(widgets_, &WidgetsList::on_panel_toggled, this, [this](NodeId id, bool on) {
+        // a widget gets on the panel from the patch: with this flag, never from the panel itself
+        if (!panel_canvas_)
+            return;
+        if (on)
+            panel_canvas_->put_on_panel(id);
+        else
+            panel_canvas_->remove_from_panel(id);
+    });
+    connect(widgets_, &WidgetsList::row_clicked, this, [this](NodeId id) {
+        if (!panel_canvas_ || !editor_)
+            return;
+        const auto *n = session_->snapshot.node(id);
+        panel_canvas_->selected = n && n->panel ? std::optional<NodeId>(id) : std::nullopt;
+        editor_->selection = {id}; // the inspector shows it
+    });
+    connect(widgets_, &WidgetsList::go_to_patch, this, [this] { set_mode(ModePill::Mode::Patch); });
+
     // the full log: hidden until View → Log window (the log in the corner of the canvas shows only
     // the last lines, M12-02)
     log_window_ = shell_->add_window(QStringLiteral("log"), QStringLiteral("Log"));
@@ -314,7 +498,7 @@ void MainWindow::build_windows()
     });
     log_window_->set_content(cbox);
 
-    for (FloatingWindow *w : {palette_window_, inspector_window_, log_window_})
+    for (FloatingWindow *w : {palette_window_, inspector_window_, widgets_window_, log_window_})
         connect(w, &FloatingWindow::changed, this, [this] {
             save_layout();
             update_menus();
@@ -327,7 +511,7 @@ void MainWindow::save_layout()
         editor::WindowLayout l = w->layout();
         if (w == palette_window_ && palette_prev_width_ > 0)
             l.w = palette_prev_width_; // the width a search borrowed is not the user's
-        settings_.layout[w->id().toStdString()] = l;
+        settings_.layout[layout_key(w).toStdString()] = l;
     }
     if (persist_)
         settings_.save(Settings::default_path());
@@ -491,6 +675,7 @@ void MainWindow::update_menus()
     if (editor_)
         st = editor_->menu_state();
     st.devices_open = devices_ && devices_->isVisible();
+    st.panel_detached = panel_ != nullptr;
     st.log_shown = shell_->log_shown();
     st.log_window_open = log_window_ && log_window_->shown();
     st.palette_open = palette_window_ && palette_window_->shown();
@@ -509,6 +694,11 @@ void MainWindow::update_menus()
             }
         }
     }
+    // Ctrl+E: in the panel it arranges and locks the panel, in the patch it runs and locks the
+    // patch
+    if (QAction *a = action(QStringLiteral("view.run_mode")))
+        a->setChecked(mode_ == ModePill::Mode::Panel ? panel_canvas_ && !panel_canvas_->arrange
+                                                     : editor_ && editor_->run_mode);
     for (const char *t : {"Dark", "Light", "System"})
         if (QAction *a = action(QStringLiteral("view.theme.") + QString::fromLatin1(t)))
             a->setChecked(settings_.theme == t);
@@ -538,12 +728,8 @@ void MainWindow::trigger(const QString &id)
         show_connect_page({});
         return;
     }
-    if (id == QStringLiteral("view.panel")) {
-        if (panel_ && panel_->isVisible())
-            panel_->hide();
-        else
-            open_panel();
-        update_menus();
+    if (id == QStringLiteral("view.detach_panel")) {
+        detach_panel(!panel_);
         return;
     }
     if (id == QStringLiteral("view.log")) {
@@ -676,7 +862,10 @@ void MainWindow::trigger(const QString &id)
     } else if (id == QStringLiteral("edit.close_sub")) {
         e.close_subpatch();
     } else if (id == QStringLiteral("view.run_mode")) {
-        e.toggle_run_mode();
+        if (mode_ == ModePill::Mode::Panel) // in the panel Ctrl+E arranges and locks the panel
+            toggle_panel_arrange();
+        else
+            e.toggle_run_mode();
     } else if (id == QStringLiteral("view.reset_zoom")) {
         e.reset_zoom();
     } else if (id == QStringLiteral("view.reset_layout")) {
@@ -756,8 +945,13 @@ void MainWindow::poll()
             view_->refresh();
         if (devices_ && devices_->isVisible())
             devices_->refresh();
-        if (panel_ && panel_->isVisible())
-            panel_->refresh();
+        if (panel_view_ && (mode_ == ModePill::Mode::Panel || panel_))
+            panel_view_->refresh();
+    }
+    if (widgets_ && panel_canvas_ && mode_ == ModePill::Mode::Panel) {
+        widgets_->set_rows(panel_canvas_->widget_rows());
+        widgets_->set_selected(panel_canvas_->selected);
+        widgets_->set_editable(session_->can_edit());
     }
     if (inspector_) { // it follows the local selection too
         inspector_->refresh();
@@ -820,7 +1014,10 @@ void MainWindow::update_shell()
     header_->set_state(link, address, role, action);
     header_->setToolTip(tip);
     // the run button is the edit lock's: Ctrl+E locks the canvas for running
-    shell_->mode_pill()->set_run(editor_ && editor_->run_mode);
+    shell_->mode_pill()->set_mode(mode_);
+    shell_->mode_pill()->set_run(mode_ == ModePill::Mode::Panel
+                                     ? panel_canvas_ && !panel_canvas_->arrange
+                                     : editor_ && editor_->run_mode);
     shell_->mode_pill()->set_run_enabled(session_ && session_->welcomed && session_->can_edit());
     shell_->set_patch_chrome(view_ != nullptr);
 }

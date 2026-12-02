@@ -81,9 +81,15 @@ void FloatingWindow::set_host_visible(bool on)
     update_visibility();
 }
 
+void FloatingWindow::set_available(bool on)
+{
+    available_ = on;
+    update_visibility();
+}
+
 void FloatingWindow::update_visibility()
 {
-    setVisible(shown_ && host_);
+    setVisible(shown_ && host_ && available_);
 }
 
 void FloatingWindow::set_collapsed(bool collapsed)

@@ -46,6 +46,10 @@ public:
     bool shown() const noexcept { return shown_; }
     void set_shown(bool shown);
     void set_host_visible(bool on);
+    /// Whether the window belongs to the mode the main window is in (the palette to the patch, the
+    /// Widgets window to the panel); a window of the other mode is hidden, not closed.
+    void set_available(bool on);
+    bool available() const noexcept { return available_; }
     /// Folded to its title bar.
     bool collapsed() const noexcept { return collapsed_; }
     void set_collapsed(bool collapsed);
@@ -107,6 +111,7 @@ private:
     QRect rect_; // unfolded
     bool default_shown_ = true;
     bool sized_ = false; // the parent has had its first real resize
+    bool available_ = true;
     bool shown_ = true, host_ = false, collapsed_ = false, pinned_ = false, placed_ = false;
     // a drag or a resize in progress
     enum class Drag { None, Move, Resize } drag_ = Drag::None;

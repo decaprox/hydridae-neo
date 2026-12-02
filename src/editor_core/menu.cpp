@@ -74,7 +74,7 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 item("view.reset_zoom", "Reset zoom", "", true),
                 item("view.reset_layout", "Reset layout", "", true),
                 sep(),
-                item("view.panel", "Panel window", "", true),
+                check("view.detach_panel", "Detach panel", "F2", s.panel_detached),
                 check("view.devices", "Devices window", "", s.devices_open),
                 check("view.palette", "Palette", "", s.palette_open),
                 check("view.inspector", "Inspector", "", s.inspector_open),

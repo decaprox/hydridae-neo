@@ -100,13 +100,16 @@ public:
     explicit ModePill(QWidget *parent = nullptr);
     void set_look(const editor::Look &look);
     void set_scale(double scale);
+    /// Which segment is the active one: the mode the window is in.
+    enum class Mode { Patch, Panel };
+    void set_mode(Mode mode);
+    Mode mode() const noexcept { return mode_; }
     /// Run mode (`Ctrl+E`): the canvas is locked.
     void set_run(bool run);
     bool run() const noexcept { return run_; }
     /// The run button works only for a client with the edit lock.
     void set_run_enabled(bool enabled);
     bool run_enabled() const noexcept { return run_enabled_; }
-    /// The segment "Patch" is the active one (the only mode of the window until M12-04).
     QRect part_rect(Part part) const;
     QSize sizeHint() const override;
 
@@ -124,6 +127,7 @@ private:
     editor::Look look_ = editor::Look::dark();
     double scale_ = 1;
     bool run_ = false, run_enabled_ = true;
+    Mode mode_ = Mode::Patch;
 };
 
 /// The breadcrumbs of the open subpatches: "main › outer › inner"; a click on a level leaves the
@@ -199,6 +203,9 @@ public:
     void set_scale(double scale);
     /// Without a patch (the connect screen) only the menu button is shown.
     void set_patch_chrome(bool on);
+    /// Present: nothing over the panel, not even the menu button.
+    void set_present(bool on);
+    bool presenting() const noexcept { return present_; }
     /// The log watermark is shown (View → Log) and a patch is on.
     void set_log_shown(bool shown);
     bool log_shown() const noexcept { return log_shown_; }
@@ -230,7 +237,7 @@ private:
     ShadowLayer *shadows_;
     std::vector<FloatingWindow *> windows_; // by the time of the last raise, the top last
     editor::Look look_ = editor::Look::dark();
-    bool patch_chrome_ = false, log_shown_ = true, crumbs_wanted_ = false;
+    bool patch_chrome_ = false, log_shown_ = true, crumbs_wanted_ = false, present_ = false;
     double scale_ = 1;
 };
 

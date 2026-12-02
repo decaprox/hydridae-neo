@@ -232,3 +232,19 @@ TEST_CASE("View offers the log watermark and the log window as checkable items",
     REQUIRE(find(view, "view.log").enabled);
     REQUIRE(find(view, "view.log_window").enabled);
 }
+
+TEST_CASE("View → Detach panel is a check item with F2 and works for everyone", "[menu]")
+{
+    MenuState s;
+    auto view = menu_items(Menu::View, s);
+    REQUIRE(find(view, "view.detach_panel").checkable);
+    REQUIRE_FALSE(find(view, "view.detach_panel").checked);
+    REQUIRE(find(view, "view.detach_panel").shortcut == "F2");
+    REQUIRE(find(view, "view.detach_panel").enabled); // a viewer can look at the panel too
+    s.panel_detached = true;
+    view = menu_items(Menu::View, s);
+    REQUIRE(find(view, "view.detach_panel").checked);
+    // the old "Panel window" item is gone: the panel is a mode of the window
+    for (const auto &it : view)
+        REQUIRE(it.id != "view.panel");
+}

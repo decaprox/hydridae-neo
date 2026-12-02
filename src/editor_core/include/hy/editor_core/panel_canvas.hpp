@@ -1,5 +1,6 @@
 // The front panel's gestures (06-editor §11): widgets at their panel positions, operated like in
-// run mode; in Arrange mode (editor only) they are dragged and resized with `SetPanel`. Qt-free.
+// run mode; in Arrange mode (editor only) they are dragged and resized with `SetPanel`. The sheet
+// of the panel is fitted into the view (`fit`), the wheel zooms, the left button pans. Qt-free.
 #pragma once
 
 #include <optional>
@@ -11,6 +12,22 @@
 namespace hy::editor {
 
 inline constexpr float panel_margin = 10;
+/// The sheet is never smaller than this, in panel units (the protocol does not carry the document's
+/// `PanelSettings`, so the sheet is the widgets' bounding box, at least this big).
+inline constexpr float min_sheet_w = 600, min_sheet_h = 400;
+/// The step of the dot grid of Arrange, in panel units.
+inline constexpr float panel_grid = 20;
+
+/// A widget of the patch for the "Widgets" window (M12-04).
+struct WidgetRow
+{
+    NodeId id;
+    std::string kind;  // `knob`, `chart`…
+    std::string text;  // the text of the box: `knob`, `chart 2`
+    std::string label; // `@label`, or empty
+    bool on_panel = false;
+    friend bool operator==(const WidgetRow &, const WidgetRow &) = default;
+};
 
 class PanelCanvas
 {
@@ -21,16 +38,36 @@ public:
 
     /// Arrange mode: drag and resize widgets (only with the edit lock).
     bool arrange = false;
+    /// Presenting: no margins around the sheet, nothing but the widgets.
+    bool present = false;
     std::optional<NodeId> selected;
     /// Set by a double click on a `number` (a number editor over it).
     std::optional<NodeId> number_edit;
     Vec2 pan{0, 0};
+    /// Screen pixels per panel unit, and where the corner of the sheet lies on the screen (before
+    /// `pan`). Without `fit` they are 1 and (margin, margin): the coordinates of the old window.
+    float zoom = 1;
+    Vec2 origin{panel_margin, panel_margin};
+    /// The user's zoom on top of the fit (the wheel); 1 is "the whole sheet in the view".
+    float user_zoom = 1;
+
+    /// The sheet in panel units: the widgets' bounding box plus margins, at least 600 x 400.
+    Vec2 sheet_size() const;
+    /// Fits the sheet into a view of `view` pixels (with `margin` pixels left and above for the
+    /// rulers and 16 on the other sides; none when presenting), centred; applies `user_zoom`.
+    void fit(Vec2 view, float margin);
+    /// The wheel: zooms by `factor` around a point of the screen, which stays where it is.
+    void zoom_at(Vec2 screen, float factor);
+    Vec2 to_panel(Vec2 screen) const;
+    Vec2 to_screen(Vec2 panel) const;
+    /// The widgets of the patch (not the notes) for the "Widgets" window, in id order.
+    std::vector<WidgetRow> widget_rows() const;
 
     /// The nodes that are on the panel, in id order.
     std::vector<const protocol::NodeView *> panel_nodes() const;
     /// The widget under the point (the topmost), or nullptr.
     const protocol::NodeView *widget_at(Vec2 pos) const { return hit(pos); }
-    /// A widget's rectangle on the window (the panel's own coordinates plus margin and pan).
+    /// A widget's rectangle on the screen (its panel coordinates scaled, plus origin and pan).
     Rect rect_of(const protocol::NodeView &n) const;
     /// The size the panel window needs to show everything (06 §11: `panel.size` of the document,
     /// else the bounding box plus margins).
@@ -44,9 +81,6 @@ public:
     /// Arrange: put a widget on the panel (below everything) / take it off.
     bool put_on_panel(NodeId id);
     bool remove_from_panel(NodeId id);
-    /// Arrange: create a widget of the kind and put it on the panel at once (the new node is
-    /// placed when the engine's answer arrives).
-    bool new_widget(const std::string &kind);
 
     struct Drag
     {
@@ -62,6 +96,8 @@ public:
 private:
     const protocol::NodeView *hit(Vec2 pos) const;
     Editor *ed_;
+    Vec2 view_{0, 0};
+    float margin_ = 0;
     std::optional<WidgetGesture> gesture_;
     NodeId gesture_node_;
 };

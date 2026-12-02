@@ -1,6 +1,6 @@
 // `hy-editor [ADDR] [--panel] [--present] [--token T]` (06-editor §2): the editor application.
-// With an address it connects at once. `--panel` also opens the panel window, `--present` only the
-// panel, full screen.
+// With an address it connects at once. `--panel` also opens the panel in a window of its own,
+// `--present` shows only the panel in the main window, full screen.
 #include <memory>
 
 #include <QApplication>
@@ -23,7 +23,8 @@ int main(int argc, char **argv)
     parser.addPositionalArgument(QStringLiteral("addr"),
                                  QStringLiteral("engine address, host:port"),
                                  QStringLiteral("[addr]"));
-    QCommandLineOption panel(QStringLiteral("panel"), QStringLiteral("also open the panel window"));
+    QCommandLineOption panel(QStringLiteral("panel"),
+                             QStringLiteral("also open the panel in a window of its own"));
     QCommandLineOption present(QStringLiteral("present"),
                                QStringLiteral("only the panel, full screen (a dashboard)"));
     QCommandLineOption token(QStringLiteral("token"), QStringLiteral("access token (or HYD_TOKEN)"),
@@ -48,8 +49,6 @@ int main(int argc, char **argv)
         QObject::connect(t, &QTimer::timeout, &app, [&window, &parser, &present, t] {
             if (window.session() && window.session()->welcomed) {
                 window.open_panel(parser.isSet(present));
-                if (parser.isSet(present))
-                    window.hide();
                 t->stop();
             }
         });

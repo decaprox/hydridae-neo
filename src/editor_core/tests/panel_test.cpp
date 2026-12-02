@@ -63,6 +63,8 @@ TEST_CASE("only widgets with a placement are on the panel, at margin plus positi
     REQUIRE(r.pc.panel_nodes().size() == 1);
     REQUIRE(r.pc.rect_of(*r.s.snapshot.node(a)) == Rect{30, 40, 140, 22});
     REQUIRE(r.pc.content_size() == Vec2{20 + 140 + 20, 30 + 22 + 20});
+    // without `fit` the old window's coordinates: scale 1, the corner at the margin
+    REQUIRE(r.pc.zoom == 1);
     r.pc.pan = {5, 5};
     REQUIRE(r.pc.rect_of(*r.s.snapshot.node(a)).x == 35);
 }
@@ -126,29 +128,132 @@ TEST_CASE("Arrange drags and resizes with SetPanel; operating stops", "[panel]")
     REQUIRE(r.s.snapshot.node(a)->panel->size == std::array<float, 2>{10, 10});
 }
 
-TEST_CASE("Arrange: put on the panel, take off, and new widgets land below the others", "[panel]")
+TEST_CASE("a widget is put on the panel and taken off from the patch, not only in Arrange",
+          "[panel]")
 {
+    // M12-04: widgets get on the panel only from the patch (the On panel flag); there is no
+    // "New widget" on the panel any more, and it does not take Arrange to flip the flag
     Rig r;
-    REQUIRE_FALSE(r.pc.new_widget("knob")); // not in Arrange mode
-    r.pc.arrange = true;
     r.ed.add_object("slider", {0, 0});
     r.step();
     const NodeId a = *r.ed.selection.begin();
+    REQUIRE_FALSE(r.pc.arrange);
     REQUIRE(r.pc.put_on_panel(a));
     r.step();
     REQUIRE(r.s.snapshot.node(a)->panel.has_value());
     REQUIRE_FALSE(r.pc.put_on_panel(a)); // already there
-    REQUIRE(r.pc.new_widget("knob"));
+    r.ed.add_object("print", {0, 100});
+    r.step();
+    REQUIRE_FALSE(r.pc.put_on_panel(*r.ed.selection.begin())); // not a widget kind
+    r.ed.add_object("knob", {0, 200});
+    r.step();
+    REQUIRE(r.pc.put_on_panel(*r.ed.selection.begin()));
     r.step();
     r.step();
     const auto nodes = r.pc.panel_nodes();
     REQUIRE(nodes.size() == 2);
     // the second is below the first with a 24 unit gap
     REQUIRE(nodes[1]->panel->pos[1] == nodes[0]->panel->pos[1] + nodes[0]->panel->size[1] + 24);
-    REQUIRE_FALSE(r.pc.new_widget("print")); // not a widget kind
     REQUIRE(r.pc.remove_from_panel(a));
     r.step();
     REQUIRE_FALSE(r.s.snapshot.node(a)->panel.has_value());
+}
+
+TEST_CASE("the Widgets window lists the widgets of the patch, with the flag On panel", "[panel]")
+{
+    Rig r;
+    const NodeId k = r.widget("knob", 0, 0, 70, 70);
+    r.ed.add_object("slider", {0, 100});
+    r.step();
+    const NodeId sl = *r.ed.selection.begin();
+    r.ed.add_object("print", {0, 200}); // not a widget
+    r.step();
+    r.ed.add_object("note # hello", {0, 300}); // a note is not a widget of the panel yet
+    r.step();
+    const auto rows = r.pc.widget_rows();
+    REQUIRE(rows.size() == 2);
+    REQUIRE(rows[0].id == k);
+    REQUIRE(rows[0].kind == "knob");
+    REQUIRE(rows[0].on_panel);
+    REQUIRE(rows[1].id == sl);
+    REQUIRE_FALSE(rows[1].on_panel);
+    // the @label of a widget is kept
+    r.s.req(protocol::req::SetAttr{k, "label", Value::symbol("hi")});
+    r.step();
+    r.step();
+    REQUIRE(r.pc.widget_rows()[0].label == "hi");
+}
+
+TEST_CASE("the sheet is fitted into the view and the wheel zooms around the pointer", "[panel]")
+{
+    Rig r;
+    const NodeId a = r.widget("slider", 100, 50, 200, 30);
+    // the sheet is at least 600 x 400 and grows to hold what is on it
+    REQUIRE(r.pc.sheet_size() == Vec2{600, 400});
+    const NodeId far = r.widget("slider", 700, 20, 100, 30);
+    REQUIRE(r.pc.sheet_size() == Vec2{700 + 100 + 20, 400});
+    r.s.req(protocol::req::SetPanel{far, std::nullopt});
+    r.step();
+    REQUIRE(r.pc.sheet_size() == Vec2{600, 400});
+    // 1000 x 700 view, 40 px for the rulers above and left, 16 on the other sides
+    r.pc.fit({1000, 700}, 40);
+    REQUIRE(r.pc.zoom ==
+            Catch::Approx(std::min((1000 - 40 - 16) / 600.0f, (700 - 40 - 16) / 400.0f)));
+    const Rect w = r.pc.rect_of(*r.s.snapshot.node(a));
+    REQUIRE(w.w == Catch::Approx(200 * r.pc.zoom));
+    // the sheet is centred in what is left
+    const Vec2 corner = r.pc.to_screen({0, 0}), far_corner = r.pc.to_screen({600, 400});
+    REQUIRE(corner.x - 40 == Catch::Approx(1000 - 16 - far_corner.x));
+    REQUIRE(corner.y - 40 == Catch::Approx(700 - 16 - far_corner.y));
+    REQUIRE(r.pc.to_panel(r.pc.to_screen({123, 45})).x == Catch::Approx(123));
+    // the wheel: the point under the pointer stays
+    const Vec2 at{500, 300};
+    const Vec2 before = r.pc.to_panel(at);
+    r.pc.zoom_at(at, 2.0f);
+    REQUIRE(r.pc.user_zoom == Catch::Approx(2.0f));
+    const Vec2 after = r.pc.to_panel(at);
+    REQUIRE(after.x == Catch::Approx(before.x).margin(0.01));
+    REQUIRE(after.y == Catch::Approx(before.y).margin(0.01));
+    r.pc.zoom_at(at, 1000.0f); // never beyond 8x
+    REQUIRE(r.pc.user_zoom == Catch::Approx(8.0f));
+    // presenting: the sheet fills the view
+    r.pc.user_zoom = 1;
+    r.pc.pan = {0, 0};
+    r.pc.present = true;
+    r.pc.fit({1200, 600}, 40);
+    REQUIRE(r.pc.zoom == Catch::Approx(1.5f)); // 600 / 400 limits the height
+    REQUIRE(r.pc.to_screen({0, 0}).y == Catch::Approx(0));
+}
+
+TEST_CASE("gestures on a zoomed panel work in panel units", "[panel]")
+{
+    Rig r;
+    const NodeId a = r.widget("slider", 100, 50, 200, 30);
+    r.pc.arrange = true;
+    r.pc.fit({1000, 700}, 40);
+    const float z = r.pc.zoom;
+    REQUIRE(z > 1.5f);
+    // a drag of 2z screen pixels is 2 panel units
+    const Vec2 c = r.centre(a);
+    r.pc.press(c, true);
+    REQUIRE(r.ed.selection == std::set<NodeId>{a}); // the inspector follows the panel
+    r.pc.move({c.x + 10 * z, c.y + 4 * z});
+    const auto live = r.pc.live_rect(*r.s.snapshot.node(a));
+    REQUIRE(live->x == Catch::Approx(r.pc.rect_of(*r.s.snapshot.node(a)).x + 10 * z));
+    r.pc.release({c.x + 10 * z, c.y + 4 * z});
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->panel->pos == std::array<float, 2>{110, 54});
+    // the corner resizes in panel units too
+    const Rect rect = r.pc.rect_of(*r.s.snapshot.node(a));
+    const Vec2 corner{rect.right() - 2, rect.bottom() - 2};
+    r.pc.press(corner, true);
+    r.pc.release({corner.x + 20 * z, corner.y + 10 * z});
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->panel->size == std::array<float, 2>{220, 40});
+    // a click on the background clears the selection
+    r.pc.press({5, 5}, true);
+    r.pc.release({5, 5});
+    REQUIRE(r.ed.selection.empty());
 }
 
 TEST_CASE("a viewer neither arranges nor, without the engine's permission, operates", "[panel]")

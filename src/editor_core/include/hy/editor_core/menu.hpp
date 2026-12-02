@@ -19,7 +19,7 @@ struct MenuState
     bool connection_selected = false;
     bool selected_is_subpatch = false; // exactly one selected node, a `p`
     bool in_subpatch = false;          // a subpatch is open
-    bool panel_open = false;
+    bool panel_detached = false;       // the panel is in a window of its own (View → Detach panel)
     bool devices_open = false;
     bool palette_open = true;     // the floating window Palette (View → Palette)
     bool inspector_open = true;   // the floating window Inspector (View → Inspector)
