@@ -518,6 +518,37 @@ private Q_SLOTS:
                 w->poll();
                 QTest::qWait(50);
             }
+            if (!dir.isEmpty()) { // alignment, N5 / O4 of the mock-up: a group, a drag with guides
+                w->editor()->add_object("counter 0 16", {20, 500});
+                w->poll();
+                const NodeId na = *w->editor()->selection.begin();
+                w->editor()->add_object("random 0 1", {200, 510});
+                w->poll();
+                const NodeId nb = *w->editor()->selection.begin();
+                w->editor()->add_object("scale 0 15 200 800", {20, 580});
+                w->poll();
+                const NodeId nc = *w->editor()->selection.begin();
+                w->editor()->selection = {na, nb};
+                w->poll();
+                QTest::qWait(100);
+                check(w.get(), "align-group");
+                // dragging the third under the first two: its left edge is 3 off the left edge of
+                // the first
+                w->editor()->selection = {nc};
+                w->poll();
+                const Rect rc = node_rect(*w->session()->snapshot.node(nc), w->editor()->view);
+                const QPoint from(static_cast<int>(rc.x + rc.w / 2),
+                                  static_cast<int>(rc.y + rc.h / 2));
+                QTest::mousePress(w->view(), Qt::LeftButton, {}, from);
+                QTest::mouseMove(w->view(), from + QPoint(-1, -30));
+                QTest::mouseMove(w->view(), from + QPoint(-1, -40));
+                QTest::qWait(100);
+                check(w.get(), "align-drag");
+                QTest::mouseRelease(w->view(), Qt::LeftButton, {}, from + QPoint(-1, -40));
+                w->poll();
+                w->editor()->clear_selection();
+                w->poll();
+            }
             check(w.get(), "main");
             check(w->view(), "patch");
             check(w->inspector(), "inspector");
@@ -1411,6 +1442,150 @@ private Q_SLOTS:
             for (int x = under.left(); x < under.right(); ++x)
                 changed += before.pixel(x, y) != after.pixel(x, y);
         QVERIFY2(changed > 8, qPrintable(QString::number(changed)));
+    }
+
+    // ------------------------------------------------------------------ alignment on the panel
+    // (M12-06)
+
+    /// A slider put on the panel at a place; returns its id.
+    static NodeId panel_widget(MainWindow &w, const char *type, float x, float y, float width,
+                               float height)
+    {
+        w.editor()->add_object(type, {0, 0});
+        w.poll();
+        const NodeId id = *w.editor()->selection.begin();
+        w.session()->req(protocol::req::SetPanel{id, PanelPlacement{{x, y}, {width, height}}});
+        w.poll();
+        w.poll();
+        return id;
+    }
+    static QPoint centre_on_screen(MainWindow &w, NodeId id)
+    {
+        const Rect r = w.panel_canvas()->rect_of(*w.session()->snapshot.node(id));
+        return QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+    }
+
+    void shift_selects_widgets_on_the_panel_and_the_alignment_bar_acts_on_them()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        const NodeId a = panel_widget(*w, "slider", 40, 40, 100, 22);
+        const NodeId b = panel_widget(*w, "slider", 200, 120, 100, 22);
+        const NodeId c = panel_widget(*w, "slider", 360, 200, 100, 22);
+        click_pill(*w, ModePill::Part::Panel);
+        w->trigger("view.run_mode"); // arrange
+        w->panel_view()->grab();
+        PanelView *view = w->panel_view();
+        AlignBar *bar = view->align_bar();
+        QVERIFY(!bar->isVisible());
+        // a click selects one; Shift adds
+        QTest::mouseClick(view, Qt::LeftButton, {}, centre_on_screen(*w, a));
+        QVERIFY(!bar->isVisible());
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ShiftModifier, centre_on_screen(*w, b));
+        QVERIFY((w->editor()->selection == std::set<NodeId>{a, b}));
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->size(), QSize(200, 28));
+        QVERIFY(!bar->distribute_enabled()); // two are not enough
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ShiftModifier, centre_on_screen(*w, c));
+        QVERIFY(bar->distribute_enabled());
+        QVERIFY(bar->y() < view->height()); // over or under the group, inside the view
+        // the first button: left. Each object that moves gets a SetPanel
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->button_rect(0).center());
+        for (int i = 0; i < 6; ++i)
+            w->poll();
+        for (const NodeId id : {a, b, c})
+            QCOMPARE(w->session()->snapshot.node(id)->panel->pos[0], 40.0f);
+        QCOMPARE(w->session()->snapshot.node(b)->panel->pos[1], 120.0f); // the other axis stays
+        // the seventh: distribute vertically; the outer two stay and the gaps are equal
+        view->grab();
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->button_rect(7).center());
+        for (int i = 0; i < 6; ++i)
+            w->poll();
+        const auto place = [&](NodeId id) {
+            return w->session()->snapshot.node(id)->panel->pos[1];
+        };
+        QCOMPARE(place(a), 40.0f);
+        QCOMPARE(place(c), 200.0f);
+        QVERIFY(std::abs((place(b) - (place(a) + 22)) - (place(c) - (place(b) + 22))) <= 1);
+        // the bar is for the editor in Arrange: locked, or a viewer, nothing
+        w->trigger("view.run_mode"); // lock
+        w->panel_view()->grab();
+        QVERIFY(!bar->isVisible());
+        w->trigger("view.run_mode");
+        w->editor()->selection = {a};
+        w->panel_view()->refresh();
+        QVERIFY(!bar->isVisible()); // one is not a group
+    }
+
+    void view_snap_turns_the_snapping_of_the_patch_and_the_panel_on_and_off()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->action("view.snap")->isChecked());
+        QVERIFY(w->view()->canvas().snapping);
+        QVERIFY(w->panel_canvas()->snapping);
+        w->trigger("view.snap");
+        QVERIFY(!w->action("view.snap")->isChecked());
+        QVERIFY(!w->view()->canvas().snapping);
+        QVERIFY(!w->panel_canvas()->snapping);
+        w->trigger("view.snap");
+        QVERIFY(w->view()->canvas().snapping);
+        QVERIFY(w->panel_canvas()->snapping);
+    }
+
+    void a_group_on_the_panel_is_framed_and_dragged_together_with_guides_and_a_size_chip()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        const Look look = w->view()->look();
+        const NodeId a = panel_widget(*w, "slider", 40, 40, 100, 22);
+        const NodeId b = panel_widget(*w, "slider", 40, 100, 100, 22);
+        const NodeId other = panel_widget(*w, "slider", 300, 250, 100, 22);
+        click_pill(*w, ModePill::Part::Panel);
+        w->trigger("view.run_mode");
+        w->panel_view()->grab();
+        PanelView *view = w->panel_view();
+        const auto count = [&](const QImage &img, Rgba col) {
+            int n = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    n += img.pixelColor(x, y) == QColor(col.r, col.g, col.b);
+            return n;
+        };
+        // a single widget: the chip with its size, "100 × 22", in the colour of the selection
+        QTest::mouseClick(view, Qt::LeftButton, {}, centre_on_screen(*w, a));
+        QVERIFY(count(view->grab().toImage(), look.selection) > 100);
+        // a group: framed, with gaps to the neighbours; the chip is the size of the group
+        QTest::mouseClick(view, Qt::LeftButton, Qt::ShiftModifier, centre_on_screen(*w, b));
+        QVERIFY((w->editor()->selection == std::set<NodeId>{a, b}));
+        QVERIFY(w->panel_canvas()->selected_rects().size() == 2);
+        QCOMPARE(QString::fromStdString(size_label(bounds_of(w->panel_canvas()->selected_rects()))),
+                 QString("100 \u00D7 82"));
+        // drag a member: the group goes together and snaps to the edge of the other widget
+        // (3 units short of its left edge at x = 300 would be 3z pixels; 1 pixel is within reach)
+        const float z = w->panel_canvas()->zoom;
+        const QPoint from = centre_on_screen(*w, a);
+        QTest::mousePress(view, Qt::LeftButton, {}, from);
+        QTest::mouseMove(view, from + QPoint(static_cast<int>(130 * z), 0));
+        QTest::mouseMove(view,
+                         from + QPoint(static_cast<int>(259.5f * z), 0)); // x = 40 + 259.5 = 299.5
+        QVERIFY(!w->panel_canvas()->move_snap().guides.empty());
+        QVERIFY(count(view->grab().toImage(), look.guide) > 30); // the dashed guide
+        QVERIFY(!view->align_bar()->isVisible());                // the bar is out of the way
+        QTest::mouseRelease(view, Qt::LeftButton, {},
+                            from + QPoint(static_cast<int>(259.5f * z), 0));
+        for (int i = 0; i < 6; ++i)
+            w->poll();
+        QCOMPARE(w->session()->snapshot.node(a)->panel->pos[0], 300.0f);
+        QCOMPARE(w->session()->snapshot.node(b)->panel->pos[0], 300.0f);
+        QCOMPARE(w->session()->snapshot.node(other)->panel->pos[0], 300.0f);
+        QVERIFY(view->align_bar()->isVisible());
+        // in Present nothing of it
+        w->trigger("view.run_mode"); // lock
+        w->set_present(true);
+        QCOMPARE(count(view->grab().toImage(), look.selection), 0);
+        QVERIFY(!view->align_bar()->isVisible());
+        w->set_present(false);
     }
 
     // ------------------------------------------------------------------ the shell (M12-02)

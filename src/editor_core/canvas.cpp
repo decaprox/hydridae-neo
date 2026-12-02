@@ -27,8 +27,24 @@ Vec2 Canvas::move_offset() const
 {
     if (drag.kind != Drag::Kind::Move)
         return {};
+    return snapped_offset(drag, nullptr);
+}
+
+// The offset of a Move drag in patch units: the pointer's own, plus the correction that snaps the
+// group to the edges, centres and equal gaps of the other nodes (within `snap_px` screen pixels).
+Vec2 Canvas::snapped_offset(const Drag &d, Snap *out) const
+{
     const float z = ed_->view.zoom;
-    return {(drag.now.x - drag.start.x) / z, (drag.now.y - drag.start.y) / z};
+    const Vec2 raw{(d.now.x - d.start.x) / z, (d.now.y - d.start.y) / z};
+    if (!snapping || ed_->selection.empty())
+        return raw;
+    const auto mine = ed_->selected_rects();
+    if (mine.empty())
+        return raw;
+    const Snap s = snap_move(bounds_of(mine), raw, ed_->other_rects(), snap_px / z);
+    if (out)
+        *out = s;
+    return {raw.x + s.delta.x, raw.y + s.delta.y};
 }
 
 const char *max_key_object(Key k) noexcept
@@ -265,6 +281,10 @@ void Canvas::move(Vec2 pos)
             }
         break;
     }
+    case Drag::Kind::Move:
+        drag.now = pos;
+        snapped_offset(drag, &move_snap_); // the guides and gaps to draw while it goes
+        break;
     default:
         drag.now = pos;
         break;
@@ -290,9 +310,12 @@ void Canvas::release(Vec2 pos, Button button)
     switch (d.kind) {
     case Drag::Kind::Move: {
         const float z = ed_->view.zoom;
-        const Vec2 delta{(pos.x - d.start.x) / z, (pos.y - d.start.y) / z};
-        if (std::fabs(delta.x) > 0.5f || std::fabs(delta.y) > 0.5f)
+        const Vec2 raw{(pos.x - d.start.x) / z, (pos.y - d.start.y) / z};
+        const Vec2 delta = snapped_offset(d, nullptr);
+        // a click without a drag moves nothing; a drag that snaps back to where it was too
+        if (std::fabs(raw.x) > 0.5f || std::fabs(raw.y) > 0.5f)
             ed_->move_selection(delta);
+        move_snap_ = {};
         break;
     }
     case Drag::Kind::Connect: {

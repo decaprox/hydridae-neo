@@ -330,7 +330,7 @@ void MainWindow::toggle_panel_arrange()
     panel_canvas_->arrange = !panel_canvas_->arrange;
     if (!panel_canvas_->arrange)
         panel_canvas_->selected.reset();
-    panel_view_->update();
+    panel_view_->refresh(); // the bars and the aids follow the mode
     update_menus();
     update_shell();
 }
@@ -690,6 +690,7 @@ void MainWindow::update_menus()
         st = editor_->menu_state();
     st.devices_open = devices_ && devices_->isVisible();
     st.panel_detached = panel_ != nullptr;
+    st.snap_on = !view_ || view_->canvas().snapping;
     st.log_shown = shell_->log_shown();
     st.log_window_open = log_window_ && log_window_->shown();
     st.palette_open = palette_window_ && palette_window_->shown();
@@ -744,6 +745,15 @@ void MainWindow::trigger(const QString &id)
     }
     if (id == QStringLiteral("view.detach_panel")) {
         detach_panel(!panel_);
+        return;
+    }
+    if (id == QStringLiteral("view.snap")) { // guides and equal gaps, for the patch and the panel
+        const bool on = !(view_ && view_->canvas().snapping);
+        if (view_)
+            view_->canvas().snapping = on;
+        if (panel_canvas_)
+            panel_canvas_->snapping = on;
+        update_menus();
         return;
     }
     if (id == QStringLiteral("view.log")) {

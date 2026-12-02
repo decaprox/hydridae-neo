@@ -1,5 +1,8 @@
 #include "hy/editor_widgets/patch_view.hpp"
 
+#include "hy/editor_widgets/align_bar.hpp"
+#include "hy/editor_widgets/layout_aids.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -116,11 +119,22 @@ PatchView::PatchView(Editor &editor, QWidget *parent)
     setAcceptDrops(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(200, 150);
+    // the alignment bar over a selection of several nodes
+    align_bar_ = new AlignBar(this);
+    connect(align_bar_, &AlignBar::align_requested, this, [this](editor::Align how) {
+        ed_->align_selection(how);
+        update();
+    });
+    connect(align_bar_, &AlignBar::distribute_requested, this, [this](editor::Distribute how) {
+        ed_->distribute_selection(how);
+        update();
+    });
 }
 
 void PatchView::set_theme(Theme t)
 {
     look_ = Look::of(t);
+    align_bar_->set_look(look_);
     update();
 }
 
@@ -129,6 +143,7 @@ void PatchView::refresh()
     ed_->sync();
     if (canvas_.box_edit && !box_)
         open_box_editor();
+    update_align_bar();
     if (canvas_.note_edit && !note_)
         open_note_editor();
     update();
@@ -144,6 +159,8 @@ void PatchView::paintEvent(QPaintEvent *)
     draw_grid(p);
     draw_connections(p);
     draw_nodes(p);
+    draw_aids(p);
+    update_align_bar();
     draw_flash_timer();
     draw_gestures(p);
     if (!ghost_type_.isEmpty()) { // a palette entry on its way: where it would land
@@ -377,6 +394,71 @@ void PatchView::draw_nodes(QPainter &p)
                 p.drawText(QPointF(tx, ty), status);
             }
         }
+}
+
+// The aids of alignment (M12-06): while nodes are dragged, the guides of what they are aligned with
+// and the gaps they would leave; a group of two or more is framed and its gaps to the neighbours
+// shown; a group or a widget carries a chip with its size.
+void PatchView::draw_aids(QPainter &p)
+{
+    if (!ed_->session().can_edit() || ed_->locked() || ed_->selection.empty())
+        return;
+    const auto mine = ed_->selected_rects();
+    if (mine.empty())
+        return;
+    const bool moving = canvas_.drag.kind == Drag::Kind::Move;
+    Rect bbox = bounds_of(mine);
+    if (moving) {
+        const Vec2 d = canvas_.move_offset();
+        bbox.x += d.x;
+        bbox.y += d.y;
+    }
+    const View &v = ed_->view;
+    const AidsMap map{static_cast<double>(v.zoom), static_cast<double>(v.offset.x),
+                      static_cast<double>(v.offset.y)};
+    const QRectF on_screen = map.rect(bbox);
+    if (moving) {
+        draw_guides(p, map, look_, canvas_.move_snap().guides);
+        draw_gaps(p, map, look_, canvas_.move_snap().gaps);
+    } else if (mine.size() >= 2) {
+        draw_gaps(p, map, look_, gaps_of(bbox, ed_->other_rects()));
+    }
+    if (mine.size() >= 2)
+        draw_group_frame(p, look_, on_screen);
+    bool widget = false;
+    if (mine.size() == 1)
+        if (const NodeView *n = ed_->session().snapshot.node(*ed_->selection.begin()))
+            widget = n->widget.has_value();
+    if (mine.size() >= 2 || widget)
+        draw_size_chip(p, look_, on_screen, QString::fromStdString(size_label(bbox)),
+                       QRectF(rect()));
+}
+
+// The bar stands over the selection of two or more nodes (under it when there is no room above) and
+// is gone while they are dragged or a text is being written.
+void PatchView::update_align_bar()
+{
+    const bool show = canvas_.drag.kind == Drag::Kind::None && ed_->free() &&
+                      ed_->selection.size() >= 2 && !box_ && !note_;
+    const auto mine = show ? ed_->selected_rects() : std::vector<Rect>{};
+    if (mine.size() < 2) {
+        align_bar_->hide();
+        return;
+    }
+    const View &v = ed_->view;
+    const Rect b = bounds_of(mine);
+    const Vec2 tl = v.to_screen({b.x, b.y});
+    const QSize bs = AlignBar::bar_size();
+    const double w = static_cast<double>(b.w * v.zoom), h = static_cast<double>(b.h * v.zoom);
+    int y = static_cast<int>(static_cast<double>(tl.y)) - bs.height() - 8;
+    if (y < 0)
+        y = static_cast<int>(static_cast<double>(tl.y) + h) + 8;
+    const int x = std::clamp(static_cast<int>(static_cast<double>(tl.x) + w / 2) - bs.width() / 2,
+                             0, std::max(0, width() - bs.width()));
+    align_bar_->set_distribute_enabled(mine.size() >= 3);
+    align_bar_->move(x, y);
+    align_bar_->show();
+    align_bar_->raise();
 }
 
 void PatchView::draw_flash_timer()

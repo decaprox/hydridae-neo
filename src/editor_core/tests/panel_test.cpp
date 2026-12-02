@@ -482,3 +482,128 @@ TEST_CASE("the side markers of a selected note change its width, the left one mo
     r.step();
     REQUIRE(r.s.snapshot.node(n)->panel->size[0] == note_min_width);
 }
+
+// ------------------------------------------------------------------ alignment (M12-06)
+
+TEST_CASE("Shift selects several widgets on the panel and a member drags the whole group",
+          "[panel][layout]")
+{
+    Rig r;
+    const NodeId a = r.widget("slider", 20, 20, 100, 22);
+    const NodeId b = r.widget("slider", 20, 80, 100, 22);
+    const NodeId c = r.widget("slider", 300, 200, 100, 22);
+    r.pc.arrange = true;
+    r.pc.press(r.centre(a), true);
+    r.pc.release(r.centre(a));
+    r.pc.press(r.centre(b), true, false, true); // shift: add
+    r.pc.release(r.centre(b));
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b});
+    REQUIRE(r.pc.selected == std::optional<NodeId>(b));
+    r.pc.press(r.centre(c), true, false, true);
+    r.pc.release(r.centre(c));
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b, c});
+    r.pc.press(r.centre(c), true, false, true); // shift again: take out
+    r.pc.release(r.centre(c));
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b});
+    // grabbing a member of the group drags both: a SetPanel for each
+    const Vec2 from = r.centre(a);
+    r.pc.press(from, true);
+    r.pc.move({from.x + 40, from.y + 25});
+    REQUIRE(r.pc.live_rect(*r.s.snapshot.node(a)).has_value());
+    REQUIRE(r.pc.live_rect(*r.s.snapshot.node(b)).has_value());
+    REQUIRE_FALSE(r.pc.live_rect(*r.s.snapshot.node(c)).has_value());
+    r.pc.release({from.x + 40, from.y + 25});
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->panel->pos == std::array<float, 2>{60, 45});
+    REQUIRE(r.s.snapshot.node(b)->panel->pos == std::array<float, 2>{60, 105});
+    REQUIRE(r.s.snapshot.node(c)->panel->pos == std::array<float, 2>{300, 200});
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b}); // the group is still the selection
+    // a plain click on a widget outside the group selects it alone
+    r.pc.press(r.centre(c), true);
+    r.pc.release(r.centre(c));
+    REQUIRE(r.ed.selection == std::set<NodeId>{c});
+}
+
+TEST_CASE("a widget dragged on the panel snaps to the edges of the others in panel units",
+          "[panel][layout]")
+{
+    Rig r;
+    const NodeId fixed = r.widget("slider", 100, 100, 140, 22);
+    const NodeId moving = r.widget("slider", 100, 300, 100, 22);
+    r.pc.arrange = true;
+    r.pc.fit({1000, 700}, 40); // zoomed: 4 pixels are fewer than 4 units
+    const float z = r.pc.zoom;
+    REQUIRE(z > 1.5f);
+    // 3 units off the left edge of `fixed` is 3z pixels: within 4 pixels it is snapped only when
+    // the distance in pixels is under 4
+    const Vec2 from = r.centre(moving);
+    r.pc.press(from, true);
+    r.pc.move({from.x + 1.5f / z * z, from.y}); // a move of 1.5 pixels: 1.5 / z units off
+    REQUIRE_FALSE(r.pc.move_snap().guides.empty());
+    r.pc.release({from.x + 1.5f, from.y});
+    r.step();
+    REQUIRE(r.s.snapshot.node(moving)->panel->pos[0] == 100); // 100 + 0.9 rounded, snapped to 100
+    // 3 units is more than 4 pixels at this zoom: it stays where it was dropped
+    const Vec2 c = r.centre(moving);
+    r.pc.press(c, true);
+    r.pc.move({c.x + 3 * z, c.y});
+    REQUIRE(r.pc.move_snap().delta.x == 0);
+    r.pc.release({c.x + 3 * z, c.y});
+    r.step();
+    REQUIRE(r.s.snapshot.node(moving)->panel->pos[0] == 103);
+    (void)fixed;
+}
+
+TEST_CASE("align and distribute on the panel send a SetPanel for each object that moves",
+          "[panel][layout]")
+{
+    Rig r;
+    const NodeId a = r.widget("slider", 20, 20, 100, 22);
+    const NodeId b = r.widget("knob", 160, 80, 60, 60);
+    const NodeId c = r.widget("toggle", 400, 200, 24, 24);
+    r.ed.selection = {a, b, c};
+    REQUIRE_FALSE(r.pc.align_selection(Align::Left)); // not in Arrange
+    r.pc.arrange = true;
+    REQUIRE(r.pc.align_selection(Align::Left));
+    r.step();
+    for (const NodeId id : {a, b, c})
+        REQUIRE(r.s.snapshot.node(id)->panel->pos[0] == 20);
+    REQUIRE(r.s.snapshot.node(b)->panel->pos[1] == 80); // the other axis stays
+    REQUIRE(r.s.snapshot.node(b)->panel->size == std::array<float, 2>{60, 60}); // and the sizes
+    REQUIRE(r.pc.align_selection(Align::Bottom));
+    r.step();
+    const float bottom = r.s.snapshot.node(b)->panel->pos[1] + 60;
+    for (const NodeId id : {a, c})
+        REQUIRE(r.s.snapshot.node(id)->panel->pos[1] + r.s.snapshot.node(id)->panel->size[1] ==
+                bottom);
+    // distribute: three objects, equal gaps along y
+    r.pc.press(r.centre(a), true); // a click alone: the selection is that one
+    r.pc.release(r.centre(a));
+    r.ed.selection = {a, b, c};
+    REQUIRE(r.pc.align_selection(Align::Left) == false); // already there
+    r.s.req(protocol::req::SetPanel{a, PanelPlacement{{20, 0}, {100, 22}}});
+    r.s.req(protocol::req::SetPanel{b, PanelPlacement{{20, 40}, {60, 60}}});
+    r.s.req(protocol::req::SetPanel{c, PanelPlacement{{20, 300}, {24, 24}}});
+    r.step();
+    REQUIRE(r.pc.distribute_selection(Distribute::Vertical));
+    r.step();
+    const auto *na = r.s.snapshot.node(a), *nb = r.s.snapshot.node(b), *nc = r.s.snapshot.node(c);
+    const float g1 = nb->panel->pos[1] - (na->panel->pos[1] + na->panel->size[1]);
+    const float g2 = nc->panel->pos[1] - (nb->panel->pos[1] + nb->panel->size[1]);
+    REQUIRE(std::fabs(g1 - g2) <= 1.0f);
+    // the outer two keep their place
+    REQUIRE(na->panel->pos[1] == 0);
+    REQUIRE(nc->panel->pos[1] == 300);
+    // two are not enough to distribute; a viewer arranges nothing
+    r.ed.selection = {a, b};
+    REQUIRE_FALSE(r.pc.distribute_selection(Distribute::Vertical));
+    LoopbackTransport t2(r.hub, r.engine, 2, Role::Viewer);
+    client::Session s2(t2, "v");
+    Editor ed2(s2);
+    PanelCanvas pc2(ed2);
+    s2.poll();
+    ed2.sync();
+    pc2.arrange = true;
+    ed2.selection = {a, b, c};
+    REQUIRE_FALSE(pc2.align_selection(Align::Left));
+}

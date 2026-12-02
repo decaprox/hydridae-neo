@@ -21,9 +21,10 @@ struct MenuState
     bool in_subpatch = false;          // a subpatch is open
     bool panel_detached = false;       // the panel is in a window of its own (View → Detach panel)
     bool devices_open = false;
-    bool palette_open = true;     // the floating window Palette (View → Palette)
-    bool inspector_open = true;   // the floating window Inspector (View → Inspector)
-    bool log_shown = true;        // the log watermark in the corner (View → Log)
+    bool palette_open = true;   // the floating window Palette (View → Palette)
+    bool inspector_open = true; // the floating window Inspector (View → Inspector)
+    bool snap_on = true;   // dragged objects snap to guides and equal gaps (View → Snap to guides)
+    bool log_shown = true; // the log watermark in the corner (View → Log)
     bool log_window_open = false; // the full log in its own window (View → Log window)
 };
 

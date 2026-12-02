@@ -11,6 +11,7 @@
 
 #include "hy/editor_core/look.hpp"
 #include "hy/editor_core/panel_canvas.hpp"
+#include "hy/editor_widgets/align_bar.hpp"
 #include "hy/editor_widgets/note_bar.hpp"
 #include "hy/editor_widgets/note_editor.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
@@ -29,6 +30,8 @@ public:
     /// The editor of a note being written in place (M12-05), and the format bar over the note.
     NoteEditor *note_editor() const noexcept { return note_.get(); }
     NoteBar *note_bar() const noexcept { return bar_; }
+    /// The alignment bar over a selection of two or more objects of the panel (M12-06).
+    AlignBar *align_bar() const noexcept { return align_; }
     void refresh();
     /// Whether the corner of the view says which mode it is in (only in the window of its own,
     /// which has no switch; never while presenting).
@@ -64,6 +67,8 @@ private:
     void place_note_editor();
     void fit_notes();
     void update_bar();
+    void draw_aids(QPainter &p);
+    void update_align_bar();
     std::optional<NodeId> current_note() const;
     void fit();
     void draw_rulers(QPainter &p);
@@ -75,6 +80,7 @@ private:
     std::unique_ptr<QLineEdit> number_;
     std::unique_ptr<NoteEditor> note_;
     NoteBar *bar_;
+    AlignBar *align_;
     bool hint_ = false;
     bool present_ = false;
 };

@@ -462,3 +462,139 @@ TEST_CASE("a viewer cannot operate widgets unless the engine allows it", "[canva
     a.flush();
     REQUIRE(a.s.ui_states.at(t) == Value::from(false)); // the click was refused (read-only)
 }
+
+// ------------------------------------------------------------------ alignment (M12-06)
+
+namespace {
+Rect units(Rig &r, NodeId id)
+{
+    return node_rect(*r.s.snapshot.node(id), View{{0, 0}, 1});
+}
+} // namespace
+
+TEST_CASE(
+    "align puts the selected nodes on an edge or the centre of the group, in one step of undo",
+    "[canvas][layout]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 10, 10);
+    const NodeId b = r.add("counter 0 16", 120, 60);
+    const NodeId c = r.add("print", 300, 130);
+    r.ed.selection = {a, b, c};
+    REQUIRE(r.ed.align_selection(Align::Left));
+    r.step();
+    for (const NodeId id : {a, b, c})
+        REQUIRE(units(r, id).x == 10);
+    REQUIRE(units(r, b).y == 60); // the other axis stays
+    // one request, one step: a single undo brings all three back
+    r.ed.undo();
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->pos == std::array<float, 2>{10, 10});
+    REQUIRE(r.s.snapshot.node(b)->pos == std::array<float, 2>{120, 60});
+    REQUIRE(r.s.snapshot.node(c)->pos == std::array<float, 2>{300, 130});
+    // the right edges, the tops and the bottoms
+    r.ed.selection = {a, b, c};
+    REQUIRE(r.ed.align_selection(Align::Right));
+    r.step();
+    const float right = std::max({units(r, a).right(), units(r, b).right(), units(r, c).right()});
+    for (const NodeId id : {a, b, c})
+        REQUIRE(std::fabs(units(r, id).right() - right) <= 1.0f); // positions are whole units
+    REQUIRE(r.ed.align_selection(Align::Top));
+    r.step();
+    for (const NodeId id : {a, b, c})
+        REQUIRE(units(r, id).y == units(r, a).y);
+    // already aligned: nothing to do, no request
+    REQUIRE_FALSE(r.ed.align_selection(Align::Top));
+    // one node, nothing to align to; a viewer cannot
+    r.ed.selection = {a};
+    REQUIRE_FALSE(r.ed.align_selection(Align::Left));
+    Rig v(Role::Viewer);
+    REQUIRE_FALSE(v.ed.align_selection(Align::Left));
+}
+
+TEST_CASE("distribute spreads three or more with equal gaps and keeps the outer two",
+          "[canvas][layout]")
+{
+    Rig r;
+    const NodeId a = r.add("toggle", 0, 0);
+    const NodeId b = r.add("toggle", 30, 0);
+    const NodeId c = r.add("toggle", 200, 0);
+    r.ed.selection = {a, b};
+    REQUIRE_FALSE(r.ed.distribute_selection(Distribute::Horizontal)); // two are not enough
+    r.ed.selection = {a, b, c};
+    REQUIRE(r.ed.distribute_selection(Distribute::Horizontal));
+    r.step();
+    REQUIRE(units(r, a).x == 0);
+    REQUIRE(units(r, c).x == 200);
+    const float gap1 = units(r, b).x - units(r, a).right(),
+                gap2 = units(r, c).x - units(r, b).right();
+    REQUIRE(std::fabs(gap1 - gap2) <= 1.0f); // whole units: at most one apart
+    // vertical, on another axis
+    const NodeId d = r.add("toggle", 0, 0);
+    const NodeId e = r.add("toggle", 0, 20);
+    const NodeId f = r.add("toggle", 0, 150);
+    r.ed.selection = {d, e, f};
+    REQUIRE(r.ed.distribute_selection(Distribute::Vertical));
+    r.step();
+    REQUIRE(std::fabs((units(r, e).y - units(r, d).bottom()) -
+                      (units(r, f).y - units(r, e).bottom())) <= 1.0f);
+    // run mode locks it
+    r.ed.toggle_run_mode();
+    REQUIRE_FALSE(r.ed.distribute_selection(Distribute::Vertical));
+}
+
+TEST_CASE("a dragged group snaps to the edges of the others within 4 pixels, and shows its guides",
+          "[canvas][layout]")
+{
+    Rig r;
+    // two toggles, 24 x 24: the edges are at x, x + 12, x + 24
+    const NodeId fixed = r.add("toggle", 100, 100);
+    const NodeId moving = r.add("toggle", 300, 200);
+    r.ed.selection = {moving};
+    const Vec2 from = r.centre(moving);
+    // 203 to the left puts its left edge 3 off the left edge of `fixed` (3 px at zoom 1)
+    r.cv.press(from, Button::Left);
+    r.cv.move({from.x - 203, from.y});
+    REQUIRE(r.cv.move_offset().x == -200); // snapped: the left edges are one
+    REQUIRE_FALSE(r.cv.move_snap().guides.empty());
+    bool vertical = false;
+    for (const Guide &g : r.cv.move_snap().guides)
+        vertical = vertical || (g.vertical && g.at == 100);
+    REQUIRE(vertical);
+    r.cv.release({from.x - 203, from.y}, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.node(moving)->pos[0] == 100); // left to left
+    REQUIRE(r.cv.move_snap().guides.empty());          // nothing left to draw
+    // farther than the threshold from every edge and centre: no snap
+    r.ed.selection = {moving};
+    const Vec2 c = r.centre(moving);
+    r.cv.press(c, Button::Left);
+    r.cv.move({c.x + 30, c.y + 60});
+    REQUIRE(r.cv.move_offset().x == 30);
+    REQUIRE(r.cv.move_snap().guides.empty());
+    r.cv.release({c.x + 30, c.y + 60}, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.node(moving)->pos[0] == 130);
+    // zoomed in, 4 pixels are fewer units: 3 units off is no longer within reach
+    r.ed.view.zoom = 2;
+    r.ed.selection = {moving};
+    const Vec2 z = r.centre(moving);
+    r.cv.press(z, Button::Left);
+    r.cv.move({z.x - 66, z.y}); // 33 units to the left: x = 97, 3 units from 100
+    REQUIRE(r.cv.move_offset().x == -33);
+    r.cv.release({z.x - 66, z.y}, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.node(moving)->pos[0] == 97);
+    // the snap is a setting: off, the node lands where it was dropped
+    r.ed.view.zoom = 1;
+    r.cv.snapping = false;
+    r.ed.selection = {moving};
+    const Vec2 d = r.centre(moving);
+    r.cv.press(d, Button::Left);
+    r.cv.move({d.x + 2, d.y});
+    r.cv.release({d.x + 2, d.y}, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.node(moving)->pos[0] == 99); // 2 off: it would have snapped to 100
+    (void)fixed;
+}

@@ -163,6 +163,75 @@ bool Editor::move_selection(Vec2 d)
     return true;
 }
 
+std::vector<Rect> Editor::selected_rects() const
+{
+    std::vector<Rect> out;
+    const View patch_units{{0, 0}, 1}; // no offset, no zoom: the rectangles are in patch units
+    for (const NodeView &n : s_->snapshot.nodes)
+        if (selection.contains(n.id))
+            out.push_back(node_rect(n, patch_units));
+    return out;
+}
+
+std::vector<Rect> Editor::other_rects() const
+{
+    std::vector<Rect> out;
+    const View patch_units{{0, 0}, 1};
+    for (const NodeView &n : s_->snapshot.nodes)
+        if (!selection.contains(n.id))
+            out.push_back(node_rect(n, patch_units));
+    return out;
+}
+
+namespace {
+/// The nodes of the selection in the order `selected_rects` lists them.
+std::vector<const NodeView *> selected_nodes(const client::Session &s, const std::set<NodeId> &sel)
+{
+    std::vector<const NodeView *> out;
+    for (const NodeView &n : s.snapshot.nodes)
+        if (sel.contains(n.id))
+            out.push_back(&n);
+    return out;
+}
+} // namespace
+
+bool Editor::align_selection(Align how)
+{
+    if (!free() || selection.size() < 2)
+        return false;
+    const auto nodes = selected_nodes(*s_, selection);
+    const auto before = selected_rects();
+    const auto after = align_rects(before, how);
+    req::MoveNodes m;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const std::array<float, 2> to{std::round(after[i].x), std::round(after[i].y)};
+        if (to != nodes[i]->pos)
+            m.moves.emplace_back(nodes[i]->id, to);
+    }
+    if (m.moves.empty())
+        return false;
+    s_->req(std::move(m)); // one request: one step of undo
+    return true;
+}
+
+bool Editor::distribute_selection(Distribute how)
+{
+    if (!free() || selection.size() < 3)
+        return false;
+    const auto nodes = selected_nodes(*s_, selection);
+    const auto after = distribute_rects(selected_rects(), how);
+    req::MoveNodes m;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const std::array<float, 2> to{std::round(after[i].x), std::round(after[i].y)};
+        if (to != nodes[i]->pos)
+            m.moves.emplace_back(nodes[i]->id, to);
+    }
+    if (m.moves.empty())
+        return false;
+    s_->req(std::move(m));
+    return true;
+}
+
 bool Editor::connect(PortRef from, PortRef to)
 {
     if (!free())

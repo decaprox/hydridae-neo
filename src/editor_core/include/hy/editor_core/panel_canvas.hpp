@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "hy/editor_core/editor.hpp"
+#include "hy/editor_core/layout_tools.hpp"
 #include "hy/editor_core/widgets_model.hpp"
 
 namespace hy::editor {
@@ -78,7 +79,9 @@ public:
     /// else the bounding box plus margins).
     Vec2 content_size() const;
 
-    void press(Vec2 pos, bool left, bool double_click = false);
+    /// `shift`: adds the widget to the selection or takes it out (M12-06); a group is dragged and
+    /// aligned together.
+    void press(Vec2 pos, bool left, bool double_click = false, bool shift = false);
     void move(Vec2 pos, bool shift = false);
     void release(Vec2 pos);
     void commit_number_edit(const std::string &text);
@@ -86,6 +89,21 @@ public:
     /// Arrange: put a widget on the panel (below everything) / take it off.
     bool put_on_panel(NodeId id);
     bool remove_from_panel(NodeId id);
+
+    // ------------------------------------------------------------- alignment (M12-06)
+    /// The selected nodes that are on the panel, in the order of `panel_nodes()`, and their
+    /// rectangles in panel units; the rectangles of the other objects of the panel.
+    std::vector<const protocol::NodeView *> selected_nodes() const;
+    std::vector<Rect> selected_rects() const;
+    std::vector<Rect> other_rects() const;
+    /// Aligns two or more selected objects, or spreads three or more evenly: a `SetPanel` for each
+    /// object that moves (the protocol has no batch for the panel, so each is a step of undo).
+    bool align_selection(Align how);
+    bool distribute_selection(Distribute how);
+    /// While a group is dragged: what it snaps to (see `Canvas`), in panel units.
+    bool snapping = true;
+    static constexpr float snap_px = 4;
+    const Snap &move_snap() const noexcept { return move_snap_; }
 
     // ------------------------------------------------------------- notes (M12-05)
     /// The note being written in place: the view opens the editor over it. The answer is
@@ -130,6 +148,11 @@ public:
 
 private:
     const protocol::NodeView *hit(Vec2 pos) const;
+    /// The objects a Move drag carries: the selected group, or the one that was grabbed.
+    std::vector<const protocol::NodeView *> moving_nodes() const;
+    /// The offset of a Move drag in panel units, snapped (see `Canvas::snapped_offset`).
+    Vec2 snapped_offset(const Drag &d, Snap *out) const;
+    Snap move_snap_;
     Editor *ed_;
     Vec2 view_{0, 0};
     float margin_ = 0;

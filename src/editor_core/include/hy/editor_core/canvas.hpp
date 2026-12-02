@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "hy/editor_core/editor.hpp"
+#include "hy/editor_core/layout_tools.hpp"
 #include "hy/editor_core/widgets_model.hpp"
 
 namespace hy::editor {
@@ -99,6 +100,11 @@ public:
     {}
 
     Drag drag;
+    /// While a group is dragged (M12-06): what it snaps to (guides of aligned edges and centres,
+    /// equal gaps) within `snap_px` screen pixels. Switched off by `snapping = false`.
+    bool snapping = true;
+    static constexpr float snap_px = 4;
+    const Snap &move_snap() const noexcept { return move_snap_; }
     /// Set when the view should show a box editor; the view answers with `commit_box_edit` or
     /// `cancel_box_edit`.
     std::optional<BoxEdit> box_edit;
@@ -127,7 +133,7 @@ public:
     void commit_box_edit(const std::string &text);
     void cancel_box_edit() { box_edit.reset(); }
 
-    /// The patch-unit offset of the nodes being moved by the gesture in progress.
+    /// The patch-unit offset of the nodes being moved by the gesture in progress (snapped).
     Vec2 move_offset() const;
     /// The 7x7 resize handle of the only selected widget, in screen coordinates.
     std::optional<Rect> resize_handle() const;
@@ -136,9 +142,13 @@ private:
     /// Starts a widget gesture under `pos` (run mode, or any mode for operating widgets).
     bool begin_widget_gesture(Vec2 pos, bool double_click);
 
+    /// The raw offset of a Move drag in patch units, then snapped to the others (M12-06).
+    Vec2 snapped_offset(const Drag &d, Snap *out) const;
+
     Editor *ed_;
     std::optional<WidgetGesture> gesture_;
     NodeId gesture_node_;
+    Snap move_snap_;
 };
 
 } // namespace hy::editor

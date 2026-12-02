@@ -18,6 +18,8 @@
 
 namespace hy::editor_widgets {
 
+class AlignBar;
+
 class PatchView : public QWidget
 {
     Q_OBJECT
@@ -34,6 +36,8 @@ public:
     /// The list of suggestions under the box editor (06 §6), and the signature line over it.
     /// The mouse position on the canvas, if the mouse is over it now.
     std::optional<editor::Vec2> mouse_over() const;
+    /// The alignment bar over a selection of two or more nodes (M12-06).
+    AlignBar *align_bar() const noexcept { return align_bar_; }
     /// The in-place editor of a note, if one is open.
     NoteEditor *note_editor() const noexcept { return note_.get(); }
     QListWidget *box_suggestions() const noexcept { return sugg_; }
@@ -70,12 +74,15 @@ private:
     void draw_grid(QPainter &p);
     void draw_connections(QPainter &p);
     void draw_nodes(QPainter &p);
+    void draw_aids(QPainter &p);
+    void update_align_bar();
     void draw_gestures(QPainter &p);
     void draw_flash_timer();
 
     editor::Editor *ed_;
     editor::Canvas canvas_;
     editor::Look look_ = editor::Look::dark();
+    AlignBar *align_bar_ = nullptr;
     std::unique_ptr<QLineEdit> box_;
     std::unique_ptr<NoteEditor> note_;
     QListWidget *sugg_ = nullptr;

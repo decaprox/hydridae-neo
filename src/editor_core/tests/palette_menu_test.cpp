@@ -248,3 +248,14 @@ TEST_CASE("View → Detach panel is a check item with F2 and works for everyone"
     for (const auto &it : view)
         REQUIRE(it.id != "view.panel");
 }
+
+TEST_CASE("View → Snap to guides is a check item, on by default", "[menu]")
+{
+    MenuState s;
+    auto view = menu_items(Menu::View, s);
+    REQUIRE(find(view, "view.snap").checkable);
+    REQUIRE(find(view, "view.snap").checked);
+    s.snap_on = false;
+    view = menu_items(Menu::View, s);
+    REQUIRE_FALSE(find(view, "view.snap").checked);
+}

@@ -73,6 +73,7 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
         return {check("view.run_mode", "Run mode", "Ctrl+E", s.locked),
                 item("view.reset_zoom", "Reset zoom", "", true),
                 item("view.reset_layout", "Reset layout", "", true),
+                check("view.snap", "Snap to guides", "", s.snap_on),
                 sep(),
                 check("view.detach_panel", "Detach panel", "F2", s.panel_detached),
                 check("view.devices", "Devices window", "", s.devices_open),

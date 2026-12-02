@@ -17,6 +17,7 @@
 #include <QWheelEvent>
 
 #include "hy/editor_core/widgets_model.hpp"
+#include "hy/editor_widgets/layout_aids.hpp"
 
 #include "hy/editor_widgets/widgets_draw.hpp"
 
@@ -44,6 +45,7 @@ PanelView::PanelView(Editor &editor, PanelCanvas &canvas, QWidget *parent)
     , ed_(&editor)
     , pc_(&canvas)
     , bar_(new NoteBar(this))
+    , align_(new AlignBar(this))
 {
     setMinimumSize(240, 160);
     setMouseTracking(true);
@@ -63,6 +65,15 @@ PanelView::PanelView(Editor &editor, PanelCanvas &canvas, QWidget *parent)
             note_->set_tone(tone);
         update_bar();
     });
+    // the alignment bar of a group of two or more
+    connect(align_, &AlignBar::align_requested, this, [this](editor::Align how) {
+        pc_->align_selection(how);
+        update();
+    });
+    connect(align_, &AlignBar::distribute_requested, this, [this](editor::Distribute how) {
+        pc_->distribute_selection(how);
+        update();
+    });
     connect(bar_, &NoteBar::delete_requested, this, [this] {
         const auto id = current_note();
         close_note_editor(false);
@@ -76,6 +87,7 @@ void PanelView::set_look(const Look &look)
 {
     look_ = look;
     bar_->set_look(look);
+    align_->set_look(look);
     update();
 }
 
@@ -90,6 +102,7 @@ void PanelView::set_present(bool on)
     }
     fit();
     update_bar(); // no bar while presenting
+    update_align_bar();
     update();
 }
 
@@ -115,6 +128,7 @@ void PanelView::refresh()
     fit_notes();
     place_note_editor();
     update_bar();
+    update_align_bar();
     update();
 }
 
@@ -349,6 +363,7 @@ void PanelView::paintEvent(QPaintEvent *)
         }
     }
     p.restore();
+    draw_aids(p);
     if (hint_ && !present_) { // which mode: the words of the patch canvas, for the window alone
         QFont f = font();
         f.setPointSizeF(8);
@@ -360,6 +375,69 @@ void PanelView::paintEvent(QPaintEvent *)
     }
     if (flash_.active())
         QTimer::singleShot(16, this, qOverload<>(&QWidget::update));
+}
+
+// The aids of alignment on the panel (M12-06), in Arrange: guides and gaps while a group is
+// dragged, a frame and the gaps to the neighbours for a group of two or more, the chip with the
+// size.
+void PanelView::draw_aids(QPainter &p)
+{
+    if (!pc_->arrange || !ed_->session().can_edit() || present_)
+        return;
+    const auto nodes = pc_->selected_nodes();
+    if (nodes.empty())
+        return;
+    const Rect units = bounds_of(pc_->selected_rects());
+    const AidsMap map{static_cast<double>(pc_->zoom),
+                      static_cast<double>(pc_->origin.x + pc_->pan.x),
+                      static_cast<double>(pc_->origin.y + pc_->pan.y)};
+    // where the group is on the screen now (a drag in flight is counted)
+    std::vector<Rect> shown;
+    for (const NodeView *n : nodes)
+        shown.push_back(pc_->live_rect(*n).value_or(pc_->rect_of(*n)));
+    const QRectF on_screen = qr(bounds_of(shown));
+    const bool moving = pc_->drag.kind == PanelCanvas::Drag::Kind::Move;
+    if (moving) {
+        draw_guides(p, map, look_, pc_->move_snap().guides);
+        draw_gaps(p, map, look_, pc_->move_snap().gaps);
+    } else if (nodes.size() >= 2) {
+        draw_gaps(p, map, look_, gaps_of(units, pc_->other_rects()));
+    }
+    if (nodes.size() >= 2) {
+        draw_group_frame(p, look_, on_screen);
+        draw_size_chip(p, look_, on_screen, QString::fromStdString(size_label(units)),
+                       QRectF(rect()));
+    } else if (!PanelCanvas::is_note(*nodes.front())) { // a note has its own chip: its width
+        draw_size_chip(p, look_, on_screen, QString::fromStdString(size_label(units)),
+                       QRectF(rect()));
+    }
+}
+
+// The bar over a group of two or more (under it when there is no room above); not while it is
+// dragged.
+void PanelView::update_align_bar()
+{
+    const auto nodes = pc_->selected_nodes();
+    const bool show = pc_->arrange && ed_->session().can_edit() && !present_ && nodes.size() >= 2 &&
+                      pc_->drag.kind == PanelCanvas::Drag::Kind::None && !note_ && !number_;
+    if (!show) {
+        align_->hide();
+        return;
+    }
+    std::vector<Rect> shown;
+    for (const NodeView *n : nodes)
+        shown.push_back(pc_->rect_of(*n));
+    const Rect b = bounds_of(shown);
+    const QSize bs = AlignBar::bar_size();
+    int y = static_cast<int>(b.y) - bs.height() - 8;
+    if (y < 0)
+        y = static_cast<int>(b.bottom()) + 8;
+    const int x = std::clamp(static_cast<int>(b.x + b.w / 2) - bs.width() / 2, 0,
+                             std::max(0, width() - bs.width()));
+    align_->set_distribute_enabled(nodes.size() >= 3);
+    align_->move(x, y);
+    align_->show();
+    align_->raise();
 }
 
 // The rulers: a line with a tick at each end above and left of the sheet, and the size of the sheet
@@ -439,7 +517,8 @@ void PanelView::mousePressEvent(QMouseEvent *e)
         dying->deleteLater();
         pc_->number_edit.reset();
     }
-    pc_->press(v2(e->position()), e->button() == Qt::LeftButton);
+    pc_->press(v2(e->position()), e->button() == Qt::LeftButton, false,
+               e->modifiers().testFlag(Qt::ShiftModifier));
     refresh();
 }
 

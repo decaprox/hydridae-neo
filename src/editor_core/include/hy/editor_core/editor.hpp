@@ -12,6 +12,7 @@
 
 #include "hy/client/session.hpp"
 #include "hy/editor_core/geometry.hpp"
+#include "hy/editor_core/layout_tools.hpp"
 #include "hy/editor_core/menu.hpp"
 #include "hy/editor_core/palette.hpp"
 
@@ -66,6 +67,14 @@ public:
     bool set_text(NodeId id, const std::string &text);
     bool delete_selection();
     bool move_selection(Vec2 patch_delta);
+    /// Aligns the selected nodes (two or more) to the group, or spreads three or more evenly:
+    /// one `MoveNodes`, so one step of undo (M12-06). The rectangles are the nodes' own, in patch
+    /// units.
+    bool align_selection(Align how);
+    bool distribute_selection(Distribute how);
+    /// The rectangles of the selected nodes in patch units, and of all the others.
+    std::vector<Rect> selected_rects() const;
+    std::vector<Rect> other_rects() const;
     bool connect(PortRef from, PortRef to);
     bool disconnect(PortRef from, PortRef to);
     bool undo();

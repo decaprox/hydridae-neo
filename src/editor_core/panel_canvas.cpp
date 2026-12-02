@@ -85,13 +85,25 @@ std::vector<WidgetRow> PanelCanvas::widget_rows() const
 
 std::optional<Rect> PanelCanvas::live_rect(const NodeView &n) const
 {
-    if (drag.kind == Drag::Kind::None || drag.kind == Drag::Kind::Pan || drag.node != n.id)
+    if (drag.kind == Drag::Kind::None || drag.kind == Drag::Kind::Pan)
+        return std::nullopt;
+    if (drag.kind == Drag::Kind::Move) {
+        // the whole group goes with the one that was grabbed
+        const bool carried =
+            n.id == drag.node || (ed_->selection.size() > 1 && ed_->selection.contains(drag.node) &&
+                                  ed_->selection.contains(n.id));
+        if (!carried)
+            return std::nullopt;
+        const Vec2 d = snapped_offset(drag, nullptr);
+        Rect r = rect_of(n);
+        r.x += d.x * zoom;
+        r.y += d.y * zoom;
+        return r;
+    }
+    if (drag.node != n.id)
         return std::nullopt;
     Rect r = rect_of(n);
-    if (drag.kind == Drag::Kind::Move) {
-        r.x += drag.now.x - drag.start.x;
-        r.y += drag.now.y - drag.start.y;
-    } else if (drag.kind == Drag::Kind::WidthLeft || drag.kind == Drag::Kind::WidthRight) {
+    if (drag.kind == Drag::Kind::WidthLeft || drag.kind == Drag::Kind::WidthRight) {
         // a note: the side markers change the width, in panel units; the left one moves the left
         // edge
         const float dx = (drag.now.x - drag.start.x) / zoom;
@@ -108,6 +120,40 @@ std::optional<Rect> PanelCanvas::live_rect(const NodeView &n) const
             std::max(drag.base_size.y + (drag.now.y - drag.start.y) / zoom, min_widget_side) * zoom;
     }
     return r;
+}
+
+std::vector<const NodeView *> PanelCanvas::moving_nodes() const
+{
+    std::vector<const NodeView *> out;
+    for (const NodeView *n : panel_nodes())
+        if (n->id == drag.node ||
+            (ed_->selection.size() > 1 && ed_->selection.contains(drag.node) &&
+             ed_->selection.contains(n->id)))
+            out.push_back(n);
+    return out;
+}
+
+// The offset of a Move drag in panel units, with the correction that snaps the group to the edges,
+// centres and equal gaps of the other objects (within `snap_px` screen pixels).
+Vec2 PanelCanvas::snapped_offset(const Drag &d, Snap *out) const
+{
+    const Vec2 raw{(d.now.x - d.start.x) / zoom, (d.now.y - d.start.y) / zoom};
+    if (!snapping)
+        return raw;
+    std::vector<Rect> mine, others;
+    for (const NodeView *n : panel_nodes()) {
+        const Rect r{n->panel->pos[0], n->panel->pos[1], n->panel->size[0], n->panel->size[1]};
+        const bool carried =
+            n->id == d.node || (ed_->selection.size() > 1 && ed_->selection.contains(d.node) &&
+                                ed_->selection.contains(n->id));
+        (carried ? mine : others).push_back(r);
+    }
+    if (mine.empty())
+        return raw;
+    const Snap s = snap_move(bounds_of(mine), raw, others, snap_px / zoom);
+    if (out)
+        *out = s;
+    return {raw.x + s.delta.x, raw.y + s.delta.y};
 }
 
 Vec2 PanelCanvas::content_size() const
@@ -131,7 +177,7 @@ const NodeView *PanelCanvas::hit(Vec2 pos) const
     return nullptr;
 }
 
-void PanelCanvas::press(Vec2 pos, bool left, bool double_click)
+void PanelCanvas::press(Vec2 pos, bool left, bool double_click, bool shift)
 {
     if (!left) {
         drag = {Drag::Kind::Pan, pos, pos, pan, {}, {}};
@@ -171,12 +217,21 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click)
             drag = {Drag::Kind::Pan, pos, pos, pan, {}, {}};
             return;
         }
+        if (shift) { // add to the selection or take out: no drag
+            if (!ed_->selection.erase(n->id))
+                ed_->selection.insert(n->id);
+            const auto ids = selected_nodes();
+            selected = ids.empty() ? std::nullopt : std::optional<NodeId>(ids.back()->id);
+            return;
+        }
         selected = n->id;
         const Rect r = rect_of(*n);
         // a note has no corner: its height follows the text, the markers change its width
         const bool corner = !is_note(*n) && pos.x >= r.right() - 8 && pos.y >= r.bottom() - 8;
-        // what is selected on the panel is selected for the inspector too
-        ed_->selection = {n->id};
+        // what is selected on the panel is selected for the inspector too; a member of a group
+        // that is grabbed keeps the group (it is dragged together)
+        if (!(ed_->selection.size() > 1 && ed_->selection.contains(n->id)))
+            ed_->selection = {n->id};
         drag = {corner ? Drag::Kind::Resize : Drag::Kind::Move,
                 pos,
                 pos,
@@ -211,6 +266,8 @@ void PanelCanvas::move(Vec2 pos, bool shift)
     drag.now = pos;
     if (drag.kind == Drag::Kind::Pan)
         pan = {drag.base_pos.x + pos.x - drag.start.x, drag.base_pos.y + pos.y - drag.start.y};
+    if (drag.kind == Drag::Kind::Move)
+        snapped_offset(drag, &move_snap_); // the guides and gaps to draw while it goes
 }
 
 void PanelCanvas::release(Vec2 pos)
@@ -221,18 +278,22 @@ void PanelCanvas::release(Vec2 pos)
         gesture_.reset();
         return;
     }
-    const Drag d = std::exchange(drag, {});
-    drag.now = pos;
+    Drag d = std::exchange(drag, {});
+    d.now = pos;
     // the screen distance in panel units
     const float dx = (pos.x - d.start.x) / zoom, dy = (pos.y - d.start.y) / zoom;
-    if (d.kind == Drag::Kind::Move &&
-        (std::fabs(dx) * zoom > 0.5f || std::fabs(dy) * zoom > 0.5f)) {
-        const NodeView *n = ed_->session().snapshot.node(d.node);
-        if (n && n->panel)
-            ed_->session().req(protocol::req::SetPanel{
-                d.node,
-                PanelPlacement{{std::round(d.base_pos.x + dx), std::round(d.base_pos.y + dy)},
-                               n->panel->size}});
+    if (d.kind == Drag::Kind::Move) {
+        if (std::fabs(dx) * zoom > 0.5f || std::fabs(dy) * zoom > 0.5f) {
+            const Vec2 delta = snapped_offset(d, nullptr);
+            drag = d; // `moving_nodes` reads the drag that has just ended
+            for (const NodeView *n : moving_nodes())
+                ed_->session().req(protocol::req::SetPanel{
+                    n->id, PanelPlacement{{std::round(n->panel->pos[0] + delta.x),
+                                           std::round(n->panel->pos[1] + delta.y)},
+                                          n->panel->size}});
+            drag = {};
+        }
+        move_snap_ = {};
     } else if (d.kind == Drag::Kind::WidthLeft || d.kind == Drag::Kind::WidthRight) {
         const NodeView *n = ed_->session().snapshot.node(d.node);
         const bool left = d.kind == Drag::Kind::WidthLeft;
@@ -285,6 +346,71 @@ bool PanelCanvas::remove_from_panel(NodeId id)
         return false;
     ed_->session().req(protocol::req::SetPanel{id, std::nullopt});
     return true;
+}
+
+// ----------------------------------------------------------------- alignment
+
+std::vector<const NodeView *> PanelCanvas::selected_nodes() const
+{
+    std::vector<const NodeView *> out;
+    for (const NodeView *n : panel_nodes())
+        if (ed_->selection.contains(n->id))
+            out.push_back(n);
+    return out;
+}
+
+std::vector<Rect> PanelCanvas::selected_rects() const
+{
+    std::vector<Rect> out;
+    for (const NodeView *n : selected_nodes())
+        out.push_back({n->panel->pos[0], n->panel->pos[1], n->panel->size[0], n->panel->size[1]});
+    return out;
+}
+
+std::vector<Rect> PanelCanvas::other_rects() const
+{
+    std::vector<Rect> out;
+    for (const NodeView *n : panel_nodes())
+        if (!ed_->selection.contains(n->id))
+            out.push_back(
+                {n->panel->pos[0], n->panel->pos[1], n->panel->size[0], n->panel->size[1]});
+    return out;
+}
+
+namespace {
+bool send_places(client::Session &s, const std::vector<const NodeView *> &nodes,
+                 const std::vector<Rect> &after)
+{
+    bool any = false;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const std::array<float, 2> to{std::round(after[i].x), std::round(after[i].y)};
+        if (to == nodes[i]->panel->pos)
+            continue;
+        s.req(protocol::req::SetPanel{nodes[i]->id, PanelPlacement{to, nodes[i]->panel->size}});
+        any = true;
+    }
+    return any;
+}
+} // namespace
+
+bool PanelCanvas::align_selection(Align how)
+{
+    if (!arrange || !ed_->session().can_edit())
+        return false;
+    const auto nodes = selected_nodes();
+    if (nodes.size() < 2)
+        return false;
+    return send_places(ed_->session(), nodes, align_rects(selected_rects(), how));
+}
+
+bool PanelCanvas::distribute_selection(Distribute how)
+{
+    if (!arrange || !ed_->session().can_edit())
+        return false;
+    const auto nodes = selected_nodes();
+    if (nodes.size() < 3)
+        return false;
+    return send_places(ed_->session(), nodes, distribute_rects(selected_rects(), how));
 }
 
 // ----------------------------------------------------------------- notes

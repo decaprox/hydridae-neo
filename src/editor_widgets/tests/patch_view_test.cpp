@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QtTest/QtTest>
 
+#include "hy/editor_widgets/align_bar.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
@@ -256,6 +257,153 @@ private Q_SLOTS:
             QVERIFY2(found, qPrintable(QStringLiteral("a gap in the wire at y=%1").arg(y)));
         }
         QVERIFY(rows > 40);
+    }
+
+    // ------------------------------------------------------------------ alignment (M12-06)
+
+    static NodeId add_at(Rig &r, const char *text, float x, float y)
+    {
+        r.ed.add_object(text, {x, y});
+        r.pump();
+        return *r.ed.selection.begin();
+    }
+
+    void the_alignment_bar_stands_over_two_or_more_nodes_and_aligns_them()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        const NodeId a = add_at(r, "toggle", 100, 120);
+        const NodeId b = add_at(r, "toggle", 220, 160);
+        const NodeId c = add_at(r, "toggle", 340, 200);
+        AlignBar *bar = r.view.align_bar();
+        // one node, no bar
+        r.ed.selection = {a};
+        r.pump();
+        QVERIFY(!bar->isVisible());
+        // two: the bar, 200 x 28, over the group, centred on it; distribution waits for a third
+        r.ed.selection = {a, b};
+        r.pump();
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->size(), QSize(200, 28));
+        const Rect ra = node_rect(*r.s.snapshot.node(a), r.ed.view);
+        const Rect rb = node_rect(*r.s.snapshot.node(b), r.ed.view);
+        const float top = std::min(ra.y, rb.y), left = std::min(ra.x, rb.x),
+                    right = std::max(ra.right(), rb.right());
+        QCOMPARE(bar->y(), static_cast<int>(top) - 28 - 8);
+        QVERIFY(std::abs(bar->x() + 100 - static_cast<int>((left + right) / 2)) <= 1);
+        QVERIFY(!bar->distribute_enabled());
+        // three: distribution is there
+        r.ed.selection = {a, b, c};
+        r.pump();
+        QVERIFY(bar->distribute_enabled());
+        // eight buttons: three, a line, three, a line, two
+        QVERIFY(bar->button_rect(2).right() < bar->button_rect(3).left());
+        QVERIFY(bar->button_rect(5).right() < bar->button_rect(6).left());
+        // the first button aligns left: the three have one x; one request, one step of undo
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->button_rect(0).center());
+        r.pump();
+        r.pump();
+        for (const NodeId id : {a, b, c})
+            QCOMPARE(r.s.snapshot.node(id)->pos[0], 100.0f);
+        QCOMPARE(r.s.snapshot.node(b)->pos[1], 160.0f);
+        r.ed.undo();
+        r.pump();
+        r.pump();
+        QCOMPARE(r.s.snapshot.node(b)->pos[0], 220.0f);
+        QCOMPARE(r.s.snapshot.node(c)->pos[0], 340.0f);
+        // the sixth button aligns the bottoms, the seventh distributes horizontally
+        r.ed.selection = {a, b, c};
+        r.pump();
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->button_rect(5).center());
+        r.pump();
+        r.pump();
+        const float bottom =
+            r.s.snapshot.node(a)->pos[1] + node_rect(*r.s.snapshot.node(a), View{{0, 0}, 1}).h;
+        for (const NodeId id : {b, c})
+            QVERIFY(std::abs(r.s.snapshot.node(id)->pos[1] +
+                             node_rect(*r.s.snapshot.node(id), View{{0, 0}, 1}).h - bottom) <= 1);
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->button_rect(6).center());
+        r.pump();
+        r.pump();
+        const auto wa = node_rect(*r.s.snapshot.node(a), View{{0, 0}, 1});
+        const auto wb = node_rect(*r.s.snapshot.node(b), View{{0, 0}, 1});
+        const auto wc = node_rect(*r.s.snapshot.node(c), View{{0, 0}, 1});
+        QVERIFY(std::abs((wb.x - wa.right()) - (wc.x - wb.right())) <= 1);
+        // run mode (locked) and a viewer have no bar
+        r.ed.toggle_run_mode();
+        r.pump();
+        QVERIFY(!bar->isVisible());
+        r.ed.toggle_run_mode();
+        Rig v(*this, protocol::Role::Viewer);
+        v.ed.selection = {};
+        v.pump();
+        QVERIFY(!v.view.align_bar()->isVisible());
+    }
+
+    void the_bar_goes_under_the_group_when_there_is_no_room_above()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        const NodeId a = add_at(r, "toggle", 100, -20); // the top of the view: the screen y is 20
+        const NodeId b = add_at(r, "toggle", 220, -10);
+        r.ed.selection = {a, b};
+        r.pump();
+        AlignBar *bar = r.view.align_bar();
+        QVERIFY(bar->isVisible());
+        const Rect ra = node_rect(*r.s.snapshot.node(a), r.ed.view);
+        const Rect rb = node_rect(*r.s.snapshot.node(b), r.ed.view);
+        QCOMPARE(bar->y(), static_cast<int>(std::max(ra.bottom(), rb.bottom())) + 8);
+        // while the nodes are dragged the bar is out of the way
+        const QPoint from(static_cast<int>(ra.x + ra.w / 2), static_cast<int>(ra.y + ra.h / 2));
+        QTest::mousePress(&r.view, Qt::LeftButton, {}, from);
+        QTest::mouseMove(&r.view, from + QPoint(30, 40));
+        QVERIFY(!bar->isVisible());
+        QTest::mouseRelease(&r.view, Qt::LeftButton, {}, from + QPoint(30, 40));
+        r.pump();
+        QVERIFY(bar->isVisible());
+    }
+
+    void guides_gaps_and_the_size_chip_are_drawn_and_leave_with_the_gesture()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        const Look look = r.view.look();
+        const NodeId fixed = add_at(r, "toggle", 200, 150);
+        const NodeId moving = add_at(r, "toggle", 400, 250);
+        r.ed.selection = {moving};
+        r.pump();
+        const auto count = [&](const QImage &img, Rgba col) {
+            int n = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    n += img.pixelColor(x, y) == QColor(col.r, col.g, col.b);
+            return n;
+        };
+        // a single widget carries a chip with its size, in the colour of the selection
+        const int chip_before = count(r.view.grab().toImage(), look.selection);
+        QVERIFY2(chip_before > 100, qPrintable(QString::number(chip_before)));
+        // drag it 203 px to the left: its left edge is 3 px from the left edge of `fixed`; it snaps
+        // and a dashed guide in the colour `guide` runs through both
+        const Rect rm = node_rect(*r.s.snapshot.node(moving), r.ed.view);
+        const QPoint from(static_cast<int>(rm.x + rm.w / 2), static_cast<int>(rm.y + rm.h / 2));
+        QTest::mousePress(&r.view, Qt::LeftButton, {}, from);
+        QTest::mouseMove(&r.view, from + QPoint(-100, 0));
+        QTest::mouseMove(&r.view, from + QPoint(-203, 0));
+        QVERIFY(!r.view.canvas().move_snap().guides.empty());
+        const QImage during = r.view.grab().toImage();
+        QVERIFY2(count(during, look.guide) > 30,
+                 qPrintable(QString::number(count(during, look.guide))));
+        // ... and the gap between them is labelled, on a plate of the canvas colour
+        QVERIFY(!r.view.canvas().move_snap().gaps.empty());
+        QTest::mouseRelease(&r.view, Qt::LeftButton, {}, from + QPoint(-203, 0));
+        r.pump();
+        QCOMPARE(r.s.snapshot.node(moving)->pos[0], 200.0f);
+        // the gesture is over: the guides are gone
+        QVERIFY(count(r.view.grab().toImage(), look.guide) <
+                10); // a stray anti-aliased pixel at most
+        // a group of two: a dashed frame and gaps to the neighbours, the chip says "w × h"
+        r.ed.selection = {fixed, moving};
+        r.pump();
+        const QImage group = r.view.grab().toImage();
+        QVERIFY(count(group, look.selection) > 100);
+        QVERIFY(r.view.align_bar()->isVisible());
     }
 
     void paint_speed_on_500_nodes()
