@@ -1,6 +1,6 @@
 # M8-01 ADR-0014: C ABI плагинов v2
 
-Статус: todo · Этап: M8 · После: M2
+Статус: done (2026-12-02) · Этап: M8 · После: M2
 Jira: [HYD-30](https://decaprox.atlassian.net/browse/HYD-30)
 
 **Цель.** Состав ABI плагинов v2 зафиксирован в ADR-0014 до начала реализации `hy_plugin.h`.

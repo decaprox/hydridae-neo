@@ -64,57 +64,30 @@
 
 ## 2. Плагины (`hy::plugin_api`, цель `HY_WITH_PLUGINS`)
 
-**ABI v2 — новый контракт, v1 отброшен** (владелец, 2026-11-30; D7, X-17): Rust-плагины C++-движком не загружаются, Rust-движок не грузит v2, перекрёстных тестов нет. Состав v2 определяет ADR-0014 (карточка M8-01, начало M8); **отправная точка — раскладка v1 ниже** (источник — `rust:crates/hy-plugin-api/src/abi.rs`, ADR-0010), она меняется только решениями ADR-0014. Заголовок `include/hy/plugin/hy_plugin.h` — чистый C, `extern "C"`, `#pragma pack` не используется (раскладка `#[repr(C)]`).
+**ABI v2 — новый контракт, v1 отброшен** (владелец, 2026-11-30; D7, X-17): Rust-плагины C++-движком не загружаются, Rust-движок не грузит v2, перекрёстных тестов нет. Состав v2 — **ADR-0014** (принят 2026-12-02, раскладка структур — там); ниже — сводка. Заголовок `include/hy/plugin/hy_plugin.h` — чистый C, `extern "C"`, без `#pragma pack`.
 
-```c
-#define HY_ABI_VERSION 1u   // v1 layout, the starting point of ADR-0014; v2 sets this to 2u
-typedef struct { const uint8_t* ptr; size_t len; } HyStr;                  // заимствованный UTF-8, без NUL
-typedef struct { uint8_t* ptr; size_t len; size_t cap; } HyOwned;          // принадлежит плагину; хост отдаёт обратно в free_str
-typedef struct HyHost {
-  uint32_t abi_version;
-  void* ctx;                                                              // первый аргумент emit/post/error/set_status
-  void (*emit)(void* ctx, uint32_t outlet, HyStr value_json);             // значение (JSON) на выход, доставка после возврата вызова
-  void (*post)(void* ctx, HyStr text);
-  void (*error)(void* ctx, HyStr text);
-  void (*set_status)(void* ctx, HyStr text);
-  void* async_ctx;                                                        // NULL до on_start
-  bool (*emit_async)(void* ctx, uint32_t outlet, HyStr value_json);       // из любого потока; false — движка нет
-} HyHost;
-typedef struct { void* instance; HyOwned ports_json; HyOwned error; } HyCreated;    // ports_json: {"inlets":[PortSpec…],"outlets":[…]}
-typedef struct {
-  HyStr name, category, description, args;
-  void (*create)(const HyHost*, HyStr args_json, HyStr attrs_json, HyCreated* out);
-  void (*on_start)(void* instance);
-  void (*on_input)(void* instance, uint32_t inlet, HyStr value_json);
-  void (*destroy)(void* instance);
-} HyNodeType;
-typedef struct { uint32_t abi_version; HyStr name, version; size_t node_count; const HyNodeType* nodes; void (*free_str)(HyOwned); } HyPluginInfo;
-// экспорт: uint32_t hy_plugin_abi_version(void);   const HyPluginInfo* hy_plugin_describe(void);
-```
+- **Версия** `HY_ABI_VERSION 2u`, без `struct_size`: любое изменение раскладки — новая версия. Проверка до остального (`hy_plugin_abi_version()`, затем поле описания); чужая — отказ ``the plugin uses plugin ABI version N, this engine uses 2: rebuild it against the same hy_plugin.h``.
+- **Значения — бинарный `HyValue`** (тег = номер варианта `hy::Value`, объединение; списки, словари, массивы, waveform, digital без аннотаций, кадры, байты). Заимствованы на время вызова: в плагин — без копирования (указатели в буферы `Value`), из плагина — хост копирует до возврата `emit`. JSON остаётся только в описании портов из `create` (формат 02 §3).
+- **`HyHost`** (на экземпляр): `emit`, `post`, `error`, `set_status`, `schedule(delay_ns, token)`/`cancel` (таймеры движка → `on_timer`) — только внутри вызова, на его потоке; `emit_async` — из любого потока между `on_start` и концом `destroy`.
+- **`HyNodeType`**: `create(host, args[], attrs-dict, out)`, `on_start`, `on_input`, `on_timer`, `on_attr` (`true` — применено, иначе пересоздание), `save_state(sink, put)`/`load_state`, `destroy`; необязательные — `NULL`.
+- **Память**: освобождает выделивший (`ports_json`/`error` — в `free_str` плагина). **Потоки**: вызовы в плагин — с потока планировщика, по одному на узел; свои потоки плагин останавливает в `destroy`. Исключение не пересекает границу: SDK ловит `catch (...)` → ошибка узла.
+- **Состояние** (X-29, движок): `Node::save_state()`/`load_state(Ctx&, Value)`; при пересоздании узла того же типа (`set_args`, `set_attr`, `apply_graph`, `recreate_nodes`) состояние старого экземпляра переходит новому перед `on_start`. В `.hyp` не пишется.
+- **Загрузчик** `hy::plugin::Host`: `dlopen(RTLD_NOW | RTLD_LOCAL)` через `hy::sys::DynLib`, политика `Any`, имя, занятое другим источником, пропускается с сообщением. **Выгрузка по счётчику** (фабрики и экземпляры держат библиотеку; `dlclose` после последнего). **Горячая перезагрузка** `reload_changed()` (раз в секунду, поток библиотек `hyd run/serve`): копия файла во временный, проверка, замена фабрик, `recreate_nodes` с переносом состояния; ошибка — остаётся старая версия, ``plugin <path>: reload failed: …``.
+- **CLI**: `--plugin FILE` (повторяемо), `HYDRIDAE_PLUGINS=a.so:b.so`; `hyd libs` перечисляет плагины; без `HY_WITH_PLUGINS` флаг игнорируется с предупреждением.
 
-Правила (ДОЛЖНЫ): версия проверяется **до** остального (`hy_plugin_abi_version`, затем поле `abi_version` описания); чужая версия — отказ с сообщением ``the plugin uses plugin ABI version N, this engine uses 2: rebuild it against the same hy-plugin-api``.
-Память освобождает тот, кто выделил: `ports_json` и `error` хост возвращает в `free_str` плагина; строки хоста плагин только читает на время вызова. Все вызовы в плагин идут с потока планировщика, по одному на узел; `emit/post/error/set_status` — только внутри `create/on_start/on_input`
-на вызывающем потоке; `emit_async` — из любого потока между `on_start` и концом `destroy`. Паника/исключение не пересекает границу: C++-SDK ловит `catch (...)` в каждой экспортируемой функции и превращает в ошибку узла.
-
-**Значения — JSON-текст** (раздел 02 §4): хост пишет `to_json` (`Bang` → `null`; строки → строки; только «плоские» данные; массив/waveform/кадр — ошибка «cannot be stored», узлу ошибка), читает `from_json` (строки приходят **символами**, число без точки — `Int`).
-
-**Загрузчик** (`host::load(registry, path)`): `dlopen(RTLD_NOW | RTLD_LOCAL)` через `hy::sys::DynLib`, проверка версии, регистрация фабрик (политика `Any`: каждый вход доходит до плагина; горячий/холодный — его дело); имя, занятое другим типом, пропускается с сообщением;
-библиотека **никогда не выгружается** (`dlclose` не вызывается). CLI: `--plugin FILE` (повторяемо), `HYDRIDAE_PLUGINS=a.so:b.so`; `hyd libs` перечисляет загруженное; без `HY_WITH_PLUGINS` флаг игнорируется с предупреждением. Ограничения — как в ADR-0010 (плоские данные, нет горячей перезагрузки, нет таймеров, артефакт не переносим между архитектурами).
-
-**C++ SDK** (`hy/plugin_sdk.hpp`, заголовочная библиотека, зависит только от `hy_plugin.h` и `hy::core` для `Value`/`Ports`/JSON):
+**C++ SDK** (`hy/plugin_sdk.hpp`, заголовочная библиотека, зависит только от `hy_plugin.h` и `hy::core`):
 
 ```cpp
 struct Double {
   static std::expected<std::pair<Double, hy::Ports>, std::string> create(std::span<const hy::Value>, const hy::Attrs&) {
     return {{Double{}, hy::Ports{}.hot("in", hy::PortType::Number, "").outlet("out", hy::PortType::Float, "")}};
   }
-  void on_start(const hy::plugin::Host&) {}
-  void on_input(const hy::plugin::Host& host, std::size_t inlet, hy::Value v) { if (auto x = v.as_f64()) host.emit(0, *x * 2.0); }
+  void on_input(hy::plugin::Host& host, std::size_t inlet, const hy::Value& v) { if (auto x = v.as_f64()) host.emit(0, *x * 2.0); }
 };
 HY_EXPORT_PLUGIN("mine", "0.1.0", (Double, "mine.double", "mine", "Doubles a number", ""))
 ```
 
-`Host::async_emitter()` возвращает копируемый объект для других потоков. Пример — цель `hy-plugin-example` (`example.scale`, `example.ticker` с потоком, `example.panics`). **Приёмка:** (1) C++-движок грузит `libhy_plugin_example.so`, собранный из C++-примера, и проходит порт `rust:crates/hy-plugin-api/tests/plugin.rs` (без перекрёстных проверок Rust ⇄ C++); (2) плагин, бросающий исключение, не роняет движок; (3) несовпадение версии (в том числе плагин на ABI v1) отказывается с сообщением.
+Необязательные методы (`on_start`, `on_timer`, `on_attr`, `save_state`, `load_state`) SDK находит сам. `Host::async_emitter()` — копируемый объект для других потоков. Пример — цель `hy_plugin_example` (`example.scale`, `example.ticker` с потоком, `example.panics`, `example.metro` на таймерах хоста, `example.accum` с состоянием, `example.stats` по массивам). **Приёмка:** (1) C++-движок грузит пример и проходит порт `rust:crates/hy-plugin-api/tests/plugin.rs` (без перекрёстных проверок Rust ⇄ C++); (2) исключение в плагине не роняет движок; (3) несовпадение версии (в том числе плагин на ABI v1) — отказ с сообщением; (4) массив и кадр проходят границу в обе стороны; (5) таймеры, `on_attr`, перенос состояния; (6) перезагрузка изменённого `.so` пересоздаёт узлы с их состоянием, старая библиотека выгружается.
 
 ## 3. Общие правила узлов устройств (ADR-0006)
 
