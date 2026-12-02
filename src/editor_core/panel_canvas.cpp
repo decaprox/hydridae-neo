@@ -286,12 +286,13 @@ void PanelCanvas::release(Vec2 pos)
         if (std::fabs(dx) * zoom > 0.5f || std::fabs(dy) * zoom > 0.5f) {
             const Vec2 delta = snapped_offset(d, nullptr);
             drag = d; // `moving_nodes` reads the drag that has just ended
+            std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items;
             for (const NodeView *n : moving_nodes())
-                ed_->session().req(protocol::req::SetPanel{
-                    n->id, PanelPlacement{{std::round(n->panel->pos[0] + delta.x),
-                                           std::round(n->panel->pos[1] + delta.y)},
-                                          n->panel->size}});
+                items.emplace_back(n->id, PanelPlacement{{std::round(n->panel->pos[0] + delta.x),
+                                                          std::round(n->panel->pos[1] + delta.y)},
+                                                         n->panel->size});
             drag = {};
+            ed_->session().set_panels(std::move(items)); // a group moves in one step of undo
         }
         move_snap_ = {};
     } else if (d.kind == Drag::Kind::WidthLeft || d.kind == Drag::Kind::WidthRight) {
@@ -378,17 +379,18 @@ std::vector<Rect> PanelCanvas::other_rects() const
 }
 
 namespace {
+/// The new places of `nodes` in one request (one step of undo); the objects that stay are not sent.
 bool send_places(client::Session &s, const std::vector<const NodeView *> &nodes,
                  const std::vector<Rect> &after)
 {
-    bool any = false;
+    std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const std::array<float, 2> to{std::round(after[i].x), std::round(after[i].y)};
-        if (to == nodes[i]->panel->pos)
-            continue;
-        s.req(protocol::req::SetPanel{nodes[i]->id, PanelPlacement{to, nodes[i]->panel->size}});
-        any = true;
+        if (to != nodes[i]->panel->pos)
+            items.emplace_back(nodes[i]->id, PanelPlacement{to, nodes[i]->panel->size});
     }
+    const bool any = !items.empty();
+    s.set_panels(std::move(items));
     return any;
 }
 } // namespace

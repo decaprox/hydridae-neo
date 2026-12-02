@@ -125,6 +125,57 @@ TEST_CASE("files and the panel placement", "[client]")
     REQUIRE(s.reserved_panel.empty()); // confirmed by the diffs
 }
 
+TEST_CASE("a batch of panel placements is one request for our engine, one each for the Rust one",
+          "[client]")
+{
+    World w;
+    LoopbackTransport t(w.hub, w.engine, 1, Role::Editor);
+    Session s(t, "loop");
+    s.poll();
+    // our engine has the node `note` (X-18): it knows SetPanels
+    REQUIRE(s.supports_panel_batch());
+    NodeId ids[3];
+    for (int i = 0; i < 3; ++i) {
+        s.request(req::CreateNode{"toggle", {0, static_cast<float>(i * 30)}},
+                  Pending{Pending::Kind::Select});
+        s.poll();
+        s.poll();
+        ids[i] = s.snapshot.nodes.back().id;
+    }
+    const auto place = [](float y) { return PanelPlacement{{10, y}, {24, 24}}; };
+    s.set_panels({{ids[0], place(0)}, {ids[1], place(40)}, {ids[2], place(80)}});
+    s.poll();
+    s.poll();
+    for (int i = 0; i < 3; ++i)
+        REQUIRE(s.snapshot.node(ids[i])->panel == place(40.0f * static_cast<float>(i)));
+    // one request, one step of undo
+    s.req(req::Undo{});
+    s.poll();
+    s.poll();
+    for (const NodeId id : ids)
+        REQUIRE_FALSE(s.snapshot.node(id)->panel.has_value());
+    // an engine without our nodes (the Rust one) is sent a SetPanel for each: three steps
+    s.node_types.clear();
+    REQUIRE_FALSE(s.supports_panel_batch());
+    s.set_panels({{ids[0], place(0)}, {ids[1], place(40)}, {ids[2], place(80)}});
+    s.poll();
+    s.poll();
+    for (int i = 0; i < 3; ++i)
+        REQUIRE(s.snapshot.node(ids[i])->panel.has_value());
+    s.req(req::Undo{});
+    s.poll();
+    s.poll();
+    REQUIRE(s.snapshot.node(ids[0])->panel.has_value());
+    REQUIRE(s.snapshot.node(ids[1])->panel.has_value());
+    REQUIRE_FALSE(s.snapshot.node(ids[2])->panel.has_value()); // only the last step was undone
+    // nothing is sent for an empty list; a single placement is a plain SetPanel
+    s.set_panels({});
+    s.set_panels({{ids[2], place(80)}});
+    s.poll();
+    s.poll();
+    REQUIRE(s.snapshot.node(ids[2])->panel == place(80));
+}
+
 TEST_CASE("subscriptions are declarative and values arrive by sub id", "[client]")
 {
     World w;

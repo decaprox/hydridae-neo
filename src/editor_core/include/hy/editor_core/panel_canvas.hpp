@@ -96,8 +96,8 @@ public:
     std::vector<const protocol::NodeView *> selected_nodes() const;
     std::vector<Rect> selected_rects() const;
     std::vector<Rect> other_rects() const;
-    /// Aligns two or more selected objects, or spreads three or more evenly: a `SetPanel` for each
-    /// object that moves (the protocol has no batch for the panel, so each is a step of undo).
+    /// Aligns two or more selected objects, or spreads three or more evenly: one `SetPanels` (one
+    /// step of undo, X-27); to an engine that does not know it, a `SetPanel` for each object.
     bool align_selection(Align how);
     bool distribute_selection(Distribute how);
     /// While a group is dragged: what it snaps to (see `Canvas`), in panel units.

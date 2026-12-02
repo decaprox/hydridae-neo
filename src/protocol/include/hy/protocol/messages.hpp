@@ -99,6 +99,14 @@ struct SetPanel
     std::optional<PanelPlacement> panel;
     friend bool operator==(const SetPanel &, const SetPanel &) = default;
 };
+/// Places or removes several nodes on the front panel in one edit: one step of undo (X-27). A
+/// C++ addition to protocol v5, appended after `TakeLock` so that the numbers of the others hold;
+/// the Rust server does not know it (the client asks `Session::supports_panel_batch`).
+struct SetPanels
+{
+    std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items;
+    friend bool operator==(const SetPanels &, const SetPanels &) = default;
+};
 /// Inserts a fragment from `res::Fragment`, shifted by `offset`.
 struct Paste
 {
@@ -184,7 +192,7 @@ using Request =
                  req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
                  req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
-                 req::ListFiles, req::TakeLock>;
+                 req::ListFiles, req::TakeLock, req::SetPanels>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;

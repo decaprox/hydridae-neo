@@ -289,6 +289,10 @@ HY_FIELDS(req::SetPanel)
 {
     io(ar, v.node), io(ar, v.panel);
 }
+HY_FIELDS(req::SetPanels)
+{
+    io(ar, v.items);
+}
 HY_FIELDS(req::Paste)
 {
     io(ar, v.fragment), io(ar, v.offset);

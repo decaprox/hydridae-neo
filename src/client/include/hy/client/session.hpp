@@ -110,6 +110,14 @@ public:
     /// Whether a locally entered value is still shown instead of the engine's (it will expire).
     bool echo_pending(Clock::time_point now = Clock::now()) const;
 
+    /// Whether the engine knows `SetPanels` (X-27): the engines of this repository do, the Rust one
+    /// does not and would drop the connection at the unknown request. They are told apart by the
+    /// nodes they offer: only ours has `note` (X-18).
+    bool supports_panel_batch() const noexcept;
+    /// Places or removes several nodes on the panel: one `SetPanels` (one step of undo) when the
+    /// engine knows it, else one `SetPanel` each. Nothing is sent for an empty list.
+    void set_panels(std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items);
+
     /// Puts a widget on the front panel, below everything that is there.
     void place_on_panel(NodeId node, std::array<float, 2> size);
     PanelPlacement next_free_spot(std::array<float, 2> size) const;

@@ -158,6 +158,46 @@ bool is_error(const Response &r, std::string_view part)
 
 } // namespace
 
+TEST_CASE("SetPanels places several nodes in one edit: one step of undo (X-27)", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId s1 = a.create("slider");
+    const NodeId s2 = a.create("knob");
+    const NodeId s3 = a.create("toggle");
+    const PanelPlacement p1{{10, 10}, {100, 20}}, p2{{20, 50}, {60, 60}}, p3{{30, 130}, {24, 24}};
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::SetPanels{{{s1, p1}, {s2, p2}, {s3, p3}}})));
+    REQUIRE(a.snapshot.node(s1)->panel == p1);
+    REQUIRE(a.snapshot.node(s2)->panel == p2);
+    REQUIRE(a.snapshot.node(s3)->panel == p3);
+    // one undo takes all three off the panel again; one redo puts them back
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Undo{})));
+    for (const NodeId id : {s1, s2, s3})
+        REQUIRE_FALSE(a.snapshot.node(id)->panel.has_value());
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Redo{})));
+    REQUIRE(a.snapshot.node(s2)->panel == p2);
+    // moving two of them and taking one off, in one request; the third stays where it was
+    const PanelPlacement q1{{110, 10}, {100, 20}}, q2{{20, 150}, {60, 60}};
+    REQUIRE(std::holds_alternative<res::Ok>(
+        a.req(req::SetPanels{{{s1, q1}, {s2, q2}, {s3, std::nullopt}}})));
+    REQUIRE(a.snapshot.node(s1)->panel == q1);
+    REQUIRE(a.snapshot.node(s2)->panel == q2);
+    REQUIRE_FALSE(a.snapshot.node(s3)->panel.has_value());
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Undo{})));
+    REQUIRE(a.snapshot.node(s1)->panel == p1);
+    REQUIRE(a.snapshot.node(s3)->panel == p3);
+    // an unknown node: an error, and nothing is changed (not even the nodes before it), no undo
+    const bool could_undo = a.snapshot.doc.can_undo;
+    REQUIRE(is_error(a.req(req::SetPanels{{{s1, q1}, {NodeId{999}, q2}}}), "no node"));
+    REQUIRE(a.snapshot.node(s1)->panel == p1);
+    REQUIRE(a.snapshot.doc.can_undo == could_undo);
+    // an empty list is Ok and leaves no step of undo
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::SetPanels{})));
+    // a viewer cannot place
+    Cl v = fx.join(Role::Viewer);
+    REQUIRE(is_error(v.req(req::SetPanels{{{s1, q1}}}), "read-only"));
+}
+
 TEST_CASE("edit, sync, subscribe, undo", "[hub]")
 {
     Fixture fx;

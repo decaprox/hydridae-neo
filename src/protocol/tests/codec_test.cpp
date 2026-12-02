@@ -252,8 +252,10 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         Copy{{NodeId{1}}},
         ListFiles{"."},
         TakeLock{},
+        SetPanels{{{NodeId{1}, PanelPlacement{{1, 2}, {3, 4}}}, {NodeId{2}, std::nullopt}}},
+        SetPanels{},
     };
-    REQUIRE(requests.size() == std::variant_size_v<Request> + 2);
+    REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
         const ClientMsg m = ClientRequest{i, requests[i]};
         REQUIRE(decode_client(encode(m)).value() == m);
@@ -413,4 +415,25 @@ TEST_CASE("every prefix of every vector and random bytes fail cleanly", "[proto]
         (void)decode_value(b);
     }
     SUCCEED();
+}
+
+TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other requests hold",
+          "[proto]")
+{
+    // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23
+    REQUIRE(std::variant_size_v<Request> == 24);
+    const auto bytes = encode(ClientMsg{ClientRequest{1, req::SetPanels{}}});
+    // ClientMsg::Request (1), the request id (1), the variant number (23), an empty list (0)
+    REQUIRE(bytes == std::vector<std::uint8_t>{1, 1, 23, 0});
+    const auto take_lock = encode(ClientMsg{ClientRequest{1, req::TakeLock{}}});
+    REQUIRE(take_lock == std::vector<std::uint8_t>{1, 1, 22});
+    // it needs the lock of the editor like SetPanel
+    REQUIRE(needs_editor(req::SetPanels{}));
+    // the items keep their order and the "no placement" of a node taken off the panel
+    const req::SetPanels sp{
+        {{NodeId{7}, PanelPlacement{{10, 20}, {30, 40}}}, {NodeId{3}, std::nullopt}}};
+    const auto back = decode_client(encode(ClientMsg{ClientRequest{9, sp}}));
+    REQUIRE(back.has_value());
+    const auto &got = std::get<req::SetPanels>(std::get<ClientRequest>(*back).req);
+    REQUIRE(got == sp);
 }

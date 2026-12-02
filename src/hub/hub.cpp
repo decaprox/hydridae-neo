@@ -699,6 +699,30 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 if (!done)
                     return std::unexpected(done.error());
                 return res::Ok{};
+            } else if constexpr (std::same_as<T, req::SetPanels>) {
+                // several placements in one edit: one step of undo (X-27)
+                std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items;
+                for (const auto &[n, place] : r.items) {
+                    auto l = local(e, n);
+                    if (!l)
+                        return std::unexpected(l.error());
+                    items.emplace_back(*l, place);
+                }
+                if (items.empty())
+                    return res::Ok{};
+                auto done = edit<bool>(
+                    e, [&](const Engine &, Graph &g) -> std::expected<bool, std::string> {
+                        for (const auto &[n, place] : items) {
+                            NodeDef *d = g.node_mut(n);
+                            if (!d)
+                                return std::unexpected("no node " + id_text(n));
+                            d->panel = place;
+                        }
+                        return true;
+                    });
+                if (!done)
+                    return std::unexpected(done.error());
+                return res::Ok{};
             } else if constexpr (std::same_as<T, req::SetPanel>) {
                 auto node = local(e, r.node);
                 if (!node)

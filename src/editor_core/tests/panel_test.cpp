@@ -607,3 +607,59 @@ TEST_CASE("align and distribute on the panel send a SetPanel for each object tha
     ed2.selection = {a, b, c};
     REQUIRE_FALSE(pc2.align_selection(Align::Left));
 }
+
+TEST_CASE("a group dragged or aligned on the panel is one step of undo (X-27)", "[panel][layout]")
+{
+    Rig r;
+    const NodeId a = r.widget("slider", 20, 20, 100, 22);
+    const NodeId b = r.widget("slider", 60, 80, 100, 22);
+    const NodeId c = r.widget("slider", 300, 200, 100, 22);
+    r.pc.arrange = true;
+    REQUIRE(r.s.supports_panel_batch());
+    // align: one undo puts all three back
+    r.ed.selection = {a, b, c};
+    REQUIRE(r.pc.align_selection(Align::Left));
+    r.step();
+    r.step();
+    for (const NodeId id : {a, b, c})
+        REQUIRE(r.s.snapshot.node(id)->panel->pos[0] == 20);
+    r.ed.undo();
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->panel->pos == std::array<float, 2>{20, 20});
+    REQUIRE(r.s.snapshot.node(b)->panel->pos == std::array<float, 2>{60, 80});
+    REQUIRE(r.s.snapshot.node(c)->panel->pos == std::array<float, 2>{300, 200});
+    // drag a group of two: one undo
+    r.ed.clear_selection();
+    r.pc.press(r.centre(a), true);
+    r.pc.release(r.centre(a));
+    r.pc.press(r.centre(b), true, false, true);
+    r.pc.release(r.centre(b));
+    const Vec2 from = r.centre(a);
+    r.pc.press(from, true);
+    r.pc.move({from.x + 33, from.y + 21});
+    r.pc.release({from.x + 33, from.y + 21});
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->panel->pos == std::array<float, 2>{53, 41});
+    REQUIRE(r.s.snapshot.node(b)->panel->pos == std::array<float, 2>{93, 101});
+    r.ed.undo();
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->panel->pos == std::array<float, 2>{20, 20});
+    REQUIRE(r.s.snapshot.node(b)->panel->pos == std::array<float, 2>{60, 80});
+    // an engine that does not know SetPanels (no `note`): a SetPanel each, so one undo is one
+    // object
+    r.s.node_types.clear();
+    r.ed.selection = {a, b, c};
+    REQUIRE(r.pc.align_selection(Align::Left));
+    r.step();
+    r.step();
+    r.ed.undo();
+    r.step();
+    r.step();
+    int back = 0;
+    for (const NodeId id : {a, b, c})
+        back += r.s.snapshot.node(id)->panel->pos[0] != 20;
+    REQUIRE(back == 1); // only the last request was undone
+}

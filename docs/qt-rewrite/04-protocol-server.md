@@ -90,6 +90,7 @@ Request:                                    # «E» — нужен замок р
   Copy { nodes: Vec<NodeId> }(20)                         любой
   ListFiles { dir: String }(21)                           любой
   TakeLock(22)                                            любой
+  SetPanels { items: Vec<(NodeId, Option<PanelPlacement>)> }(23)   E    # расширение C++ (X-27)
 
 Response:
   Ok(0) | Error(String)(1) | Created(NodeId)(2) | Pasted(Vec<NodeId>)(3) | Fragment(String)(4)
@@ -121,6 +122,8 @@ Diff { revision: u64, doc: Option<DocInfo>, upserted: Vec<NodeView>, removed: Ve
 
 `PROTOCOL_VERSION = 5`, `DEFAULT_PORT = 7477`. Изменение любого типа или порядка вариантов — новая версия и запись в ADR.
 
+**Расширения C++** (X-27): новые варианты **добавляются в конец** перечисления без смены версии — номера и поля прежних не меняются, 41 вектор `vectors/protocol-v5.txt` остаётся как есть. Rust-сервер расширений не знает и на неизвестном номере варианта обрывает соединение, поэтому клиент шлёт расширение, только когда уверен, что движок наш: `SetPanels` — если среди типов узлов в `Welcome` есть `note` (его нет в Rust, X-18); иначе — прежние запросы по одному. Так C++-редактор по-прежнему работает и против Rust-`hyd serve`, только без одного шага отмены для групп на панели.
+
 ## 4. Рукопожатие, роли, замок
 
 1. Клиент → `Hello{protocol, client, token, role}`.
@@ -138,7 +141,7 @@ Diff { revision: u64, doc: Option<DocInfo>, upserted: Vec<NodeView>, removed: Ve
 Все запросы исполняются на потоке планировщика между каскадами (`EngineHandle::call`). Ответ — `Reply{id, result}`; ошибка — `Response::Error(text)`.
 Идентификаторы в запросе и ответе — **те, что видит клиент в своей области** (см. 6.3).
 
-Правка графа (`CreateNode, SetText, DeleteNodes, MoveNodes, Connect, Disconnect, Reorder, SetAttr, SetPanel, Paste, Encapsulate`) выполняется через единый `edit`:
+Правка графа (`CreateNode, SetText, DeleteNodes, MoveNodes, Connect, Disconnect, Reorder, SetAttr, SetPanel, SetPanels, Paste, Encapsulate`) выполняется через единый `edit`:
 
 1. `before` = копия графа документа целиком (включая вложенные подпатчи); `root` = копия `before`; выбрать в `root` граф открытой области клиента (корень или подпатч);
 2. применить правку к этой копии; ошибка → ответ `Error`, ничего не меняется (в undo не пишется);
@@ -156,6 +159,7 @@ Diff { revision: u64, doc: Option<DocInfo>, upserted: Vec<NodeView>, removed: Ve
 | `Disconnect`, `Reorder` | `Graph::disconnect` / `Graph::reorder(index)` |
 | `SetAttr{node,name,value}` | `Some` — записать, `None` — удалить атрибут |
 | `SetPanel{node,panel}` | положение на панели или `None` |
+| `SetPanels{items}` | то же для нескольких узлов **одной правкой, то есть одним шагом отмены** (X-27); неизвестный узел → `Error("no node #N")` и **ничего** не меняется; пустой список — `Ok` без правки (шага отмены нет) |
 | `Paste{fragment,offset}` | `fragment` — **полный JSON патча** (как возвращает `Copy`); узлы получают новые id (`add_node`), позиции сдвигаются на `offset`; соединения — только между вставленными, по `sorted_connections` (новые `order`); → `Pasted(ids по возрастанию)` |
 | `Copy{nodes}` | JSON патча (`Patch::to_json_string`) из выбранных узлов и соединений **между ними** в открытой области; → `Fragment(text)`; пригоден как текст буфера обмена |
 | `Encapsulate{nodes}` | `hy_core::encapsulate`; → `Created(id нового p)` |

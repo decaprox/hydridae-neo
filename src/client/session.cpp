@@ -51,6 +51,23 @@ PanelPlacement Session::next_free_spot(std::array<float, 2> size) const
     return PanelPlacement{{20.0f, bottom + 24.0f}, size};
 }
 
+bool Session::supports_panel_batch() const noexcept
+{
+    return doc_for("note") != nullptr;
+}
+
+void Session::set_panels(std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items)
+{
+    if (items.empty())
+        return;
+    if (items.size() == 1 || !supports_panel_batch()) {
+        for (auto &[node, place] : items)
+            req(req::SetPanel{node, place});
+        return;
+    }
+    req(req::SetPanels{std::move(items)});
+}
+
 void Session::place_on_panel(NodeId node, std::array<float, 2> size)
 {
     const PanelPlacement place = next_free_spot(size);
