@@ -164,7 +164,9 @@ std::optional<std::string> Engine::install(const NodeDef &def)
             problem = "invalid @policy `" + to_string(it->second) + "`";
     }
     const std::optional<Subpatch> subpatch = instance->subpatch;
-    install_instance(def.id, std::move(*instance), policy, problem);
+    // A stub carries no state, and a stub's replacement gets none (`type` empty when the type is
+    // unknown or creation failed).
+    install_instance(def.id, std::move(*instance), policy, problem, problem ? "" : def.ty);
     if (subpatch) {
         if (auto inner = expand(def, *subpatch)) {
             problem = problem ? *problem + "; " + *inner : *inner;
@@ -177,7 +179,7 @@ std::optional<std::string> Engine::install(const NodeDef &def)
 }
 
 void Engine::install_instance(NodeId id, Instance instance, Policy policy,
-                              std::optional<std::string> error)
+                              std::optional<std::string> error, std::string_view type)
 {
     ++next_generation_;
     if (instance.widget)
@@ -190,6 +192,7 @@ void Engine::install_instance(NodeId id, Instance instance, Policy policy,
     slot.policy = policy;
     slot.generation = next_generation_;
     slot.error = error;
+    slot.type = std::string(type);
     if (error)
         events_.push_back(EngineEvent::node_error(id, *error));
     const bool had_error = slot.error.has_value();
@@ -200,6 +203,12 @@ void Engine::install_instance(NodeId id, Instance instance, Policy policy,
         return;
     }
     slot.routes = std::move(old->routes); // the connections stay, only the instance changes
+    if (!type.empty() && old->type == type && old->node) {
+        try { // T7: a node must not take the engine down
+            slot.carried_state = old->node->save_state();
+        } catch (...) {
+        }
+    }
     Slot previous = std::move(*old);
     *old = std::move(slot);
     unlisten_all(id);
@@ -267,8 +276,16 @@ void Engine::start_nodes(std::span<const NodeId> ids)
     for (const NodeId id : std::exchange(pending_start_, {}))
         add(id);
     std::vector<std::pair<NodeId, std::vector<Emit>>> started;
-    for (const NodeId id : all)
-        started.emplace_back(id, invoke(id, [](Node &n, Ctx &ctx) { n.on_start(ctx); }));
+    for (const NodeId id : all) {
+        Slot *slot = slots_.find(id);
+        std::optional<Value> state =
+            slot ? std::exchange(slot->carried_state, std::nullopt) : std::nullopt;
+        started.emplace_back(id, invoke(id, [&state](Node &n, Ctx &ctx) {
+                                 if (state)
+                                     n.load_state(ctx, std::move(*state));
+                                 n.on_start(ctx);
+                             }));
+    }
     for (auto &[id, emits] : started)
         cascade(id, std::move(emits));
 }

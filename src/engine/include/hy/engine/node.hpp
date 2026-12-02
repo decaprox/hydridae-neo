@@ -55,6 +55,12 @@ public:
     virtual bool on_attr(Ctx &, std::string_view /*name*/, const Value &) { return false; }
     /// Before the node is destroyed (removed, recreated, engine shutdown).
     virtual void on_stop() {}
+    /// State that should survive a recreation of the node with the same type (new arguments, an
+    /// attribute that on_attr did not apply, a reloaded plugin): taken from the old instance before
+    /// its on_stop and handed to the new one in load_state, just before its on_start (X-29). Not
+    /// written to the patch file.
+    virtual std::optional<Value> save_state() { return std::nullopt; }
+    virtual void load_state(Ctx &, Value) {}
     /// The user operated this node's widget.
     virtual void on_ui(Ctx &, Value) {}
     /// Widget state for clients; called outside callbacks, after Ctx::ui_changed, at most once per

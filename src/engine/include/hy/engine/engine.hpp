@@ -223,6 +223,8 @@ private:
         std::optional<std::string> status;
         std::vector<IoHandle> tasks;
         std::optional<Links> proxy; // set when this node holds a graph (subpatch, abstraction)
+        std::string type;           // the node type it was created from ("" = not by type)
+        std::optional<Value> carried_state; // from the previous instance, for load_state
         /// Per outlet: the inlets it feeds, in fan-out order (the routes of 03 §5). Kept here so
         /// that a delivery finds its node and its targets with one lookup.
         std::vector<std::vector<PortRef>> routes;
@@ -255,8 +257,10 @@ private:
 
     std::optional<std::string> install(const NodeDef &def);
     Instance stub_for(NodeId id) const;
+    /// `type` decides whether the state of the instance being replaced is carried over (X-29):
+    /// only between instances of the same, non-empty type.
     void install_instance(NodeId id, Instance instance, Policy policy,
-                          std::optional<std::string> error);
+                          std::optional<std::string> error, std::string_view type = {});
     void stop_slot(Slot &slot);
     void unlisten_all(NodeId id);
     void rebuild_routes();
