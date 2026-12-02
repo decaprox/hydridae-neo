@@ -1,6 +1,6 @@
 # M9-02 `serial`, `serial.ports` и фрейминг SLIP/COBS
 
-Статус: todo · Этап: M9 · После: M9-01
+Статус: done (2026-12-03) · Этап: M9 · После: M9-01
 Jira: [HYD-89](https://decaprox.atlassian.net/browse/HYD-89)
 
 **Цель.** Последовательный порт с четырьмя видами фрейминга.
