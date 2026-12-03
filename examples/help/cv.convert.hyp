@@ -1,0 +1,43 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.convert help",
+    "description": "Converts the colour space of a BGR image. hsv, rgb and lab keep three channels in the BGR container (as OpenCV does).",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "cv.convert",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "cv.convert.out"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.match help",
+    "description": "Finds the template (right inlet, an image) in the image: {x y score} of the best match (normalized correlation, score up to 1).",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "cv.match",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "cv.match.match"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

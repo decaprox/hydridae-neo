@@ -1,0 +1,43 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.lines help",
+    "description": "Line segments (probabilistic Hough on Canny edges): a list of [x1 y1 x2 y2].",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "cv.lines",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "cv.lines.lines"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

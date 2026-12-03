@@ -1,0 +1,65 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.contours help",
+    "description": "Outer contours of a binary image (non-zero = object), largest first: a list of {x y w h area cx cy} and their number.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "cv.contours",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "cv.contours.contours"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "cv.contours.count"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

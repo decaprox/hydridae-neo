@@ -19,6 +19,7 @@
 #include "hy/cv/codec.hpp"
 #include "hy/cv/image_op.hpp"
 #include "hy/cv/ops.hpp"
+#include "hy/cv/ops_table.hpp"
 
 extern char **environ;
 
@@ -859,6 +860,7 @@ void register_nodes(Registry &r)
                   to_string(args[0]) + "/frame-{n}.jpg",
                   std::max(attr_num(attrs, "every").value_or(10.0), 0.0));
           });
+    register_table(r); // ADR-0013: the rest of cv.*
 }
 
 } // namespace hy::cv

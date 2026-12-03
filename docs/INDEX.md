@@ -292,23 +292,23 @@ DreamSourceLab DSLogic Plus (логический анализатор)
 ### devices/ow18b.md · 30 lines · 1.6k chars · ≈0.6k tok
 OWON OW18B (BLE мультиметр)
 
-### nodes.md · 2511 lines · 56.8k chars · ≈20.3k tok
+### nodes.md · 3119 lines · 69.6k chars · ≈24.8k tok
 Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
 (entry ends at the next entry's start − 1)
 7-23 · Categories
 24-289 · array: array.deriv@28 array.fft@46 array.from@64 array.get@82 array.integ@101 array.len@119 array.peaks@137 array.resample@156 array.slice@175 array.stats@195 array.tolist@217 collect@235 ring@253 waveform@271
-290-518 · cv: camera@294 cv.blur@312 cv.crop@331 cv.diff@350 cv.draw@369 cv.edges@388 cv.gray@406 cv.resize@424 cv.stats@444 cv.threshold@464 image.record@483 image.save@501
-519-693 · device: ble.scan@523 gpio.in@541 gpio.lines@553 gpio.out@571 modbus@583 ow18b@591 scpi@611 serial@619 serial.ports@638 sigrok.capture@656 sigrok.scan@676
-694-1067 · flow: case@698 change@717 counter@735 for@755 gate@777 get@798 iter@818 join@838 pack@857 pack.bin@876 receive@884 route@904 select@923 send@944 trigger@959 unpack@980 unpack.bin@999 uzi@1007 value@1028 while@1048
-1068-1121 · io: bang@1072 loadbang@1092 print@1110
-1122-1719 · math: !=@1126 %@1145 &&@1164 *@1183 +@1202 -@1221 /@1240 <@1259 <=@1278 ==@1297 >@1316 >=@1335 clip@1354 deriv@1374 ema@1392 expr@1411 formula@1429 integ@1447 line@1465 max@1484 mean@1503 median@1522 min@1541 minmax@1560 pid@1580 pow@1602 random@1621 rms@1641 scale@1660 std@1682 ||@1701
-1720-1797 · midi: midi.ports@1724 midiin@1743 midiout@1762 midiparse@1774
-1798-1913 · net: http.request@1802 http.server@1821 mdns.advertise@1841 mdns.browse@1849 mqtt.pub@1862 mqtt.sub@1881 ws.client@1895
-1914-1942 · osc: osc.recv@1918 osc.send@1930
-1943-2021 · python: lab.ema@1947 lab.sine@1966 lab.stats@1985 py@2004
-2022-2067 · store: float@2026 int@2047
-2068-2123 · structure: clone@2072 inlet@2080 outlet@2098 p@2116
-2124-2167 · time: delay@2128 metro@2149
-2168-2511 · ui: bar@2172 button@2184 chart@2202 display@2214 gauge@2226 histogram@2238 knob@2250 led@2269 logic@2281 menu@2293 message@2312 note@2332 number@2340 plot@2359 radio@2371 scope@2390 slider@2402 table@2421 textedit@2433 textlog@2451 toggle@2463 video@2483 xy@2501
+290-1126 · cv: camera@294 cv.absdiff@312 cv.adaptive@331 cv.bgsub@349 cv.bilateral@368 cv.blend@386 cv.blur@405 cv.canny@424 cv.channel@443 cv.circles@461 cv.clahe@479 cv.contours@497 cv.convert@516 cv.corners@534 cv.coverage@552 cv.crop@570 cv.diff@589 cv.dilate@608 cv.draw@627 cv.edges@646 cv.equalize@664 cv.erode@682 cv.flip@701 cv.flow@719 cv.gaussian@737 cv.gray@756 cv.histogram@774 cv.inrange@792 cv.laplacian@810 cv.lines@828 cv.mask@846 cv.match@865 cv.median@884 cv.morph@903 cv.otsu@922 cv.qr@941 cv.resize@959 cv.rotate@979 cv.sharpen@997 cv.sobel@1016 cv.stats@1034 cv.text@1054 cv.threshold@1072 image.record@1091 image.save@1109
+1127-1301 · device: ble.scan@1131 gpio.in@1149 gpio.lines@1161 gpio.out@1179 modbus@1191 ow18b@1199 scpi@1219 serial@1227 serial.ports@1246 sigrok.capture@1264 sigrok.scan@1284
+1302-1675 · flow: case@1306 change@1325 counter@1343 for@1363 gate@1385 get@1406 iter@1426 join@1446 pack@1465 pack.bin@1484 receive@1492 route@1512 select@1531 send@1552 trigger@1567 unpack@1588 unpack.bin@1607 uzi@1615 value@1636 while@1656
+1676-1729 · io: bang@1680 loadbang@1700 print@1718
+1730-2327 · math: !=@1734 %@1753 &&@1772 *@1791 +@1810 -@1829 /@1848 <@1867 <=@1886 ==@1905 >@1924 >=@1943 clip@1962 deriv@1982 ema@2000 expr@2019 formula@2037 integ@2055 line@2073 max@2092 mean@2111 median@2130 min@2149 minmax@2168 pid@2188 pow@2210 random@2229 rms@2249 scale@2268 std@2290 ||@2309
+2328-2405 · midi: midi.ports@2332 midiin@2351 midiout@2370 midiparse@2382
+2406-2521 · net: http.request@2410 http.server@2429 mdns.advertise@2449 mdns.browse@2457 mqtt.pub@2470 mqtt.sub@2489 ws.client@2503
+2522-2550 · osc: osc.recv@2526 osc.send@2538
+2551-2629 · python: lab.ema@2555 lab.sine@2574 lab.stats@2593 py@2612
+2630-2675 · store: float@2634 int@2655
+2676-2731 · structure: clone@2680 inlet@2688 outlet@2706 p@2724
+2732-2775 · time: delay@2736 metro@2757
+2776-3119 · ui: bar@2780 button@2792 chart@2810 display@2822 gauge@2834 histogram@2846 knob@2858 led@2877 logic@2889 menu@2901 message@2920 note@2940 number@2948 plot@2967 radio@2979 scope@2998 slider@3010 table@3029 textedit@3041 textlog@3059 toggle@3071 video@3091 xy@3109
 
-total: 28 files · 393.0k chars · ≈140k tok
+total: 28 files · 405.8k chars · ≈145k tok
