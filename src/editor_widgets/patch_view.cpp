@@ -560,9 +560,15 @@ void PatchView::draw_aids(QPainter &p)
     }
     // with the alignment bar under the group the width goes below the bar
     const bool bar_under = align_bar_->isVisible() && align_bar_->y() > on_screen.top();
+    // a status or an error line under a selected node: the width goes below that text
+    float below = bar_under ? 50.0f : dim_offset;
+    for (const NodeId id : ed_->selection)
+        if (const NodeView *n = ed_->session().snapshot.node(id); n && (n->error || n->status)) {
+            below = std::max(below, dim_offset + 14 * v.zoom);
+            break;
+        }
     draw_object_dimensions(p, look_, on_screen, QRectF(rect()),
-                           QSizeF(static_cast<double>(bbox.w), static_cast<double>(bbox.h)),
-                           bar_under ? 50.0f : dim_offset);
+                           QSizeF(static_cast<double>(bbox.w), static_cast<double>(bbox.h)), below);
 }
 
 // The bar stands over the selection of two or more nodes (under it when there is no room above) and

@@ -1,7 +1,10 @@
 // The `hy-editor` binary against the `hyd serve` binary (offscreen).
+#include <QComboBox>
+#include <QLineEdit>
 #include <QProcess>
 
 #include "hy/editor_core/settings.hpp"
+#include "hy/editor_widgets/inspector_view.hpp"
 #include "hy/editor_widgets/main_window.hpp"
 #include <QRegularExpression>
 #include <QtTest/QtTest>
@@ -10,6 +13,62 @@ class AppTest : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    // X-30 through a real daemon: the inspector of `camera` and `serial` offers lists
+    void the_inspector_lists_ports_and_cameras_from_the_daemon()
+    {
+        QProcess hyd;
+        hyd.setProcessChannelMode(QProcess::MergedChannels);
+        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", "127.0.0.1:0"});
+        QVERIFY(hyd.waitForStarted(5000));
+        QString log;
+        quint16 port = 0;
+        for (int i = 0; i < 100 && port == 0; ++i) {
+            hyd.waitForReadyRead(100);
+            log += QString::fromLocal8Bit(hyd.readAll());
+            const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+            if (m.hasMatch())
+                port = static_cast<quint16>(m.captured(1).toUInt());
+        }
+        QVERIFY2(port != 0, qPrintable(log));
+        hy::editor_widgets::MainWindow w(hy::editor::Settings{}, false);
+        w.show();
+        w.connect_to(QStringLiteral("127.0.0.1:%1").arg(port));
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session() && w.session()->welcomed), 5000);
+        if (!w.session()->doc_for("camera") || !w.session()->doc_for("serial"))
+            QSKIP("a build without hy::cv or hy::io_serial");
+        const auto pick = [&](const char *text) {
+            w.editor()->add_object(text, {50, 50});
+            (void)QTest::qWaitFor(
+                [&] {
+                    w.poll();
+                    return !w.editor()->selection.empty() &&
+                           w.session()->snapshot.node(*w.editor()->selection.begin()) &&
+                           w.session()->snapshot.node(*w.editor()->selection.begin())->ty == text;
+                },
+                5000);
+        };
+        const auto combo_items = [](QLineEdit *f) {
+            auto *box = f ? qobject_cast<QComboBox *>(f->parentWidget()) : nullptr;
+            QStringList out;
+            if (box)
+                for (int i = 0; i < box->count(); ++i)
+                    out << box->itemText(i);
+            return std::pair{box != nullptr, out};
+        };
+        pick("camera");
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.inspector()->refresh(),
+                                  combo_items(w.inspector()->attr_field("source")).first),
+                                 5000);
+        const auto [is_box, cams] = combo_items(w.inspector()->attr_field("source"));
+        QVERIFY2(cams.size() >= 2 && cams.front().startsWith("test"), qPrintable(cams.join("|")));
+        pick("serial");
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (w.poll(), w.inspector()->refresh(), combo_items(w.inspector()->arg_field(0)).first),
+            5000);
+        hyd.terminate();
+        hyd.waitForFinished(3000);
+    }
+
     void the_editor_connects_to_the_daemon_and_is_welcomed()
     {
         QProcess hyd;

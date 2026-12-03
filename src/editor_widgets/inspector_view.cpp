@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QStandardItemModel>
 #include <QVBoxLayout>
 
 #include "hy/editor_core/geometry.hpp"
@@ -234,6 +235,7 @@ void InspectorView::refresh()
                               shown_ports_ == n->ports.inlets.size() + n->ports.outlets.size() &&
                               shown_on_panel_ == n->panel.has_value() &&
                               shown_place_ == place_of(*n) && shown_attrs_ == n->attrs &&
+                              shown_args_ == n->args && shown_choices_ == choices_of(n->ty) &&
                               shown_code_ == (has_code(n->ty) ? code_text(*n) : std::string())));
     // the text field keeps what the user typed while the node did not change
     if (!same)
@@ -529,7 +531,7 @@ void InspectorView::build()
         f->setFont(value_font());
         f->setPlaceholderText(q(hint));
         f->on_commit = std::move(apply);
-        if (options.empty() && (!choices || choices->empty())) {
+        if (options.empty() && !choices) {
             f->setFixedHeight(24);
             f->setEnabled(edit);
             return f;
@@ -545,6 +547,11 @@ void InspectorView::build()
                 box->addItem(q(c.label.empty() ? c.value : c.label), choice_text(c.value));
         for (const std::string &o : options)
             box->addItem(q(o), q(o));
+        if (box->count() == 0) { // the engine looked and found nothing (no port plugged in)
+            box->addItem(QStringLiteral("nothing found"), QString());
+            if (auto *m = qobject_cast<QStandardItemModel *>(box->model()))
+                m->item(0)->setEnabled(false);
+        }
         box->setCurrentIndex(-1);
         f->setText(q(text)); // the list did not choose: what the node has
         connect(box, &QComboBox::activated, f, [box, f](int i) {
