@@ -678,6 +678,12 @@ private Q_SLOTS:
         dlg.refresh();
         QCOMPARE(dlg.directory(), QString("/"));
         QVERIFY(f->topLevelItemCount() > 0);
+        // a dialog opens where it was told (the folder of the last patch)
+        FileDialog again(s, false);
+        again.start_in(top + "/sub");
+        s.poll();
+        again.refresh();
+        QCOMPARE(again.directory(), top + "/sub");
         FileDialog save(s, true);
         s.poll();
         save.refresh();

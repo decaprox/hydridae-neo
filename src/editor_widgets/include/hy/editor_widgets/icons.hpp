@@ -19,6 +19,10 @@ bool has_icon(std::string_view kind) noexcept;
 void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const editor::Look &look);
 
 /// The icon as a pixmap-based QIcon of `size` logical pixels (crisp on high-DPI screens).
+/// The theme with every colour of data (ports, series, marks, the error) turned into the ink of
+/// its text: the icons of the palette are monochrome (owner, 2026-12-03).
+editor::Look monochrome(editor::Look look);
+
 QIcon widget_icon(std::string_view kind, int size, const editor::Look &look);
 
 } // namespace hy::editor_widgets

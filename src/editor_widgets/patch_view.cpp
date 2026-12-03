@@ -318,7 +318,8 @@ void PatchView::draw_connections(QPainter &p)
     const bool moving = canvas_.drag.kind == Drag::Kind::Move;
     const auto layout = layout_connections(
         *ed_, moving ? std::set<NodeId>(ed_->selection) : std::set<NodeId>{},
-        moving ? Vec2{canvas_.move_offset().x * z, canvas_.move_offset().y * z} : Vec2{});
+        moving ? Vec2{canvas_.move_offset().x * z, canvas_.move_offset().y * z} : Vec2{},
+        canvas_.resizing());
     std::vector<std::vector<Vec2>> routes;
     routes.reserve(layout.size());
     for (const ConnLayout &l : layout)
@@ -397,12 +398,15 @@ void PatchView::draw_nodes(QPainter &p)
     QFont mono(QStringLiteral("monospace"));
     mono.setStyleHint(QFont::Monospace);
     flash_.reset_round();
+    const auto resizing = canvas_.resizing();
     // notes lie under everything else (06 §7): they are drawn first
     for (const bool under : {true, false})
         for (const NodeView &n : ed_->nodes()) {
             if (is_underlay(n) != under)
                 continue;
             Rect r = node_rect(n, v);
+            if (resizing && resizing->first == n.id)
+                r = resizing->second; // drawn at the size it is being given
             if (shift.x != 0 || shift.y != 0) {
                 if (ed_->selection.contains(n.id)) {
                     r.x += shift.x * v.zoom;
@@ -545,6 +549,10 @@ void PatchView::draw_aids(QPainter &p)
     const View &v = ed_->view;
     const AidsMap map{static_cast<double>(v.zoom), static_cast<double>(v.offset.x),
                       static_cast<double>(v.offset.y)};
+    if (const auto rz = canvas_.resizing(); rz && mine.size() == 1) { // the size it is given
+        bbox.w = rz->second.w / v.zoom;
+        bbox.h = rz->second.h / v.zoom;
+    }
     const QRectF on_screen = map.rect(bbox);
     if (ed_->session().can_edit()) {
         if (moving) {

@@ -415,7 +415,7 @@ void PaletteView::rebuild()
                 it->setToolTip(name + QStringLiteral("  —  ") +
                                QString::fromStdString(d->description));
                 if (grid) {
-                    it->setIcon(widget_icon(d->name, icon_px, look_));
+                    it->setIcon(widget_icon(d->name, icon_px, monochrome(look_)));
                     it->setSizeHint({cell, cell});
                 } else {
                     it->setText(name);

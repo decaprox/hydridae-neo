@@ -78,6 +78,8 @@ public:
     void set_bookmarks(std::vector<std::string> b);
     const std::vector<std::string> &bookmarks() const noexcept { return bookmarks_; }
     void set_recent(std::vector<std::string> r);
+    /// Opens in this folder (an absolute path) instead of the engine's working folder.
+    void start_in(const QString &dir);
     void add_bookmark();
     QString accepted_path() const { return path_out_; }
     /// The folder of the accepted file (for Recent).
@@ -110,8 +112,9 @@ private:
     std::vector<QString> back_, forward_;
     std::vector<std::string> bookmarks_, recent_dirs_;
     bool places_shown_ = false;
-    QColor dim_{128, 128, 128}; // the files that are not patches
-    QColor ink_{200, 200, 200}; // the icons
+    bool started_elsewhere_ = false; // start_in: the working folder is not where it opens
+    QColor dim_{128, 128, 128};      // the files that are not patches
+    QColor ink_{200, 200, 200};      // the icons
     QPushButton *add_bookmark_button_ = nullptr;
     QAction *search_action_ = nullptr;
     QLabel *title_;

@@ -45,7 +45,7 @@ public:
         lay->setContentsMargins(12, 0, 10, 0);
         lay->setSpacing(8);
         auto *icon = new QLabel(this);
-        icon->setPixmap(widget_icon(r.kind, 22, look).pixmap(22));
+        icon->setPixmap(widget_icon(r.kind, 22, monochrome(look)).pixmap(22));
         icon->setFixedSize(22, 22);
         lay->addWidget(icon);
         QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);

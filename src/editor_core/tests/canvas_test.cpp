@@ -654,3 +654,29 @@ TEST_CASE("autopatch: a new object goes under the selected one and is connected"
     REQUIRE(r.s.snapshot.node(c)->pos == std::array<float, 2>{400, 40});
     REQUIRE(r.s.snapshot.connections.size() == 1);
 }
+
+TEST_CASE("a widget being resized is drawn at its new size, the engine gets it on release",
+          "[canvas]")
+{
+    Rig r;
+    const NodeId s = r.add("slider", 100, 100);
+    r.ed.select_only(s);
+    const auto h = r.cv.resize_handle();
+    REQUIRE(h);
+    const Vec2 at{h->x + 2, h->y + 2};
+    r.cv.press(at, Button::Left);
+    r.cv.move({at.x + 30, at.y + 18});
+    const auto live = r.cv.resizing();
+    REQUIRE(live);
+    REQUIRE(live->first == s);
+    REQUIRE(live->second.w == Catch::Approx(140 + 30));
+    REQUIRE(live->second.h == Catch::Approx(22 + 18));
+    REQUIRE(r.cv.resize_handle()->x == Catch::Approx(live->second.right() - 7)); // it follows
+    r.step();
+    REQUIRE_FALSE(r.s.snapshot.node(s)->attrs.contains("size")); // nothing sent yet
+    r.cv.release({at.x + 30, at.y + 18}, Button::Left);
+    r.step();
+    REQUIRE_FALSE(r.cv.resizing());
+    REQUIRE(r.s.snapshot.node(s)->attrs.at("size") ==
+            Value::list({Value::from(170.0), Value::from(40.0)}));
+}

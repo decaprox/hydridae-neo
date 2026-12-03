@@ -314,6 +314,16 @@ void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const Loo
     p.restore();
 }
 
+Look monochrome(Look l)
+{
+    for (Rgba *c : {&l.data_number, &l.data_bang, &l.data_bool, &l.data_text, &l.data_list,
+                    &l.data_array, &l.data_error, &l.data_any, &l.selection, &l.error})
+        *c = l.text;
+    for (Rgba &c : l.series)
+        c = l.text;
+    return l;
+}
+
 QIcon widget_icon(std::string_view kind, int size, const Look &look)
 {
     const qreal dpr = 2;

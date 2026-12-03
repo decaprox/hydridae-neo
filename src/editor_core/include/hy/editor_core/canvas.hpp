@@ -96,7 +96,8 @@ struct ConnLayout
 /// `moving` are shifted by `shift` (screen pixels) while they are dragged, and their connections
 /// follow them.
 std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<NodeId> &moving = {},
-                                           Vec2 shift = {});
+                                           Vec2 shift = {},
+                                           std::optional<std::pair<NodeId, Rect>> resized = {});
 
 class Canvas
 {
@@ -155,6 +156,9 @@ public:
 
     /// The patch-unit offset of the nodes being moved by the gesture in progress (snapped).
     Vec2 move_offset() const;
+    /// While a widget is resized: it and its rectangle on the screen as it is drawn now (the size
+    /// goes to the engine on release).
+    std::optional<std::pair<NodeId, Rect>> resizing() const;
     /// The 7x7 resize handle of the only selected widget, in screen coordinates.
     std::optional<Rect> resize_handle() const;
 

@@ -557,6 +557,15 @@ void FileDialog::set_bookmarks(std::vector<std::string> b)
     fill_bookmarks();
 }
 
+void FileDialog::start_in(const QString &dir)
+{
+    if (dir.isEmpty())
+        return;
+    started_elsewhere_ = true;
+    back_.clear();
+    visit(dir, false);
+}
+
 void FileDialog::set_recent(std::vector<std::string> r)
 {
     recent_dirs_ = std::move(r);
@@ -621,7 +630,7 @@ void FileDialog::fill_places()
             else
                 add(volumes_, Glyph::Drive, q(p.name), q(p.path));
         places_shown_ = true;
-        if (dir_ == QStringLiteral(".")) // the start by its absolute path
+        if (dir_ == QStringLiteral(".") && !started_elsewhere_) // the start by its absolute path
             visit(root, false);
     }
     fit_rows(system_);

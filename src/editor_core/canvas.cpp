@@ -12,6 +12,25 @@ namespace {
 constexpr float handle_size = 7;
 }
 
+std::optional<std::pair<NodeId, Rect>> Canvas::resizing() const
+{
+    if (drag.kind != Drag::Kind::Resize)
+        return std::nullopt;
+    const NodeView *n = ed_->session().snapshot.node(drag.node);
+    if (!n)
+        return std::nullopt;
+    const float z = ed_->view.zoom;
+    // what release will ask for: whole units, never under the smallest side
+    const float w =
+        std::max(std::round(drag.base_size.x + (drag.now.x - drag.start.x) / z), min_widget_side);
+    const float h =
+        std::max(std::round(drag.base_size.y + (drag.now.y - drag.start.y) / z), min_widget_side);
+    Rect r = node_rect(*n, ed_->view);
+    r.w = w * z;
+    r.h = h * z;
+    return std::pair{n->id, r};
+}
+
 std::optional<Rect> Canvas::resize_handle() const
 {
     if (!ed_->free() || ed_->selection.size() != 1)
@@ -19,7 +38,8 @@ std::optional<Rect> Canvas::resize_handle() const
     const NodeView *n = ed_->session().snapshot.node(*ed_->selection.begin());
     if (!n || !n->widget)
         return std::nullopt;
-    const Rect r = node_rect(*n, ed_->view);
+    const auto live = resizing();
+    const Rect r = live ? live->second : node_rect(*n, ed_->view);
     return Rect{r.right() - handle_size, r.bottom() - handle_size, handle_size, handle_size};
 }
 
@@ -72,11 +92,14 @@ const char *max_key_object(Key k) noexcept
 }
 
 std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<NodeId> &moving,
-                                           Vec2 shift)
+                                           Vec2 shift,
+                                           std::optional<std::pair<NodeId, Rect>> resized)
 {
     const auto &snap = ed.session().snapshot;
     const float z = ed.view.zoom;
     const auto rect_of = [&](const NodeView &n) {
+        if (resized && resized->first == n.id)
+            return resized->second; // the wires follow a widget being resized
         Rect r = node_rect(n, ed.view);
         if (moving.contains(n.id))
             r.x += shift.x, r.y += shift.y;

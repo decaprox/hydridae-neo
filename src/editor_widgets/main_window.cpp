@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/main_window.hpp"
+#include "hy/editor_core/devices.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 
@@ -451,6 +452,12 @@ QString MainWindow::ask_path(bool saving)
     dlg.set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
     dlg.set_bookmarks(settings_.bookmarks);
     dlg.set_recent(settings_.recent_dirs);
+    // where the last patch was opened from or saved to (kept in editor.json); else the folder of
+    // the patch that is open
+    if (!settings_.recent_dirs.empty() && settings_.recent_dirs.front().starts_with('/'))
+        dlg.start_in(QString::fromStdString(settings_.recent_dirs.front()));
+    else if (session_->snapshot.doc.path && session_->snapshot.doc.path->starts_with('/'))
+        dlg.start_in(QString::fromStdString(parent_dir(*session_->snapshot.doc.path)));
     // the listing comes from the engine: poll until it has arrived
     QTimer pump;
     connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {

@@ -436,6 +436,27 @@ private Q_SLOTS:
         o.roi = FrameRect{29, 21, 3, 3};
         QVERIFY(lit(draw(&o), gridded) > 30);
     }
+
+    // the palette's icons are monochrome: no pixel with a colour (owner, 2026-12-03)
+    void palette_icons_are_monochrome()
+    {
+        const Look mono = monochrome(Look::dark());
+        for (const char *kind : {"chart", "led", "scope", "button", "histogram", "xy"}) {
+            const QImage img = widget_icon(kind, 32, mono).pixmap(32).toImage();
+            int inked = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x) {
+                    const QColor c = img.pixelColor(x, y);
+                    if (c.alpha() < 40)
+                        continue;
+                    ++inked;
+                    QVERIFY2(std::abs(c.red() - c.green()) < 12 &&
+                                 std::abs(c.green() - c.blue()) < 12,
+                             kind);
+                }
+            QVERIFY2(inked > 10, kind);
+        }
+    }
 };
 
 QTEST_MAIN(WidgetsDrawTest)
