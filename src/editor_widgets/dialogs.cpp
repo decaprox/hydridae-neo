@@ -1,5 +1,9 @@
 #include "hy/editor_widgets/dialogs.hpp"
 
+#include <QHBoxLayout>
+
+#include "hy/editor_widgets/patch_preview.hpp"
+
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -65,19 +69,41 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     , saving_(saving)
     , list_(new QListWidget(this))
     , name_(new QLineEdit(this))
+    , where_(new QLabel(this))
+    , preview_(new PatchPreview(this))
+    , caption_(new QLabel(this))
 {
     setWindowTitle(saving ? QStringLiteral("Save as") : QStringLiteral("Open"));
-    resize(420, 380);
+    resize(780, 480);
     auto *lay = new QVBoxLayout(this);
-    lay->addWidget(list_);
+    where_->setObjectName(QStringLiteral("weak"));
+    lay->addWidget(where_);
+    // the files on the left, the picture of the one under the cursor on the right
+    auto *row = new QHBoxLayout();
+    row->addWidget(list_, 2);
+    auto *right = new QVBoxLayout();
+    right->addWidget(preview_, 1);
+    caption_->setObjectName(QStringLiteral("weak"));
+    caption_->setWordWrap(true);
+    right->addWidget(caption_);
+    row->addLayout(right, 3);
+    lay->addLayout(row, 1);
+    name_->setPlaceholderText(QStringLiteral("file name (.hyp)"));
     if (saving)
         lay->addWidget(name_);
     else
         name_->hide();
-    auto *ok = new QPushButton(saving ? QStringLiteral("Save") : QStringLiteral("Open"), this);
-    lay->addWidget(ok);
+    auto *buttons = new QDialogButtonBox(this);
+    auto *ok = buttons->addButton(saving ? QStringLiteral("Save") : QStringLiteral("Open"),
+                                  QDialogButtonBox::AcceptRole);
+    buttons->addButton(QDialogButtonBox::Cancel);
+    ok->setDefault(true);
+    lay->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(list_, &QListWidget::itemDoubleClicked, this,
             [this](QListWidgetItem *i) { activate(i); });
+    connect(list_, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem *i, QListWidgetItem *) { show_preview(i); });
     connect(ok, &QPushButton::clicked, this, [this] {
         if (saving_)
             accept_name();
@@ -86,6 +112,44 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     });
     connect(name_, &QLineEdit::returnPressed, this, [this] { accept_name(); });
     go_to(QString());
+}
+
+void FileDialog::set_look(const editor::Look &look)
+{
+    preview_->set_look(look);
+}
+
+void FileDialog::show_preview(QListWidgetItem *item)
+{
+    preview_shown_.clear();
+    if (!item || item->data(Qt::UserRole).toBool()) { // a directory: nothing to picture
+        preview_->clear();
+        caption_->clear();
+        return;
+    }
+    const QString path = item->data(Qt::UserRole + 1).toString();
+    preview_shown_ = path;
+    if (saving_)
+        name_->setText(path.section(QLatin1Char('/'), -1));
+    s_->ask_patch(path.toStdString());
+    update_preview();
+}
+
+void FileDialog::update_preview()
+{
+    if (preview_shown_.isEmpty())
+        return;
+    const auto it = s_->patch_texts.find(preview_shown_.toStdString());
+    if (it == s_->patch_texts.end()) {
+        preview_->set_patch(preview_shown_, {}); // "loading…"
+        caption_->clear();
+        return;
+    }
+    if (preview_->has_patch() && preview_name_ == preview_shown_)
+        return;
+    preview_name_ = preview_shown_;
+    preview_->set_patch(preview_shown_, it->second);
+    caption_->setText(preview_->caption());
 }
 
 void FileDialog::go_to(const QString &dir)
@@ -97,6 +161,7 @@ void FileDialog::go_to(const QString &dir)
 
 void FileDialog::refresh()
 {
+    update_preview(); // the text of the patch under the cursor may have arrived
     if (!s_->files)
         return;
     const auto &[dir, entries] = *s_->files;
@@ -114,6 +179,10 @@ void FileDialog::refresh()
         list_->addItem(item);
     }
     s_->files.reset();
+    where_->setText(
+        QStringLiteral("on the engine: %1/").arg(dir_.isEmpty() ? QStringLiteral(".") : dir_));
+    if (list_->count() > 0)
+        list_->setCurrentRow(0); // the first entry is previewed at once
 }
 
 void FileDialog::activate(QListWidgetItem *item)
@@ -135,7 +204,10 @@ void FileDialog::accept_name()
 {
     if (name_->text().trimmed().isEmpty())
         return;
-    path_ = q(join_path(dir_.toStdString(), name_->text().trimmed().toStdString()));
+    QString name = name_->text().trimmed();
+    if (!name.contains(QLatin1Char('.')))
+        name += QStringLiteral(".hyp"); // the patch extension when none is given
+    path_ = q(join_path(dir_.toStdString(), name.toStdString()));
     accept();
 }
 

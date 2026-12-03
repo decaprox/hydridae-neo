@@ -30,6 +30,7 @@
 
 #include "hy/editor_widgets/code_overlay.hpp"
 #include "hy/editor_widgets/main_window.hpp"
+#include "hy/editor_widgets/patch_preview.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
@@ -545,7 +546,7 @@ private Q_SLOTS:
         const fs::path dir = root / "hy-dialog-test";
         fs::remove_all(dir);
         fs::create_directories(dir / "sub");
-        std::ofstream(dir / "a.hyp") << "x";
+        fs::copy_file(fs::path(HY_SOURCE_DIR) / "examples" / "hello.hyp", dir / "a.hyp");
         std::ofstream(dir / "sub" / "b.hyp") << "x";
         std::ofstream(dir / "notes.txt") << "x";
         Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
@@ -558,6 +559,18 @@ private Q_SLOTS:
         dlg.refresh();
         QCOMPARE(dlg.list()->count(), 2); // sub/ and a.hyp: directories first, no .txt
         QVERIFY(dlg.list()->item(0)->text().contains("sub"));
+        // the patch under the cursor is pictured (X-31: the engine sends its text)
+        dlg.list()->setCurrentRow(1);
+        s.poll();
+        dlg.refresh();
+        QVERIFY(dlg.preview()->has_patch());
+        QVERIFY2(dlg.caption()->text().contains("object"), qPrintable(dlg.caption()->text()));
+        if (const QString shots = qEnvironmentVariable("HY_SCREENSHOTS"); !shots.isEmpty()) {
+            dlg.show();
+            QApplication::processEvents();
+            dlg.grab().save(shots + QStringLiteral("/open-dialog.png"));
+            dlg.hide();
+        }
         dlg.activate(dlg.list()->item(0)); // into sub
         s.poll();
         dlg.refresh();
@@ -569,7 +582,7 @@ private Q_SLOTS:
         FileDialog save(s, true);
         save.name_edit()->setText("new");
         save.accept_name();
-        QCOMPARE(save.accepted_path(), QString("new"));
+        QCOMPARE(save.accepted_path(), QString("new.hyp")); // the extension is added
         fs::remove_all(dir);
     }
 

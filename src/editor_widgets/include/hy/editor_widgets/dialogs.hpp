@@ -1,6 +1,8 @@
 // The Devices window and the file dialog over the engine's files (06-editor §2, §10).
 #pragma once
 
+#include "hy/editor_core/look.hpp"
+
 #include <functional>
 
 #include <QDialog>
@@ -14,6 +16,8 @@
 #include "hy/client/session.hpp"
 
 namespace hy::editor_widgets {
+
+class PatchPreview;
 
 /// A table of the device and protocol nodes of the patch with their status and error.
 class DevicesWindow : public QWidget
@@ -33,8 +37,9 @@ private:
 };
 
 /// Files of the engine's machine (not of this one): directories first, `..` to go up, a name field
-/// for "Save as". The dialog asks the session for listings (`ListFiles`) and shows the answers;
-/// `accepted_path()` is the result.
+/// for "Save as" (`.hyp` added when no extension is given). The patch under the cursor is
+/// pictured on the right with its description (`ReadPatch`, X-31). The dialog asks the session for
+/// listings (`ListFiles`) and shows the answers; `accepted_path()` is the result.
 class FileDialog : public QDialog
 {
     Q_OBJECT
@@ -46,6 +51,9 @@ public:
     QString directory() const { return dir_; }
     QListWidget *list() noexcept { return list_; }
     QLineEdit *name_edit() noexcept { return name_; }
+    PatchPreview *preview() noexcept { return preview_; }
+    QLabel *caption() noexcept { return caption_; }
+    void set_look(const editor::Look &look);
     QString accepted_path() const { return path_; }
     /// What a double click or Enter on the current entry / the name field does.
     void activate(QListWidgetItem *item);
@@ -56,8 +64,14 @@ private:
     bool saving_;
     QString dir_;
     QString path_;
+    void show_preview(QListWidgetItem *item);
+    void update_preview();
     QListWidget *list_;
     QLineEdit *name_;
+    QLabel *where_;
+    PatchPreview *preview_;
+    QLabel *caption_;
+    QString preview_shown_, preview_name_;
 };
 
 /// View → Lock key…: press the key that locks and unlocks the canvas (Settings::lock_key). One

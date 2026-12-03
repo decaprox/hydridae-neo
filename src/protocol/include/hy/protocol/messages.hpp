@@ -190,6 +190,13 @@ struct ListChoices
     std::string type;
     friend bool operator==(const ListChoices &, const ListChoices &) = default;
 };
+// anyone. X-31, an extension like X-27: the text of a patch file under --root, for the preview of
+// the file dialogs (`res::PatchText`; at most 2 MB, only `.hyp`).
+struct ReadPatch
+{
+    std::string path;
+    friend bool operator==(const ReadPatch &, const ReadPatch &) = default;
+};
 
 } // namespace req
 
@@ -199,7 +206,7 @@ using Request =
                  req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
                  req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
-                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices>;
+                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -268,6 +275,13 @@ struct Files
     std::vector<FileEntry> entries;
     friend bool operator==(const Files &, const Files &) = default;
 };
+/// The answer to `ReadPatch` (X-31).
+struct PatchText
+{
+    std::string path;
+    std::string json;
+    friend bool operator==(const PatchText &, const PatchText &) = default;
+};
 /// The answer to `ListChoices` (X-30).
 struct Choices
 {
@@ -279,7 +293,7 @@ struct Choices
 } // namespace res
 
 using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
-                              res::Files, res::Choices>;
+                              res::Files, res::Choices, res::PatchText>;
 
 // ------------------------------------------------------------------ engine -> client
 

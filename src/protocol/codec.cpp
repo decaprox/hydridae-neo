@@ -404,6 +404,10 @@ HY_FIELDS(req::ListChoices)
 {
     io(ar, v.type);
 }
+HY_FIELDS(req::ReadPatch)
+{
+    io(ar, v.path);
+}
 HY_FIELDS(Choice)
 {
     io(ar, v.value), io(ar, v.label);
@@ -440,6 +444,10 @@ HY_FIELDS(res::Files)
 HY_FIELDS(res::Choices)
 {
     io(ar, v.type), io(ar, v.params);
+}
+HY_FIELDS(res::PatchText)
+{
+    io(ar, v.path), io(ar, v.json);
 }
 HY_FIELDS(DocInfo)
 {
@@ -1032,10 +1040,10 @@ std::expected<T, DecodeError> dec(std::span<const std::uint8_t> bytes)
 
 bool needs_editor(const Request &r) noexcept
 {
-    return !(std::holds_alternative<req::Copy>(r) || std::holds_alternative<req::ListFiles>(r) ||
-             std::holds_alternative<req::ListChoices>(r) ||
-             std::holds_alternative<req::TakeLock>(r) ||
-             std::holds_alternative<req::WidgetInput>(r));
+    return !(
+        std::holds_alternative<req::Copy>(r) || std::holds_alternative<req::ListFiles>(r) ||
+        std::holds_alternative<req::ListChoices>(r) || std::holds_alternative<req::ReadPatch>(r) ||
+        std::holds_alternative<req::TakeLock>(r) || std::holds_alternative<req::WidgetInput>(r));
 }
 
 std::vector<std::uint8_t> encode(const ClientMsg &m)

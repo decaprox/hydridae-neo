@@ -75,6 +75,12 @@ void Session::ask_choices(const std::string &type)
         req(req::ListChoices{type});
 }
 
+void Session::ask_patch(const std::string &path)
+{
+    if (supports_panel_batch() && !patch_texts.contains(path))
+        req(req::ReadPatch{path});
+}
+
 void Session::place_on_panel(NodeId node, std::array<float, 2> size)
 {
     const PanelPlacement place = next_free_spot(size);
@@ -220,6 +226,8 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
             clipboard = std::move(f->json);
     } else if (auto *fs = std::get_if<res::Files>(&result)) {
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};
+    } else if (auto *pt = std::get_if<res::PatchText>(&result)) {
+        patch_texts.insert_or_assign(std::move(pt->path), std::move(pt->json));
     } else if (auto *ch = std::get_if<res::Choices>(&result)) {
         choices.insert_or_assign(std::move(ch->type), std::move(ch->params));
     }

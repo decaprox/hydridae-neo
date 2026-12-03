@@ -855,6 +855,8 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return list_files(r.dir);
             } else if constexpr (std::same_as<T, req::ListChoices>) {
                 return res::Choices{r.type, e.registry().choices(r.type)};
+            } else if constexpr (std::same_as<T, req::ReadPatch>) {
+                return read_patch(r.path);
             } else {
                 static_assert(std::same_as<T, req::TakeLock>);
                 if (editor_)
@@ -954,6 +956,26 @@ std::expected<fs::path, std::string> Hub::resolve(const std::string &rel) const
                 return std::unexpected(bad);
     }
     return full;
+}
+
+std::expected<Response, std::string> Hub::read_patch(const std::string &path) const
+{
+    auto full = resolve(path);
+    if (!full)
+        return std::unexpected(full.error());
+    if (full->extension() != patch_ext)
+        return std::unexpected(path + ": not a patch file");
+    std::error_code ec;
+    const auto size = fs::file_size(*full, ec);
+    if (ec)
+        return std::unexpected(path + ": " + ec.message());
+    if (size > 2 * 1024 * 1024)
+        return std::unexpected(path + ": too large for a preview");
+    std::ifstream in(*full, std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!in && !in.eof())
+        return std::unexpected(path + ": cannot read");
+    return res::PatchText{path, std::move(text)};
 }
 
 std::expected<Response, std::string> Hub::list_files(const std::string &dir) const

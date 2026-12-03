@@ -8,7 +8,6 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QFormLayout>
-#include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -448,6 +447,7 @@ QString MainWindow::ask_path(bool saving)
     if (!session_)
         return {};
     FileDialog dlg(*session_, saving, this);
+    dlg.set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
     // the listing comes from the engine: poll until it has arrived
     QTimer pump;
     connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
@@ -969,15 +969,13 @@ void MainWindow::trigger(const QString &id)
         if (e.free())
             session_->req(protocol::req::New{});
     } else if (id == QStringLiteral("file.open") || id == QStringLiteral("file.save_as")) {
-        bool ok = false;
-        const QString path =
-            QInputDialog::getText(this, QStringLiteral("Path on the engine"),
-                                  QStringLiteral("Patch file:"), QLineEdit::Normal, {}, &ok);
-        if (ok && !path.isEmpty()) {
-            if (id == QStringLiteral("file.open"))
-                session_->req(protocol::req::Open{path.toStdString()});
-            else
+        const bool saving = id == QStringLiteral("file.save_as");
+        const QString path = ask_path(saving); // the engine's files, with previews (X-31)
+        if (!path.isEmpty()) {
+            if (saving)
                 session_->req(protocol::req::Save{path.toStdString()});
+            else
+                session_->req(protocol::req::Open{path.toStdString()});
         }
     } else if (id == QStringLiteral("file.save")) {
         if (session_->snapshot.doc.path)
