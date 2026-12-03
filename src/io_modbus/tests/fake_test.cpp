@@ -112,7 +112,11 @@ private:
             } else {
                 resp = {static_cast<std::uint8_t>(pdu[0] | 0x80), 1};
             }
-            std::vector<std::uint8_t> out(hdr, hdr + 4);
+            // reserved up front: GCC 16 at -O2 reports a false -Warray-bounds on growing a vector
+            // built from the 4 header bytes
+            std::vector<std::uint8_t> out;
+            out.reserve(7 + resp.size());
+            out.insert(out.end(), hdr, hdr + 4);
             const std::size_t n = resp.size() + 1;
             out.push_back(static_cast<std::uint8_t>(n >> 8));
             out.push_back(static_cast<std::uint8_t>(n));

@@ -213,9 +213,12 @@ struct Done
 {
     std::expected<Digital, std::string> r;
 };
+// plain fields, not std::expected: GCC 16 at -O2 reports a false -Wmaybe-uninitialized when the
+// expected of a vector is moved into the async payload
 struct Devices
 {
-    std::expected<std::vector<std::string>, std::string> r;
+    std::vector<std::string> lines;
+    std::string error; // non-empty: the scan failed
 };
 
 class CaptureNode final : public Node
@@ -294,14 +297,14 @@ public:
         worker_ = std::thread([tx = ctx.sender()] {
             auto r = run({"--scan"}, std::chrono::steady_clock::now() + std::chrono::seconds(60));
             if (!r) {
-                tx.send_value(Devices{std::unexpected(r.error())});
+                tx.send_value(Devices{{}, r.error()});
                 return;
             }
             std::vector<std::string> lines;
             for (const std::string &l : split(r->out, '\n'))
                 if (!l.empty() && !l.starts_with("The following"))
                     lines.push_back(l);
-            tx.send_value(Devices{std::move(lines)});
+            tx.send_value(Devices{std::move(lines), {}});
         });
     }
     void on_async(Ctx &ctx, AsyncMsg msg) override
@@ -309,12 +312,12 @@ public:
         const Devices *d = payload_cast<Devices>(msg);
         if (!d)
             return;
-        if (!d->r) {
-            ctx.error(d->r.error());
+        if (!d->error.empty()) {
+            ctx.error(d->error);
             return;
         }
         std::vector<Value> list;
-        for (const std::string &l : *d->r) {
+        for (const std::string &l : d->lines) {
             ctx.post(l);
             list.push_back(Value::string(l));
         }
