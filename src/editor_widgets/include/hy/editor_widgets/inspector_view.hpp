@@ -22,6 +22,10 @@
 class QVBoxLayout;
 
 namespace hy::editor_widgets {
+class PythonLsp;
+}
+
+namespace hy::editor_widgets {
 
 class InspectorView : public QWidget
 {
@@ -73,9 +77,17 @@ public:
     QLineEdit *new_attr_value() const noexcept { return new_attr_value_; }
     QPushButton *later_button() const noexcept { return later_; }
 
+    /// The language server that completes the code of `py` nodes (null: none).
+    void set_lsp(PythonLsp *lsp) { lsp_ = lsp; }
+
 Q_SIGNALS:
     /// "Show node in patch": the panel mode ends and the patch centres on the node.
     void show_in_patch(NodeId id);
+    /// A double click on the code field: edit it large (`CodeOverlay`).
+    void expand_code();
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
     void rebuild();
@@ -113,6 +125,7 @@ private:
     std::vector<Value> shown_args_;
     std::vector<ParamChoices> shown_choices_;
     std::string asked_type_; // the type whose choices were last asked for
+    PythonLsp *lsp_ = nullptr;
     std::vector<QLineEdit *> sends_;
     std::vector<QLabel *> values_;
     std::vector<PortRef> watched_;

@@ -42,6 +42,9 @@ class WebSocketTransport;
 
 namespace hy::editor_widgets {
 
+class CodeOverlay;
+class PythonLsp;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -105,6 +108,8 @@ public:
     QAction *action(const QString &id) const;
     // the shell and its parts
     Shell *shell() noexcept { return shell_; }
+    /// The code of the selected node edited large (a double click on its field), or null.
+    CodeOverlay *code_overlay() noexcept { return code_overlay_; }
     MenuButton *menu_button() noexcept { return shell_->menu_button(); }
     ModePill *mode_pill() noexcept { return shell_->mode_pill(); }
     LogMark *log_mark() noexcept { return shell_->log_mark(); }
@@ -136,6 +141,7 @@ private:
     void add_from_palette(const QString &type);
     void show_connect_page(const QString &error);
     void apply_theme();
+    void open_code_overlay();
     void update_crumbs();
     void apply_scale();
     /// Gives Settings::lock_key to the Run mode command and the views.
@@ -151,6 +157,8 @@ private:
     QLabel *error_label_ = nullptr;
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;
+    PythonLsp *lsp_ = nullptr;            // completion of `py` code, started on the first request
+    CodeOverlay *code_overlay_ = nullptr; // the code of a node edited large
     FloatingWindow *palette_window_ = nullptr, *inspector_window_ = nullptr;
     FloatingWindow *widgets_window_ = nullptr;
     WidgetsList *widgets_ = nullptr;

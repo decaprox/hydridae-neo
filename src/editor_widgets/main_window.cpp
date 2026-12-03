@@ -1,4 +1,6 @@
 #include "hy/editor_widgets/main_window.hpp"
+#include "hy/editor_widgets/code_overlay.hpp"
+#include "hy/editor_widgets/python_lsp.hpp"
 
 #include <cmath>
 
@@ -198,6 +200,10 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     shell_->log_mark()->set_lines({});
     inspector_ = new InspectorView(*editor_, inspector_scroll_);
     inspector_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+    if (!lsp_)
+        lsp_ = new PythonLsp(this);
+    inspector_->set_lsp(lsp_);
+    connect(inspector_, &InspectorView::expand_code, this, [this] { open_code_overlay(); });
     inspector_->set_panel_mode(mode_ == ModePill::Mode::Panel);
     connect(inspector_, &InspectorView::show_in_patch, this, [this](NodeId id) {
         set_mode(ModePill::Mode::Patch);
@@ -467,6 +473,44 @@ void MainWindow::disconnect()
     transport_.reset();
 }
 
+void MainWindow::open_code_overlay()
+{
+    if (!inspector_ || !inspector_->code_edit() || editor_->selection.size() != 1)
+        return;
+    const protocol::NodeView *n = session_->snapshot.node(*editor_->selection.begin());
+    if (!n)
+        return;
+    if (!code_overlay_) {
+        code_overlay_ = new CodeOverlay(shell_);
+        code_overlay_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+    }
+    const NodeId id = n->id;
+    // back into the inspector with what was typed; applied only by Ctrl+Enter (as there)
+    code_overlay_->on_close = [this, id](const QString &text, int cursor) {
+        if (!inspector_ || !inspector_->code_edit() || editor_->selection.size() != 1 ||
+            *editor_->selection.begin() != id)
+            return;
+        QPlainTextEdit *e = inspector_->code_edit();
+        if (e->toPlainText() != text)
+            e->setPlainText(text);
+        QTextCursor c = e->textCursor();
+        c.setPosition(std::clamp(cursor, 0, static_cast<int>(text.size())));
+        e->setTextCursor(c);
+        e->setFocus();
+    };
+    code_overlay_->on_apply = [this, id](const QString &text) {
+        if (!inspector_ || !inspector_->code_edit() || editor_->selection.size() != 1 ||
+            *editor_->selection.begin() != id)
+            return;
+        inspector_->code_edit()->setPlainText(text);
+        if (inspector_->apply_button() && inspector_->apply_button()->isEnabled())
+            inspector_->apply_button()->click();
+    };
+    QPlainTextEdit *e = inspector_->code_edit();
+    code_overlay_->open(e->toPlainText(), e->textCursor().position(), n->ty == "py", lsp_);
+    code_overlay_->editor()->setReadOnly(!editor_->free());
+}
+
 void MainWindow::apply_theme()
 {
     const Theme t = settings_.theme == "Light" ? Theme::Light : Theme::Dark;
@@ -480,6 +524,8 @@ void MainWindow::apply_theme()
         palette_->set_look(look);
     if (inspector_)
         inspector_->set_look(look);
+    if (code_overlay_)
+        code_overlay_->set_look(look);
     if (view_)
         view_->set_theme(t);
     if (panel_view_)

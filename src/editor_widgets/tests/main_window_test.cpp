@@ -28,7 +28,9 @@
 #include <QWindow>
 #include <QtTest/QtTest>
 
+#include "hy/editor_widgets/code_overlay.hpp"
 #include "hy/editor_widgets/main_window.hpp"
+#include "hy/editor_widgets/python_lsp.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 #include "loopback.hpp"
@@ -416,6 +418,66 @@ private Q_SLOTS:
         w->poll();
         QVERIFY(!node().attrs.contains("autostart"));
         engine.registry().add_choices("metro", "0", [] { return std::vector<Choice>{}; });
+    }
+
+    // the language server completes Python: the standard library, the SDK and the names of an
+    // inline node (the built-in server on jedi when there is no pylsp)
+    void python_code_is_completed_by_a_language_server()
+    {
+        PythonLsp lsp;
+        const auto ask = [&](const QString &code, int line, int col) -> QStringList {
+            std::optional<QList<CompletionItem>> got;
+            lsp.complete(code, line, col, [&](QList<CompletionItem> items) { got = items; });
+            if (!QTest::qWaitFor([&] { return got.has_value(); }, 15000))
+                return {QStringLiteral("(no answer)")};
+            QStringList labels;
+            for (const auto &c : *got)
+                labels << c.label;
+            return labels;
+        };
+        const QStringList math = ask(QStringLiteral("import math\nmath.sq"), 1, 7);
+        if (!lsp.available())
+            QSKIP("no language server (pylsp, jedi-language-server, or python3 with jedi)");
+        QVERIFY2(math.contains(QStringLiteral("sqrt")), qPrintable(math.join(' ')));
+        const QStringList sdk = ask(QStringLiteral("def fire(x):\n    em"), 1, 6);
+        QVERIFY2(sdk.contains(QStringLiteral("emit")), qPrintable(sdk.join(' ')));
+        const QStringList node = ask(QStringLiteral("hydridae.No"), 0, 11);
+        QVERIFY2(node.contains(QStringLiteral("Node")), qPrintable(node.join(' ')));
+        QVERIFY(!lsp.server().isEmpty());
+    }
+
+    void a_double_click_edits_the_code_large_and_a_click_outside_puts_it_back()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("formula y = x * 2", {0, 0});
+        w->poll();
+        InspectorView *in = w->inspector();
+        QVERIFY(in->code_edit() != nullptr);
+        QTest::mouseDClick(in->code_edit()->viewport(), Qt::LeftButton, {}, QPoint(10, 8));
+        CodeOverlay *o = w->code_overlay();
+        QVERIFY(o != nullptr);
+        QVERIFY(o->isVisible());
+        QVERIFY(o->frame()->width() < w->shell()->width()); // not full screen
+        QCOMPARE(o->editor()->toPlainText(), QString("y = x * 2"));
+        // typed there, then a click outside the frame: back in the inspector, not applied
+        o->editor()->setPlainText("y = x * 3");
+        QTest::mouseClick(o, Qt::LeftButton, {}, QPoint(4, 4));
+        QVERIFY(!o->isVisible());
+        QCOMPARE(in->code_edit()->toPlainText(), QString("y = x * 3"));
+        w->poll();
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text),
+                 QString("formula y = x * 2"));
+        // Ctrl+Enter applies from there
+        QTest::mouseDClick(in->code_edit()->viewport(), Qt::LeftButton, {}, QPoint(10, 8));
+        QVERIFY(o->isVisible());
+        o->editor()->setPlainText("y = x * 4");
+        QTest::keyClick(o->editor(), Qt::Key_Return, Qt::ControlModifier);
+        w->poll();
+        QVERIFY(QString::fromStdString(w->session()->snapshot.nodes[0].text).contains("x * 4") ||
+                w->session()->snapshot.nodes[0].attrs.contains("code"));
+        QTest::keyClick(o->editor(), Qt::Key_Escape);
+        QVERIFY(!o->isVisible());
     }
 
     void the_inspector_edits_code_of_a_formula()

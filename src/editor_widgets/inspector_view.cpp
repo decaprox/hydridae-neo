@@ -15,6 +15,7 @@
 #include "hy/editor_core/inspector_model.hpp"
 #include "hy/editor_core/panel_canvas.hpp"
 #include "hy/editor_core/widgets_model.hpp"
+#include "hy/editor_widgets/code_completer.hpp"
 #include "hy/editor_widgets/python_highlighter.hpp"
 
 namespace hy::editor_widgets {
@@ -638,9 +639,14 @@ void InspectorView::build()
         code_->setFont(mono_font);
         code_->setEnabled(edit);
         code_->setMinimumHeight(90);
-        if (n->ty == "py")
+        if (n->ty == "py") {
             new PythonHighlighter(code_->document(),
                                   code_->palette().color(QPalette::Base).lightness() < 128);
+            if (lsp_)
+                new CodeCompleter(code_, lsp_);
+        }
+        code_->viewport()->installEventFilter(this); // a double click edits it large
+        code_->setToolTip(QStringLiteral("Double click: edit it large · Ctrl+Space completes"));
         lay->addWidget(code_);
         auto *row = new QWidget(body_);
         auto *rl = new QHBoxLayout(row);
@@ -787,6 +793,15 @@ void InspectorView::apply_arg(NodeId id, std::size_t index, const QString &text)
         return;
     if (const auto t = text_with_arg(*n, ed_->session().doc_for(n->ty), index, text.toStdString()))
         ed_->set_text(id, *t);
+}
+
+bool InspectorView::eventFilter(QObject *o, QEvent *e)
+{
+    if (code_ && o == code_->viewport() && e->type() == QEvent::MouseButtonDblClick) {
+        Q_EMIT expand_code();
+        return true;
+    }
+    return QWidget::eventFilter(o, e);
 }
 
 std::vector<ParamChoices> InspectorView::choices_of(const std::string &type) const
