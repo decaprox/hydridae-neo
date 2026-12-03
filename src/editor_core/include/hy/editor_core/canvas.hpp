@@ -49,7 +49,9 @@ enum class Key {
     Y,
     Z,
     Up,
-    Down
+    Down,
+    Left,
+    Right
 };
 
 /// Ask the view to open the box editor (a line edit over the canvas): at a new place, or on an
@@ -58,7 +60,8 @@ struct BoxEdit
 {
     std::optional<NodeId> node; // nullopt: a new box at `patch_pos`
     Vec2 patch_pos;
-    std::string initial; // the text the editor starts with ("message " for a new message box)
+    std::string initial;    // the text the editor starts with ("message " for a new message box)
+    bool autopatch = false; // a new box from the keyboard: connected to the selected one
 };
 
 struct Drag

@@ -47,6 +47,9 @@ struct Pending
     Kind kind = Kind::Plain;
     std::array<float, 2> size{};
     std::array<float, 2> pos{}; // NoteOnPanel
+    /// Select: connect this outlet to inlet 0 of the new node once it is there and has an inlet
+    /// (autopatch, as in Pd).
+    std::optional<PortRef> connect_from{};
     friend bool operator==(const Pending &, const Pending &) = default;
 };
 
@@ -160,6 +163,7 @@ private:
     void on_reply(protocol::ReqId id, protocol::Response result, Clock::time_point now);
 
     std::uint64_t revision_ = 0;
+    std::optional<std::pair<PortRef, NodeId>> autopatch_; // waiting for the new node to arrive
     std::uint64_t structure_revision_ = 0;
     std::set<NodeId> changed_widgets_;
     Transport *transport_;

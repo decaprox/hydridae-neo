@@ -450,12 +450,7 @@ void PanelView::update_align_bar()
 
 void PanelView::wheelEvent(QWheelEvent *e)
 {
-    // a notch zooms by 10 %; the point under the pointer stays where it is
-    const double notches = e->angleDelta().y() / 120.0;
-    if (notches == 0)
-        return;
-    pc_->zoom_at(v2(e->position()), static_cast<float>(std::pow(1.1, notches)));
-    update();
+    // the panel neither scrolls nor zooms (owner, 2026-12-03): the sheet is the window at 1:1
     e->accept();
 }
 

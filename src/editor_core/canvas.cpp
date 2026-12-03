@@ -582,18 +582,37 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
         }
     }
     switch (k) {
+    case Key::Up:
+    case Key::Down:
+    case Key::Left:
+    case Key::Right: { // the selection moves by a unit, by ten with Shift
+        if (!free || ed_->selection.empty())
+            return false;
+        const float step = mods.shift ? 10.0f : 1.0f;
+        ed_->move_selection({k == Key::Left    ? -step
+                             : k == Key::Right ? step
+                                               : 0.0f,
+                             k == Key::Up     ? -step
+                             : k == Key::Down ? step
+                                              : 0.0f});
+        return true;
+    }
     case Key::Delete:
     case Key::Backspace:
         return ed_->delete_selection();
     case Key::N:
         if (!free)
             return false;
-        box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(cursor), {}};
+        // the editor opens where the object will go: under the selected one (autopatch) or here
+        box_edit = BoxEdit{
+            std::nullopt, ed_->autopatch_place().value_or(ed_->view.to_patch(cursor)), {}, true};
         return true;
     case Key::M: // Max: `m` is a message box (typed in place), `b` a bang, `t` a toggle, `c` a note
         if (!free)
             return false;
-        box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(cursor), "message "};
+        box_edit =
+            BoxEdit{std::nullopt, ed_->autopatch_place().value_or(ed_->view.to_patch(cursor)),
+                    "message ", true};
         return true;
     case Key::B:
     case Key::T:
@@ -609,7 +628,7 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
         if (!text)
             return false;
         const Vec2 q = ed_->view.to_patch(cursor);
-        return ed_->add_object(text, {std::round(q.x), std::round(q.y)});
+        return ed_->add_object(text, {std::round(q.x), std::round(q.y)}, true);
     }
     case Key::Enter:
         if (!free || ed_->selection.size() != 1)
@@ -641,7 +660,8 @@ void Canvas::commit_box_edit(const std::string &text)
     if (e->node)
         ed_->set_text(*e->node, text);
     else
-        ed_->add_object(text, {std::round(e->patch_pos.x), std::round(e->patch_pos.y)});
+        ed_->add_object(text, {std::round(e->patch_pos.x), std::round(e->patch_pos.y)},
+                        e->autopatch);
 }
 
 } // namespace hy::editor

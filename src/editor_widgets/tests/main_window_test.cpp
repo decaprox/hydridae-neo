@@ -1313,7 +1313,7 @@ private Q_SLOTS:
         QVERIFY(!v->panel_canvas()->arrange);
     }
 
-    void the_sheet_is_the_whole_window_and_the_wheel_zooms_around_the_pointer()
+    void the_sheet_is_the_whole_window_at_one_to_one()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
@@ -1336,20 +1336,7 @@ private Q_SLOTS:
                 plain += img.pixelColor(x, y) == sheet;
         QVERIFY2(plain > 700, qPrintable(QString::number(plain)));
         QCOMPARE(img.pixelColor(img.width() - 3, img.height() / 2), sheet); // up to the edge
-        // the wheel zooms by 10 % a notch around the pointer
-        const QPointF at(400, 300);
-        const Vec2 under = pc->to_panel({400, 300});
-        QWheelEvent up(at, w->panel_view()->mapToGlobal(at), {}, QPoint(0, 120), Qt::NoButton, {},
-                       Qt::NoScrollPhase, false);
-        QApplication::sendEvent(w->panel_view(), &up);
-        QVERIFY(std::abs(pc->user_zoom - 1.1f) < 0.001f);
-        QVERIFY(std::abs(pc->to_panel({400, 300}).x - under.x) < 0.1f);
-        QVERIFY(std::abs(pc->to_panel({400, 300}).y - under.y) < 0.1f);
         // widgets keep their meaning at any scale: a click on a toggle operates it
-        QWheelEvent down(at, w->panel_view()->mapToGlobal(at), {}, QPoint(0, -120), Qt::NoButton,
-                         {}, Qt::NoScrollPhase, false);
-        QApplication::sendEvent(w->panel_view(), &down);
-        QVERIFY(std::abs(pc->user_zoom - 1.0f) < 0.001f);
         w->editor()->add_object("toggle", {0, 0});
         w->poll();
         const NodeId t = *w->editor()->selection.begin();
@@ -1483,6 +1470,60 @@ private Q_SLOTS:
             if (n.ty == "note")
                 return &n;
         return nullptr;
+    }
+
+    // Arrange with the mouse: a widget moves, its corner resizes it; the wheel does nothing
+    void widgets_on_the_panel_are_dragged_and_resized_and_the_wheel_does_nothing()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("slider", {0, 0});
+        w->poll();
+        const NodeId id = *w->editor()->selection.begin();
+        w->session()->req(protocol::req::SetPanel{id, PanelPlacement{{400, 300}, {140, 22}}});
+        w->poll();
+        to_arranged_panel(*w);
+        for (int i = 0; i < 3; ++i)
+            w->poll();
+        auto *pc = w->panel_canvas();
+        auto *pv = w->panel_view();
+        const auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(pv, Qt::LeftButton, {}, a);
+            for (int i = 1; i <= 4; ++i) {
+                const QPoint p = a + (b - a) * i / 4;
+                QMouseEvent mv(QEvent::MouseMove, QPointF(p), pv->mapToGlobal(QPointF(p)),
+                               Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(pv, &mv);
+                w->poll();
+            }
+            QTest::mouseRelease(pv, Qt::LeftButton, {}, b);
+            for (int i = 0; i < 3; ++i)
+                w->poll();
+        };
+        Rect r = pc->rect_of(*w->session()->snapshot.node(id));
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QVERIFY(QApplication::activePopupWidget() == nullptr);
+        drag(mid, mid + QPoint(60, 40));
+        QCOMPARE(w->session()->snapshot.node(id)->panel->pos[0], 460.0f);
+        QCOMPARE(w->session()->snapshot.node(id)->panel->pos[1], 340.0f);
+        // the lower right corner resizes
+        r = pc->rect_of(*w->session()->snapshot.node(id));
+        const QPoint corner(static_cast<int>(r.x + r.w - 3), static_cast<int>(r.y + r.h - 3));
+        drag(corner, corner + QPoint(60, 20));
+        QCOMPARE(w->session()->snapshot.node(id)->panel->size[0], 200.0f);
+        QCOMPARE(w->session()->snapshot.node(id)->panel->size[1], 42.0f);
+        // the wheel neither zooms nor scrolls the panel
+        const Vec2 before = pc->to_screen({0, 0});
+        const QPointF at(300, 300);
+        for (const QPoint delta : {QPoint(0, 120), QPoint(0, -120), QPoint(120, 0)}) {
+            QWheelEvent wheel(at, pv->mapToGlobal(at), {}, delta, Qt::NoButton, {},
+                              Qt::NoScrollPhase, false);
+            QApplication::sendEvent(pv, &wheel);
+        }
+        pv->grab(); // fits
+        QCOMPARE(pc->user_zoom, 1.0f);
+        QCOMPARE(pc->zoom, 1.0f);
+        QCOMPARE(pc->to_screen({0, 0}), before);
     }
 
     void a_double_click_on_the_sheet_makes_a_note_and_opens_the_editor_over_it()

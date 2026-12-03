@@ -105,6 +105,10 @@ std::optional<Key> key_of(int k)
         return Key::Up;
     case Qt::Key_Down:
         return Key::Down;
+    case Qt::Key_Left:
+        return Key::Left;
+    case Qt::Key_Right:
+        return Key::Right;
     default:
         return std::nullopt;
     }
@@ -646,6 +650,13 @@ std::optional<Vec2> PatchView::mouse_over() const
     return Vec2{static_cast<float>(p.x()), static_cast<float>(p.y())};
 }
 
+std::optional<Vec2> PatchView::last_cursor() const
+{
+    if (!cursor_seen_ || !rect().contains(cursor_.toPoint()))
+        return std::nullopt;
+    return Vec2{static_cast<float>(cursor_.x()), static_cast<float>(cursor_.y())};
+}
+
 QString PatchView::tooltip_at(QPointF pos) const
 {
     const auto &nodes = ed_->nodes();
@@ -723,6 +734,7 @@ void PatchView::mouseDoubleClickEvent(QMouseEvent *e)
 void PatchView::mouseMoveEvent(QMouseEvent *e)
 {
     cursor_ = e->position();
+    cursor_seen_ = true;
     canvas_.move(v2(e->position()));
     update_cursor(e->position());
     if (canvas_.video_pending())

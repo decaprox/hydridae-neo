@@ -27,6 +27,11 @@ void Editor::sync()
         };
         return !std::ranges::any_of(s_->snapshot.connections, has);
     });
+    // moves the engine has done (or a node that went away) need no memory any more
+    std::erase_if(moved_, [this](const auto &kv) {
+        const NodeView *n = s_->snapshot.node(kv.first);
+        return !n || n->pos == kv.second;
+    });
     if (s_->select) {
         selection.clear();
         for (const NodeId id : *s_->select)
@@ -104,12 +109,32 @@ void Editor::select_connection(PortRef from, PortRef to)
 
 // ---------------------------------------------------------------- commands
 
-bool Editor::add_object(const std::string &text, Vec2 patch_pos)
+std::optional<Vec2> Editor::autopatch_place() const
+{
+    if (!free() || selection.size() != 1)
+        return std::nullopt;
+    const NodeView *n = s_->snapshot.node(*selection.begin());
+    if (!n || n->ports.outlets.empty())
+        return std::nullopt;
+    View unit;
+    unit.offset = {0, 0};
+    unit.zoom = 1;
+    const Rect r = node_rect(*n, unit);
+    return Vec2{n->pos[0], std::round(n->pos[1] + r.h + 20)};
+}
+
+bool Editor::add_object(const std::string &text, Vec2 patch_pos, bool autopatch)
 {
     if (!free())
         return false;
-    s_->request(req::CreateNode{text, {patch_pos.x, patch_pos.y}},
-                client::Pending{client::Pending::Kind::Select});
+    client::Pending pending{client::Pending::Kind::Select};
+    if (const auto below = autopatch
+                               ? autopatch_place()
+                               : std::nullopt) { // autopatch: under the selected one, connected
+        patch_pos = *below;
+        pending.connect_from = PortRef{*selection.begin(), 0};
+    }
+    s_->request(req::CreateNode{text, {patch_pos.x, patch_pos.y}}, pending);
     return true;
 }
 
@@ -117,13 +142,14 @@ bool Editor::add_from_palette(const std::string &text, Vec2 view_size, std::opti
 {
     if (!free())
         return false;
+    // a click in the palette: autopatch with a selected node, as a key on the canvas does
     if (at) {
         const Vec2 q = view.to_patch(*at);
-        return add_object(text, {std::round(q.x), std::round(q.y)});
+        return add_object(text, {std::round(q.x), std::round(q.y)}, true);
     }
     const Shift sh = add_shift(added_++);
     const Vec2 p = view.to_patch({0.4f * view_size.x, 0.35f * view_size.y});
-    return add_object(text, {std::round(p.x + sh.dx), std::round(p.y + sh.dy)});
+    return add_object(text, {std::round(p.x + sh.dx), std::round(p.y + sh.dy)}, true);
 }
 
 bool Editor::set_text(NodeId id, const std::string &text)
@@ -156,9 +182,13 @@ bool Editor::move_selection(Vec2 d)
         return false;
     req::MoveNodes m;
     for (const NodeId id : selection)
-        if (const NodeView *n = s_->snapshot.node(id))
-            m.moves.emplace_back(
-                id, std::array<float, 2>{std::round(n->pos[0] + d.x), std::round(n->pos[1] + d.y)});
+        if (const NodeView *n = s_->snapshot.node(id)) {
+            const auto it = moved_.find(id);
+            const std::array<float, 2> from = it != moved_.end() ? it->second : n->pos;
+            const std::array<float, 2> to{std::round(from[0] + d.x), std::round(from[1] + d.y)};
+            m.moves.emplace_back(id, to);
+            moved_.insert_or_assign(id, to);
+        }
     s_->req(std::move(m));
     return true;
 }

@@ -699,7 +699,9 @@ void MainWindow::add_from_palette(const QString &type)
     editor_->add_from_palette(
         type.toStdString(),
         {static_cast<float>(view_->width()), static_cast<float>(view_->height())},
-        view_->mouse_over());
+        // under the mouse: over the canvas now, else where it was over the canvas last (a click
+        // in the palette is over the palette)
+        view_->mouse_over() ? view_->mouse_over() : view_->last_cursor());
 }
 
 void MainWindow::update_console()

@@ -596,3 +596,61 @@ TEST_CASE("a dragged group snaps to the edges of the others within 4 pixels, and
     REQUIRE(r.s.snapshot.node(moving)->pos[0] == 99); // 2 off: it would have snapped to 100
     (void)fixed;
 }
+
+TEST_CASE("arrows move the selection by a unit, Shift by ten", "[canvas]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 100, 100);
+    r.ed.select_only(a);
+    REQUIRE(r.cv.key(Key::Right, {}, {}));
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->pos == std::array<float, 2>{101, 100});
+    Mods shift;
+    shift.shift = true;
+    REQUIRE(r.cv.key(Key::Down, shift, {}));
+    REQUIRE(r.cv.key(Key::Left, shift, {}));
+    r.step();
+    REQUIRE(r.s.snapshot.node(a)->pos == std::array<float, 2>{91, 110});
+    r.ed.clear_selection();
+    REQUIRE_FALSE(r.cv.key(Key::Up, {}, {})); // nothing selected
+    r.ed.toggle_run_mode();
+    r.ed.select_only(a);
+    REQUIRE_FALSE(r.cv.key(Key::Up, {}, {})); // locked
+}
+
+TEST_CASE("autopatch: a new object goes under the selected one and is connected", "[canvas]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 100, 100);
+    r.ed.select_only(a);
+    // N: the box editor opens under it
+    REQUIRE(r.cv.key(Key::N, {}, {500, 500}));
+    REQUIRE(r.cv.box_edit);
+    REQUIRE(r.cv.box_edit->patch_pos.x == 100);
+    REQUIRE(r.cv.box_edit->patch_pos.y > 100);
+    r.cv.commit_box_edit("print hi");
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.nodes.size() == 2);
+    const NodeId b = *r.ed.selection.begin(); // the new one is selected
+    REQUIRE(b != a);
+    REQUIRE(r.s.snapshot.node(b)->pos[0] == 100);
+    REQUIRE(std::ranges::any_of(r.s.snapshot.connections, [&](const Connection &c) {
+        return c.from == PortRef{a, 0} && c.to == PortRef{b, 0};
+    }));
+    // a chain: the new one is selected, the next goes under it; one without inlets is not
+    // connected (loadbang has none)
+    r.ed.add_object("loadbang", {0, 0});
+    r.step();
+    r.step();
+    REQUIRE(r.s.snapshot.nodes.size() == 3);
+    REQUIRE(r.s.snapshot.connections.size() == 1);
+    // nothing selected: where it was asked
+    r.ed.clear_selection();
+    r.ed.add_object("print x", {400, 40});
+    r.step();
+    r.step();
+    const NodeId c = *r.ed.selection.begin();
+    REQUIRE(r.s.snapshot.node(c)->pos == std::array<float, 2>{400, 40});
+    REQUIRE(r.s.snapshot.connections.size() == 1);
+}

@@ -264,8 +264,7 @@ void PanelCanvas::move(Vec2 pos, bool shift)
     if (drag.kind == Drag::Kind::None)
         return;
     drag.now = pos;
-    if (drag.kind == Drag::Kind::Pan)
-        pan = {drag.base_pos.x + pos.x - drag.start.x, drag.base_pos.y + pos.y - drag.start.y};
+    // Pan: nothing; the sheet is fixed to the window (owner, 2026-12-03)
     if (drag.kind == Drag::Kind::Move)
         snapped_offset(drag, &move_snap_); // the guides and gaps to draw while it goes
 }

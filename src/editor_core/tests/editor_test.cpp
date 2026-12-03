@@ -64,14 +64,25 @@ TEST_CASE("a new object is selected and a click in the palette steps diagonally"
     Rig r(w, 1, Role::Editor);
     const NodeId a = r.add("metro 100", 10, 20);
     REQUIRE(r.s.snapshot.node(a)->pos == std::array<float, 2>{10, 20});
+    r.ed.clear_selection(); // nothing selected: no autopatch
     REQUIRE(r.ed.add_from_palette("print", {500, 400}));
     r.step();
     const NodeId b = *r.ed.selection.begin();
     // 0.4 * 500, 0.35 * 400 in patch units: (200 - 40, 140 - 40)
     REQUIRE(r.s.snapshot.node(b)->pos == std::array<float, 2>{160, 100});
+    r.ed.clear_selection();
     REQUIRE(r.ed.add_from_palette("print", {500, 400}));
     r.step();
     REQUIRE(r.s.snapshot.node(*r.ed.selection.begin())->pos == std::array<float, 2>{178, 126});
+    // with metro selected: under it and connected (autopatch)
+    r.ed.select_only(a);
+    REQUIRE(r.ed.add_from_palette("print", {500, 400}));
+    r.step();
+    r.step();
+    const NodeId c = *r.ed.selection.begin();
+    REQUIRE(r.s.snapshot.node(c)->pos[0] == 10);
+    REQUIRE(r.s.snapshot.node(c)->pos[1] > 20);
+    REQUIRE(r.s.snapshot.connections.size() == 1);
 }
 
 TEST_CASE("selection: single, toggle, all, rubber band, connection", "[editor]")

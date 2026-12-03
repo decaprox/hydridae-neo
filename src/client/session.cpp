@@ -97,6 +97,22 @@ void Session::request(Request r, Pending pending)
 
 std::optional<std::string> Session::poll(Clock::time_point now)
 {
+    struct Autopatch // once the new node is in the snapshot: connect it if it has an inlet
+    {
+        Session &s;
+        ~Autopatch()
+        {
+            if (!s.autopatch_)
+                return;
+            const auto [from, node] = *s.autopatch_;
+            const NodeView *n = s.snapshot.node(node);
+            if (!n)
+                return; // not yet
+            s.autopatch_.reset();
+            if (!n->ports.inlets.empty() && s.snapshot.node(from.node))
+                s.req(req::Connect{from, PortRef{node, 0}});
+        }
+    } autopatch{*this};
     while (auto ev = transport_->poll()) {
         ++revision_;
         if (const auto *m = std::get_if<ServerMsg>(&*ev);
@@ -207,6 +223,8 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     } else if (const auto *c = std::get_if<res::Created>(&result)) {
         if (pending.kind == Pending::Kind::Select) {
             select = std::vector<NodeId>{c->node};
+            if (pending.connect_from)
+                autopatch_ = std::pair{*pending.connect_from, c->node};
         } else if (pending.kind == Pending::Kind::OnPanel) {
             select = std::vector<NodeId>{c->node};
             place_on_panel(c->node, pending.size);

@@ -44,6 +44,8 @@ public:
     /// The list of suggestions under the box editor (06 §6), and the signature line over it.
     /// The mouse position on the canvas, if the mouse is over it now.
     std::optional<editor::Vec2> mouse_over() const;
+    /// Where the mouse was over the canvas last (it may be over a floating window now).
+    std::optional<editor::Vec2> last_cursor() const;
     /// The alignment bar over a selection of two or more nodes (M12-06).
     AlignBar *align_bar() const noexcept { return align_bar_; }
     /// The in-place editor of a note, if one is open.
@@ -117,6 +119,7 @@ private:
     QLabel *sig_ = nullptr;
     editor::BoxHint hint_;
     QPointF cursor_;
+    bool cursor_seen_ = false;
     FlashTracker flash_;
     QString ghost_type_;
     QPointF ghost_pos_;

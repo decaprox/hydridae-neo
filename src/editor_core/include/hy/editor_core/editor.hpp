@@ -58,7 +58,13 @@ public:
 
     // ------------------------------------------------------------ commands (false: not allowed)
     /// A new object with the given box text at a patch position.
-    bool add_object(const std::string &text, Vec2 patch_pos);
+    /// Autopatch (as in Pd): with exactly one node selected that has an outlet, a new object goes
+    /// under it (this place, patch units) and its first outlet is connected to the new one's first
+    /// inlet; nullopt otherwise.
+    std::optional<Vec2> autopatch_place() const;
+    /// `autopatch`: with one node selected that has an outlet, the new one goes under it and is
+    /// connected (see `autopatch_place`); otherwise, and without it, it goes to `patch_pos`.
+    bool add_object(const std::string &text, Vec2 patch_pos, bool autopatch = false);
     /// A click in the palette: the middle of the visible area, shifted by the number added so far.
     /// `at`: the screen position of the mouse when it is over the canvas; the object goes right
     /// under it. Otherwise the middle-ish of the visible area, shifted.
@@ -93,6 +99,9 @@ public:
     void reset_zoom();
 
 private:
+    // the positions asked for by moves not yet in the snapshot: quick moves (arrow keys) build on
+    // them, not on what the engine has sent so far
+    std::map<NodeId, std::array<float, 2>> moved_;
     std::vector<NodeId> selected_ids() const;
 
     client::Session *s_;
