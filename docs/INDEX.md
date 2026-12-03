@@ -268,6 +268,9 @@ ADR-0012: Переход на C++/Qt
   76-81 · 0.3k · Источник истины
 82-95 · 1.1k · Последствия
 
+### adr/0013-cv-nodes.md · 69 lines · 5.5k chars · ≈2.0k tok
+ADR-0013: Набор узлов `cv.*`
+
 ### adr/0014-plugin-abi-v2.md · 171 lines · 11.5k chars · ≈4.1k tok
 ADR-0014: C ABI плагинов v2
 8-22 · 0.9k · Контекст
@@ -308,4 +311,4 @@ OWON OW18B (BLE мультиметр)
 2124-2167 · time: delay@2128 metro@2149
 2168-2511 · ui: bar@2172 button@2184 chart@2202 display@2214 gauge@2226 histogram@2238 knob@2250 led@2269 logic@2281 menu@2293 message@2312 note@2332 number@2340 plot@2359 radio@2371 scope@2390 slider@2402 table@2421 textedit@2433 textlog@2451 toggle@2463 video@2483 xy@2501
 
-total: 27 files · 387.5k chars · ≈138k tok
+total: 28 files · 393.0k chars · ≈140k tok
