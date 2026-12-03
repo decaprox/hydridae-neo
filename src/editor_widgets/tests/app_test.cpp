@@ -61,6 +61,18 @@ private Q_SLOTS:
                                  5000);
         const auto [is_box, cams] = combo_items(w.inspector()->attr_field("source"));
         QVERIFY2(cams.size() >= 2 && cams.front().startsWith("test"), qPrintable(cams.join("|")));
+        // a camera moves and goes away like any node
+        {
+            const hy::NodeId cam = *w.editor()->selection.begin();
+            const auto before = w.session()->snapshot.node(cam)->pos;
+            w.editor()->move_selection({40, 30});
+            QTRY_VERIFY_WITH_TIMEOUT(
+                (w.poll(), w.session()->snapshot.node(cam)->pos[0] == before[0] + 40), 5000);
+            w.editor()->delete_selection();
+            QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session()->snapshot.node(cam) == nullptr), 5000);
+            for (const auto &l : w.session()->logs)
+                qDebug() << QString::fromStdString(l.text);
+        }
         pick("serial");
         QTRY_VERIFY_WITH_TIMEOUT(
             (w.poll(), w.inspector()->refresh(), combo_items(w.inspector()->arg_field(0)).first),

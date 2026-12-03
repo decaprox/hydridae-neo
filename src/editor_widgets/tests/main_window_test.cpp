@@ -872,6 +872,42 @@ private Q_SLOTS:
                 grid->mapTo(pal, QPoint(0, last.bottom())).y());
     }
 
+    // a node whose parameters have lists (camera, serial): the inspector must not show the hidden
+    // popups of its combo boxes, which would take the mouse and the keys from the canvas
+    void a_node_with_lists_in_the_inspector_leaves_the_canvas_its_mouse_and_keys()
+    {
+        engine.registry().add_choices("print", "0",
+                                      [] { return std::vector<Choice>{{"one", {}}, {"two", {}}}; });
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        auto &e = *w->editor();
+        e.add_object("print hello", {300, 200});
+        for (int i = 0; i < 4; ++i)
+            w->poll(); // the lists arrive, the inspector is built again
+        const NodeId pr = *e.selection.begin();
+        QVERIFY(qobject_cast<QComboBox *>(w->inspector()->arg_field(0)->parentWidget()));
+        QVERIFY(QApplication::activePopupWidget() == nullptr);
+        for (QWidget *top : QApplication::topLevelWidgets())
+            QVERIFY2(!(top->isVisible() && top->windowFlags().testFlag(Qt::Popup)),
+                     top->metaObject()->className());
+        // the node is dragged and deleted with the mouse and the keys
+        const Rect r = node_rect(*w->session()->snapshot.node(pr), e.view);
+        const QPoint a(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mousePress(w->view(), Qt::LeftButton, {}, a);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(a + QPoint(80, 30)),
+                       w->view()->mapToGlobal(QPointF(a + QPoint(80, 30))), Qt::NoButton,
+                       Qt::LeftButton, {});
+        QApplication::sendEvent(w->view(), &mv);
+        QTest::mouseRelease(w->view(), Qt::LeftButton, {}, a + QPoint(80, 30));
+        w->poll();
+        QCOMPARE(w->session()->snapshot.node(pr)->pos[0], 380.0f);
+        w->view()->setFocus();
+        QTest::keyClick(w->view(), Qt::Key_Delete);
+        w->poll();
+        QVERIFY(w->session()->snapshot.node(pr) == nullptr);
+        engine.registry().add_choices("print", "0", [] { return std::vector<Choice>{}; });
+    }
+
     void a_subpatch_opens_in_a_frame_over_its_parent()
     {
         auto w = window();

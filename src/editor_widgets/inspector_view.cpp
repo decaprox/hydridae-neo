@@ -25,6 +25,15 @@ using namespace hy::editor;
 using protocol::NodeView;
 
 namespace {
+/// A widget made after its parent was shown starts hidden and is shown with the rest; not the
+/// windows among the children (the hidden popup of a combo box or a completer, which would take
+/// the mouse and the keys of the whole application) nor what was hidden on purpose.
+bool shows_with_parent(const QWidget *w, const QWidget *root)
+{
+    return !w->isWindow() && w->window() == root->window() &&
+           !(w->isHidden() && w->testAttribute(Qt::WA_WState_ExplicitShowHide));
+}
+
 QString q(const std::string &s)
 {
     return QString::fromStdString(s);
@@ -263,7 +272,8 @@ void InspectorView::rebuild()
     // widgets made after their parent was shown start hidden: show the finished body
     body_->show();
     for (QWidget *w : body_->findChildren<QWidget *>())
-        w->show();
+        if (shows_with_parent(w, body_))
+            w->show();
 }
 
 void InspectorView::build()

@@ -17,6 +17,14 @@ using editor::Rgba;
 using editor::WidgetRow;
 
 namespace {
+/// A widget made after its parent was shown starts hidden and is shown with the rest; not the
+/// windows among the children (the hidden popup of a combo box or a completer, which would take
+/// the mouse and the keys of the whole application) nor what was hidden on purpose.
+bool shows_with_parent(const QWidget *w, const QWidget *root)
+{
+    return !w->isWindow() && w->window() == root->window() &&
+           !(w->isHidden() && w->testAttribute(Qt::WA_WState_ExplicitShowHide));
+}
 
 QColor qc(Rgba c)
 {
@@ -193,7 +201,8 @@ void WidgetsList::rebuild()
     list_layout_->addStretch(1);
     // widgets made after the parent was shown start hidden
     for (QWidget *w : list_->findChildren<QWidget *>())
-        w->show();
+        if (shows_with_parent(w, list_))
+            w->show();
 }
 
 QStringList WidgetsList::row_texts() const
