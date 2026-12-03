@@ -6,10 +6,14 @@
 
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSplitter>
@@ -109,6 +113,112 @@ public:
         }
     }
 };
+/// The monochrome icons of the file dialog, drawn in one ink (no files, no colours).
+enum class Glyph {
+    Folder,
+    File,
+    Patch,
+    Home,
+    Drive,
+    Root,
+    Back,
+    Forward,
+    Up,
+    Reload,
+    Bookmark,
+    Search
+};
+
+QIcon glyph(Glyph g, const QColor &ink, int px = 16)
+{
+    const qreal dpr = 2; // sharp on HiDPI
+    QPixmap pm(QSize(px, px) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const qreal u = px / 16.0;
+    p.scale(u, u); // drawn on a 16 x 16 grid
+    QPen pen(ink, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    const auto file_outline = [&] {
+        p.drawPolygon(QPolygonF({{3.5, 1.5}, {9.5, 1.5}, {12.5, 4.5}, {12.5, 14.5}, {3.5, 14.5}}));
+        p.drawPolyline(QPolygonF({{9.5, 1.5}, {9.5, 4.5}, {12.5, 4.5}}));
+    };
+    switch (g) {
+    case Glyph::Folder:
+        p.setBrush(ink);
+        p.setPen(Qt::NoPen);
+        p.drawPath([] {
+            QPainterPath path;
+            path.moveTo(1.5, 3.5);
+            path.lineTo(6, 3.5);
+            path.lineTo(7.5, 5);
+            path.lineTo(14.5, 5);
+            path.lineTo(14.5, 13);
+            path.lineTo(1.5, 13);
+            path.closeSubpath();
+            return path;
+        }());
+        break;
+    case Glyph::File:
+        file_outline();
+        break;
+    case Glyph::Patch: // a file with two boxes and a wire
+        file_outline();
+        p.setBrush(ink);
+        p.setPen(Qt::NoPen);
+        p.drawRect(QRectF(5, 6.5, 3, 2));
+        p.drawRect(QRectF(7.5, 11, 3, 2));
+        p.setPen(QPen(ink, 1));
+        p.drawLine(QPointF(6, 8.5), QPointF(6, 10));
+        p.drawLine(QPointF(6, 10), QPointF(8.5, 10));
+        p.drawLine(QPointF(8.5, 10), QPointF(8.5, 11));
+        break;
+    case Glyph::Home:
+        p.drawPolyline(QPolygonF({{1.5, 8}, {8, 2}, {14.5, 8}}));
+        p.drawPolyline(QPolygonF({{3.5, 6.5}, {3.5, 14}, {12.5, 14}, {12.5, 6.5}}));
+        p.drawRect(QRectF(6.5, 10, 3, 4));
+        break;
+    case Glyph::Drive:
+        p.drawRoundedRect(QRectF(1.5, 4.5, 13, 7), 1.5, 1.5);
+        p.setBrush(ink);
+        p.drawEllipse(QPointF(11.5, 8), 0.9, 0.9);
+        break;
+    case Glyph::Root: // a disc: the whole file system
+        p.drawEllipse(QPointF(8, 8), 6, 6);
+        p.drawEllipse(QPointF(8, 8), 1.6, 1.6);
+        break;
+    case Glyph::Back:
+    case Glyph::Forward: {
+        const qreal d = g == Glyph::Back ? -1 : 1;
+        p.drawLine(QPointF(8 - 5 * d, 8), QPointF(8 + 5 * d, 8));
+        p.drawPolyline(QPolygonF({{8, 3.5}, {8 + 5 * d, 8}, {8, 12.5}}));
+        break;
+    }
+    case Glyph::Up: // an arrow up out of a folder
+        p.drawLine(QPointF(8, 13.5), QPointF(8, 3));
+        p.drawPolyline(QPolygonF({{4, 7}, {8, 3}, {12, 7}}));
+        p.drawLine(QPointF(3, 13.5), QPointF(13, 13.5));
+        break;
+    case Glyph::Reload:
+        p.drawArc(QRectF(2.5, 2.5, 11, 11), 60 * 16, 290 * 16);
+        p.setBrush(ink);
+        p.setPen(Qt::NoPen);
+        p.drawPolygon(QPolygonF({{9.5, 1}, {13.8, 3.2}, {10, 6.2}}));
+        break;
+    case Glyph::Bookmark:
+        p.drawPolygon(QPolygonF({{4, 1.5}, {12, 1.5}, {12, 14.5}, {8, 11}, {4, 14.5}}));
+        break;
+    case Glyph::Search:
+        p.drawEllipse(QPointF(6.5, 6.5), 4.5, 4.5);
+        p.drawLine(QPointF(10, 10), QPointF(14.5, 14.5));
+        break;
+    }
+    p.end();
+    return QIcon(pm);
+}
 } // namespace
 
 FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
@@ -154,7 +264,9 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     auto *sl = new QVBoxLayout(side);
     sl->setContentsMargins(0, 0, 0, 0);
     sl->setSpacing(4);
-    auto *add = new QPushButton(QStringLiteral("+  Add Bookmark"), side);
+    auto *add = new QPushButton(QStringLiteral("Add Bookmark"), side);
+    add->setObjectName(QStringLiteral("plain"));
+    add_bookmark_button_ = add;
     connect(add, &QPushButton::clicked, this, [this] { add_bookmark(); });
     bookmarks_list_ = section(sl, QStringLiteral("Bookmarks"), add);
     bookmarks_list_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -183,16 +295,16 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     const struct
     {
         QToolButton *b;
-        QStyle::StandardPixmap icon;
         const char *tip;
-    } buttons[] = {{back_button_, QStyle::SP_ArrowBack, "Back"},
-                   {forward_button_, QStyle::SP_ArrowForward, "Forward"},
-                   {up_button_, QStyle::SP_ArrowUp, "Parent folder"},
-                   {reload_button_, QStyle::SP_BrowserReload, "Reload"}};
+    } buttons[] = {{back_button_, "Back"},
+                   {forward_button_, "Forward"},
+                   {up_button_, "Parent folder"},
+                   {reload_button_, "Reload"}};
     for (const auto &b : buttons) {
-        b.b->setIcon(style()->standardIcon(b.icon));
         b.b->setToolTip(QString::fromLatin1(b.tip));
-        b.b->setFixedSize(28, 26);
+        b.b->setObjectName(QStringLiteral("nav"));
+        b.b->setFixedSize(30, 26);
+        b.b->setIconSize({16, 16});
         bar->addWidget(b.b);
     }
     connect(back_button_, &QToolButton::clicked, this, [this] {
@@ -218,9 +330,16 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     });
     connect(reload_button_, &QToolButton::clicked, this, [this] { visit(dir_, false); });
     bar->addSpacing(6);
+    path_->setObjectName(QStringLiteral("field"));
+    search_->setObjectName(QStringLiteral("field"));
+    name_->setObjectName(QStringLiteral("field"));
+    files_->setObjectName(QStringLiteral("files"));
+    files_->setAlternatingRowColors(true);
+    files_->setIconSize({16, 16});
     bar->addWidget(path_, 3);
     connect(path_, &QLineEdit::returnPressed, this, [this] { type_path(); });
     search_->setPlaceholderText(QStringLiteral("Search"));
+    search_action_ = search_->addAction(glyph(Glyph::Search, ink_), QLineEdit::LeadingPosition);
     search_->setClearButtonEnabled(true);
     connect(search_, &QLineEdit::textChanged, this, [this] { fill_files(); });
     bar->addWidget(search_, 1);
@@ -266,6 +385,7 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     name_->setPlaceholderText(saving ? QStringLiteral("file name (.hyp)") : QString());
     bottom->addWidget(name_, 1);
     auto *cancel = new QPushButton(QStringLiteral("Cancel"), this);
+    cancel->setObjectName(QStringLiteral("plain"));
     auto *ok = new QPushButton(saving ? QStringLiteral("Save") : QStringLiteral("Open"), this);
     ok->setObjectName(QStringLiteral("accent"));
     ok->setDefault(true);
@@ -293,26 +413,33 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
 
 QListWidget *FileDialog::section(QVBoxLayout *into, const QString &title, QWidget *extra)
 {
-    // a section: its title (a click folds it), what goes above its list, the list
-    auto *head = new QToolButton(this);
+    // a section, as a panel of Blender: its title bar (a click folds it), what goes above the
+    // list, the list in a darker inset
+    auto *panel = new QFrame(this);
+    panel->setObjectName(QStringLiteral("sidepanel"));
+    auto *pl = new QVBoxLayout(panel);
+    pl->setContentsMargins(6, 4, 6, 6);
+    pl->setSpacing(4);
+    auto *head = new QToolButton(panel);
     head->setText(title);
     head->setCheckable(true);
     head->setChecked(true);
     head->setArrowType(Qt::DownArrow);
     head->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     head->setObjectName(QStringLiteral("section"));
-    QFont f = head->font();
-    f.setBold(true);
-    head->setFont(f);
-    into->addWidget(head);
-    if (extra)
-        into->addWidget(extra);
-    auto *list = new QListWidget(this);
+    head->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    pl->addWidget(head);
+    if (extra) {
+        extra->setParent(panel);
+        pl->addWidget(extra);
+    }
+    auto *list = new QListWidget(panel);
     list->setObjectName(QStringLiteral("places"));
     list->setFrameShape(QFrame::NoFrame);
     list->setIconSize({16, 16});
     list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    into->addWidget(list);
+    pl->addWidget(list);
+    into->addWidget(panel);
     connect(head, &QToolButton::toggled, this, [head, list, extra](bool open) {
         head->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
         list->setVisible(open);
@@ -333,28 +460,72 @@ void fit_rows(QListWidget *l)
 void FileDialog::set_look(const editor::Look &look)
 {
     preview_->set_look(look);
-    const auto c = [](editor::Rgba x) { return QColor(x.r, x.g, x.b).name(); };
-    dim_ = QColor(look.dim.r, look.dim.g, look.dim.b);
-    // a table, like the floating windows: heavy rules above and below, no sides (M13-03); the
-    // chosen row in the hover colour with a mark at the left; the default button in that of the
-    // selection
+    const auto col = [](editor::Rgba x) { return QColor(x.r, x.g, x.b); };
+    ink_ = col(look.text);
+    dim_ = col(look.dim);
+    // the shades of Blender's file browser, from the theme: the window, the panels a step
+    // lighter, the insets and fields a step darker, the buttons lighter still
+    const QColor window = col(look.panel), deep = col(look.bg);
+    const bool dark = window.lightness() < 128;
+    const QColor panel = dark ? window.lighter(118) : window.darker(104);
+    const QColor button = dark ? window.lighter(150) : window.darker(112);
+    const QColor field = dark ? deep.lighter(110) : deep;
+    const QColor stripe = dark ? deep.lighter(118) : deep.darker(103);
+    const QColor chosen = dark ? window.lighter(190) : window.darker(125);
+    const QColor accent(71, 114, 179); // Blender's blue for the one button that does it
+    const auto c = [](const QColor &q) { return q.name(); };
     setStyleSheet(
         QStringLiteral(
-            "#filedialog { background: %1; border: none; border-top: 2px solid %2; "
-            "border-bottom: 2px solid %2; }"
-            "QPushButton#accent { background: %3; color: %4; border: none; }"
-            "QTreeWidget, QListWidget#places { background: %4; border: none; outline: none; }"
-            "QTreeWidget::item, QListWidget#places::item { padding: 2px 4px; color: %5; }"
-            "QTreeWidget::item:selected { background: %6; color: %5; }"
-            "QListWidget#places::item:selected { background: %6; color: %5; "
-            "border-left: 2px solid %3; }"
-            "QTreeWidget::item:hover, QListWidget#places::item:hover { background: %6; }"
-            "QHeaderView::section { background: %1; color: %7; border: none; "
-            "border-bottom: 1px solid %2; padding: 3px 6px; }"
-            "QToolButton#section { border: none; background: transparent; padding: 2px 0; "
-            "color: %7; }")
-            .arg(c(look.panel), c(look.rule), c(look.selection), c(look.bg), c(look.text),
-                 c(look.hover), c(look.weak)));
+            "#filedialog { background: %1; border: 1px solid %9; }"
+            "#filedialog QLabel { background: transparent; }"
+            "QFrame#sidepanel { background: %2; border-radius: 5px; }"
+            "QToolButton#section { border: none; background: transparent; color: %6; "
+            "font-weight: bold; text-align: left; padding: 1px 0; }"
+            "QListWidget#places { background: %4; border-radius: 4px; outline: none; "
+            "padding: 2px; }"
+            "QListWidget#places::item { padding: 2px 4px; color: %6; border-radius: 3px; }"
+            "QListWidget#places::item:selected { background: %8; color: %6; }"
+            "QListWidget#places::item:hover { background: %5; }"
+            "QToolButton#nav { background: %3; border: none; border-radius: 4px; }"
+            "QToolButton#nav:hover { background: %8; }"
+            "QToolButton#nav:disabled { background: %2; }"
+            "QLineEdit#field { background: %4; color: %6; border: 1px solid %9; "
+            "border-radius: 4px; padding: 3px 6px; }"
+            "QLineEdit#field:focus { border: 1px solid %7; }"
+            "QComboBox { background: %3; border: none; border-radius: 4px; padding: 3px 8px; }"
+            "QTreeWidget#files { background: %4; alternate-background-color: %5; border: none; "
+            "border-radius: 4px; outline: none; color: %6; }"
+            "QTreeWidget#files::item { padding: 2px 4px; border: none; }"
+            "QTreeWidget#files::item:selected { background: %8; color: %6; }"
+            "QHeaderView::section { background: %2; color: %6; border: none; "
+            "border-right: 1px solid %1; padding: 4px 8px; }"
+            "QPushButton#plain { background: %3; color: %6; border: none; border-radius: 4px; "
+            "padding: 5px 12px; }"
+            "QPushButton#plain:hover { background: %8; }"
+            "QPushButton#accent { background: %7; color: white; border: none; "
+            "border-radius: 4px; padding: 5px 12px; }"
+            "QSplitter::handle { background: %1; }")
+            .arg(c(window), c(panel), c(button), c(field), c(stripe), c(ink_), c(accent), c(chosen),
+                 c(col(look.rule))));
+    // the icons in the ink of the theme
+    back_button_->setIcon(glyph(Glyph::Back, ink_));
+    forward_button_->setIcon(glyph(Glyph::Forward, ink_));
+    up_button_->setIcon(glyph(Glyph::Up, ink_));
+    reload_button_->setIcon(glyph(Glyph::Reload, ink_));
+    if (add_bookmark_button_)
+        add_bookmark_button_->setIcon(glyph(Glyph::Bookmark, ink_));
+    if (search_action_)
+        search_action_->setIcon(glyph(Glyph::Search, dim_));
+    fill_bookmarks();
+    fill_recent();
+    if (places_shown_ || !s_->places) {
+        const QString keep = dir_;
+        fill_places();
+        if (dir_ != keep)
+            dir_ = keep;
+    }
+    shown_dir_ = QStringLiteral("\x01"); // the rows again, with the new icons
+    fill_files();
 }
 
 QString FileDialog::absolute(const QString &dir) const
@@ -407,7 +578,7 @@ void FileDialog::fill_bookmarks()
     for (const std::string &b : bookmarks_) {
         const QString d = q(b);
         auto *i = new QListWidgetItem(
-            style()->standardIcon(QStyle::SP_DirIcon),
+            glyph(Glyph::Bookmark, ink_),
             d == QStringLiteral("/") ? d : d.section(QLatin1Char('/'), -1), bookmarks_list_);
         i->setToolTip(absolute(d));
         i->setData(Qt::UserRole, d);
@@ -421,7 +592,7 @@ void FileDialog::fill_recent()
     for (const std::string &r : recent_dirs_) {
         const QString d = q(r);
         auto *i = new QListWidgetItem(
-            style()->standardIcon(QStyle::SP_DirIcon),
+            glyph(Glyph::Folder, ink_),
             d == QStringLiteral("/") ? d : d.section(QLatin1Char('/'), -1), recent_);
         i->setToolTip(absolute(d));
         i->setData(Qt::UserRole, d);
@@ -433,24 +604,22 @@ void FileDialog::fill_places()
 {
     system_->clear();
     volumes_->clear();
-    const auto add = [this](QListWidget *l, QStyle::StandardPixmap icon, const QString &name,
-                            const QString &path) {
-        auto *i = new QListWidgetItem(style()->standardIcon(icon), name, l);
+    const auto add = [this](QListWidget *l, Glyph icon, const QString &name, const QString &path) {
+        auto *i = new QListWidgetItem(glyph(icon, ink_), name, l);
         i->setToolTip(path);
         i->setData(Qt::UserRole, path);
     };
     if (!s_->places) { // an engine without X-33: its working folder only
-        add(system_, QStyle::SP_DirOpenIcon, QStringLiteral("Work folder"), QStringLiteral("."));
+        add(system_, Glyph::Folder, QStringLiteral("Work folder"), QStringLiteral("."));
     } else {
         const QString root = q(s_->places->root);
-        add(system_, QStyle::SP_DirOpenIcon,
+        add(system_, Glyph::Folder,
             QStringLiteral("Work folder (%1)").arg(root.section(QLatin1Char('/'), -1)), root);
         for (const protocol::res::Place &p : s_->places->places)
             if (p.section == "system")
-                add(system_, p.name == "Home" ? QStyle::SP_DirHomeIcon : QStyle::SP_DriveHDIcon,
-                    q(p.name), q(p.path));
+                add(system_, p.name == "Home" ? Glyph::Home : Glyph::Root, q(p.name), q(p.path));
             else
-                add(volumes_, QStyle::SP_DriveHDIcon, q(p.name), q(p.path));
+                add(volumes_, Glyph::Drive, q(p.name), q(p.path));
         places_shown_ = true;
         if (dir_ == QStringLiteral(".")) // the start by its absolute path
             visit(root, false);
@@ -524,8 +693,8 @@ void FileDialog::fill_files()
     files_->clear();
     const bool only_patches = filter_->currentIndex() == 1;
     const QString needle = search_->text().trimmed();
-    const QIcon folder = style()->standardIcon(QStyle::SP_DirIcon);
-    const QIcon file = style()->standardIcon(QStyle::SP_FileIcon);
+    const QIcon folder = glyph(Glyph::Folder, ink_), file = glyph(Glyph::File, dim_),
+                patch = glyph(Glyph::Patch, ink_);
     for (const protocol::res::DirEntry &e : entries) {
         const QString name = q(e.name);
         if (only_patches && !e.is_dir && !is_patch(name))
@@ -536,7 +705,7 @@ void FileDialog::fill_files()
         item->folder = e.is_dir;
         item->modified = e.modified;
         item->size = e.size;
-        item->setIcon(0, e.is_dir ? folder : file);
+        item->setIcon(0, e.is_dir ? folder : is_patch(name) ? patch : file);
         item->setText(0, name);
         item->setText(1, e.modified > 0 ? QDateTime::fromSecsSinceEpoch(e.modified)
                                               .toString(QStringLiteral("dd MMM yyyy HH:mm"))

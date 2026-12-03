@@ -111,6 +111,9 @@ private:
     std::vector<std::string> bookmarks_, recent_dirs_;
     bool places_shown_ = false;
     QColor dim_{128, 128, 128}; // the files that are not patches
+    QColor ink_{200, 200, 200}; // the icons
+    QPushButton *add_bookmark_button_ = nullptr;
+    QAction *search_action_ = nullptr;
     QLabel *title_;
     QToolButton *back_button_, *forward_button_, *up_button_, *reload_button_;
     QLineEdit *path_, *search_;
