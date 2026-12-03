@@ -27,6 +27,110 @@ Value parse_value(const std::string &text)
     return Value::list(std::move(items));
 }
 
+namespace {
+bool name_char(char c, bool first) noexcept
+{
+    const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    return first ? alpha : alpha || (c >= '0' && c <= '9') || c == '.' || c == '-';
+}
+
+/// Every `@name` of `text`, with what follows it inside the same `[...]` (the default).
+void scan_attrs(const std::string &text, bool in_syntax,
+                std::vector<std::pair<std::string, std::string>> &out)
+{
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '@' || i + 1 >= text.size() || !name_char(text[i + 1], true))
+            continue;
+        if (i > 0 && name_char(text[i - 1], false))
+            continue; // an e-mail address or similar
+        std::size_t j = i + 1;
+        while (j < text.size() && name_char(text[j], false))
+            ++j;
+        std::string name = text.substr(i + 1, j - i - 1);
+        while (!name.empty() && (name.back() == '.' || name.back() == '-'))
+            name.pop_back(); // the end of a sentence
+        std::string dflt;
+        if (in_syntax) {
+            const auto close = text.find_first_of("]>", j);
+            const auto open = text.rfind('[', i);
+            if (close != std::string::npos && open != std::string::npos &&
+                text.find(']', open) >= i) {
+                dflt = text.substr(j, close - j);
+                const auto a = dflt.find_first_not_of(' '), b = dflt.find_last_not_of(' ');
+                dflt = a == std::string::npos ? std::string() : dflt.substr(a, b - a + 1);
+                if (dflt.find('@') != std::string::npos || dflt.find('|') != std::string::npos ||
+                    dflt.find("...") != std::string::npos ||
+                    dflt.find("\xe2\x80\xa6") != std::string::npos)
+                    dflt.clear(); // a choice or a list: no single default
+            }
+        }
+        if (name.empty() ||
+            std::ranges::any_of(out, [&](const auto &p) { return p.first == name; }))
+            continue;
+        out.emplace_back(std::move(name), std::move(dflt));
+        i = j - 1;
+    }
+}
+} // namespace
+
+std::vector<std::pair<std::string, std::string>> doc_attrs(const NodeDoc &doc)
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    scan_attrs(doc.args, true, out);
+    scan_attrs(doc.description, false, out);
+    return out;
+}
+
+std::vector<AttrRow> attr_rows(const protocol::NodeView &n, const NodeDoc *doc)
+{
+    const bool note = n.widget && *n.widget == "note";
+    const auto own_field = [&](const std::string &name) {
+        return (name == "code" && has_code(n.ty)) || (note && (name == "text" || name == "tone"));
+    };
+    std::vector<AttrRow> rows;
+    if (doc)
+        for (const auto &[name, dflt] : doc_attrs(*doc)) {
+            if (own_field(name))
+                continue;
+            AttrRow r{name, {}, dflt, false};
+            if (const auto it = n.attrs.find(name); it != n.attrs.end()) {
+                r.text = attr_text(it->second);
+                r.set = true;
+            }
+            rows.push_back(std::move(r));
+        }
+    for (const auto &[name, v] : n.attrs) { // std::map: by name
+        if (own_field(name) ||
+            std::ranges::any_of(rows, [&](const AttrRow &r) { return r.name == name; }))
+            continue;
+        rows.push_back({name, attr_text(v), {}, true});
+    }
+    return rows;
+}
+
+std::string attr_text(const Value &v)
+{
+    if (const auto *s = v.get_if<StringPtr>())
+        return "\"" + std::string(**s) + "\"";
+    if (v == Value::bang())
+        return {};
+    return to_string(v);
+}
+
+std::optional<Value> attr_value(const std::string &text)
+{
+    if (text.find_first_not_of(" \t") == std::string::npos)
+        return std::nullopt;
+    return parse_value(text);
+}
+
+bool valid_attr_name(const std::string &name) noexcept
+{
+    if (name.empty() || !name_char(name[0], true))
+        return false;
+    return std::ranges::all_of(name, [](char c) { return name_char(c, false); });
+}
+
 bool has_code(const std::string &type) noexcept
 {
     return type == "py" || type == "formula" || type == "expr";

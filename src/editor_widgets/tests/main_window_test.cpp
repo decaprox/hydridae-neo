@@ -310,6 +310,61 @@ private Q_SLOTS:
         QVERIFY(in->summary()->text().contains("1 nodes"));
     }
 
+    void the_inspector_edits_every_attribute()
+    {
+        auto w = window();
+        w->editor()->add_object("slider @min 2", {0, 0});
+        w->poll();
+        InspectorView *in = w->inspector();
+        const auto node = [&] { return w->session()->snapshot.nodes[0]; };
+        // a set attribute and a documented one that is not set
+        QVERIFY(in->attr_field("min") != nullptr);
+        QCOMPARE(in->attr_field("min")->text(), QString("2"));
+        QVERIFY(in->attr_field("max") != nullptr);
+        QVERIFY(in->attr_field("max")->text().isEmpty());
+        // change one
+        in->attr_field("min")->setText("-5");
+        QTest::keyClick(in->attr_field("min"), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(node().attrs.at("min"), Value::from(std::int64_t{-5}));
+        // set a documented one
+        in->attr_field("max")->setText("10.5");
+        QTest::keyClick(in->attr_field("max"), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(node().attrs.at("max"), Value::from(10.5));
+        QVERIFY(QString::fromStdString(node().text).contains("@max 10.5"));
+        // add any attribute: a value, and a flag
+        in->new_attr_name()->setText("@label");
+        in->new_attr_value()->setText("\"gain dB\"");
+        QTest::keyClick(in->new_attr_value(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(node().attrs.at("label"), Value::string("gain dB"));
+        in->new_attr_name()->setText("int");
+        QTest::keyClick(in->new_attr_name(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(node().attrs.at("int"), Value::from(true));
+        QCOMPARE(in->attr_field("label")->text(), QString("\"gain dB\""));
+        // emptied: removed
+        in->attr_field("min")->clear();
+        QTest::keyClick(in->attr_field("min"), Qt::Key_Return);
+        w->poll();
+        QVERIFY(!node().attrs.contains("min"));
+        // a bad name adds nothing
+        const auto before = node().attrs.size();
+        in->new_attr_name()->setText("1 x");
+        QTest::keyClick(in->new_attr_name(), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(node().attrs.size(), before);
+        // in run mode the fields are read-only
+        w->editor()->toggle_run_mode();
+        w->editor()->select_only(node().id);
+        w->poll();
+        in->refresh();
+        QVERIFY(in->attr_field("max") != nullptr);
+        QVERIFY(!in->attr_field("max")->isEnabled());
+        QVERIFY(!in->new_attr_name()->isEnabled());
+    }
+
     void the_inspector_edits_code_of_a_formula()
     {
         auto w = window();

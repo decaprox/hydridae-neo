@@ -177,12 +177,13 @@ void InspectorView::refresh()
 {
     const auto &snap = ed_->session().snapshot;
     const NodeView *n = ed_->selection.size() == 1 ? snap.node(*ed_->selection.begin()) : nullptr;
-    const bool same =
-        shown_selection_ == ed_->selection && shown_connection_ == ed_->selected_connection &&
-        (!n || (shown_text_ == n->text &&
-                shown_ports_ == n->ports.inlets.size() + n->ports.outlets.size() &&
-                shown_on_panel_ == n->panel.has_value() && shown_place_ == place_of(*n) &&
-                shown_code_ == (has_code(n->ty) ? code_text(*n) : std::string())));
+    const bool same = shown_selection_ == ed_->selection &&
+                      shown_connection_ == ed_->selected_connection && shown_free_ == ed_->free() &&
+                      (!n || (shown_text_ == n->text &&
+                              shown_ports_ == n->ports.inlets.size() + n->ports.outlets.size() &&
+                              shown_on_panel_ == n->panel.has_value() &&
+                              shown_place_ == place_of(*n) && shown_attrs_ == n->attrs &&
+                              shown_code_ == (has_code(n->ty) ? code_text(*n) : std::string())));
     // the text field keeps what the user typed while the node did not change
     if (!same)
         rebuild();
@@ -232,6 +233,9 @@ void InspectorView::build()
     shown_place_.reset();
     apply_ = revert_ = earlier_ = later_ = nullptr;
     summary_ = nullptr;
+    attr_fields_.clear();
+    new_attr_name_ = new_attr_value_ = nullptr;
+    shown_attrs_.clear();
     sends_.clear();
     values_.clear();
     watched_.clear();
@@ -243,6 +247,7 @@ void InspectorView::build()
     shown_ports_ = 0;
     shown_code_.clear();
     const bool edit = ed_->free();
+    shown_free_ = edit;
 
     caption_ = QStringLiteral("no node selected");
     has_target_ = false;
@@ -436,6 +441,52 @@ void InspectorView::build()
     }
     if (text_)
         connect(text_, &QLineEdit::returnPressed, this, [this] { apply_text(); });
+
+    // every attribute: those the type documents (empty: its default, shown dim) and those set on
+    // the node; a field is applied with Enter or when it loses the focus, emptied it removes the
+    // attribute; the last row adds a new one
+    shown_attrs_ = n->attrs;
+    lay->addWidget(section(body_, QStringLiteral("attributes")));
+    {
+        auto *grid = new QWidget(body_);
+        auto *gl = new QGridLayout(grid);
+        gl->setContentsMargins(0, 0, 0, 0);
+        gl->setHorizontalSpacing(6);
+        gl->setVerticalSpacing(4);
+        gl->setColumnStretch(1, 1);
+        int row = 0;
+        for (const AttrRow &a : attr_rows(*n, d)) {
+            auto *cap = mono(grid, QStringLiteral("@") + q(a.name));
+            cap->setObjectName(a.set ? QStringLiteral("") : QStringLiteral("weak"));
+            auto *field = new QLineEdit(q(a.text), grid);
+            field->setFont(value_font());
+            field->setFixedHeight(24);
+            field->setEnabled(edit);
+            field->setPlaceholderText(a.hint.empty() ? QStringLiteral("unset") : q(a.hint));
+            field->setToolTip(QStringLiteral("@%1: Enter applies, empty removes").arg(q(a.name)));
+            gl->addWidget(cap, row, 0);
+            gl->addWidget(field, row, 1);
+            ++row;
+            attr_fields_.emplace_back(a.name, field);
+            connect(
+                field, &QLineEdit::editingFinished, this,
+                [this, name = a.name, shown = a.text, field] { apply_attr(name, shown, field); });
+        }
+        new_attr_name_ = new QLineEdit(grid);
+        new_attr_name_->setPlaceholderText(QStringLiteral("@name"));
+        new_attr_value_ = new QLineEdit(grid);
+        new_attr_value_->setPlaceholderText(QStringLiteral("value"));
+        for (auto *f : {new_attr_name_, new_attr_value_}) {
+            f->setFont(value_font());
+            f->setFixedHeight(24);
+            f->setEnabled(edit);
+            connect(f, &QLineEdit::returnPressed, this, [this] { add_attr(); });
+        }
+        new_attr_name_->setMaximumWidth(110);
+        gl->addWidget(new_attr_name_, row, 0);
+        gl->addWidget(new_attr_value_, row, 1);
+        lay->addWidget(grid);
+    }
     if (n->error) {
         auto *e = new QLabel(q(*n->error), body_);
         e->setObjectName(QStringLiteral("error")); // the colour comes from the application style
@@ -577,6 +628,48 @@ void InspectorView::apply_panel_fields()
     v[3] = std::max(v[3], min_widget_side);
     ed_->session().req(protocol::req::SetPanel{*ed_->selection.begin(),
                                                PanelPlacement{{v[0], v[1]}, {v[2], v[3]}}});
+}
+
+QLineEdit *InspectorView::attr_field(const std::string &name) const
+{
+    for (const auto &[n, f] : attr_fields_)
+        if (n == name)
+            return f;
+    return nullptr;
+}
+
+void InspectorView::apply_attr(const std::string &name, const std::string &shown, QLineEdit *field)
+{
+    if (ed_->selection.size() != 1 || !ed_->free())
+        return;
+    const std::string text = field->text().toStdString();
+    if (text == shown)
+        return; // nothing changed (or the focus just left the field)
+    const NodeId id = *ed_->selection.begin();
+    const auto v = attr_value(text);
+    const NodeView *n = ed_->session().snapshot.node(id);
+    if (!v && (!n || !n->attrs.contains(name)))
+        return; // emptied a field that was not set
+    ed_->session().req(protocol::req::SetAttr{id, name, v});
+}
+
+void InspectorView::add_attr()
+{
+    if (!new_attr_name_ || ed_->selection.size() != 1 || !ed_->free())
+        return;
+    std::string name = new_attr_name_->text().trimmed().toStdString();
+    if (name.starts_with('@'))
+        name.erase(0, 1);
+    if (!valid_attr_name(name)) {
+        new_attr_name_->setFocus();
+        return;
+    }
+    // a name alone is a flag: true, as a bare `@autostart` in a box
+    const auto v = attr_value(new_attr_value_->text().toStdString());
+    ed_->session().req(
+        protocol::req::SetAttr{*ed_->selection.begin(), name, v ? *v : Value::from(true)});
+    new_attr_name_->clear();
+    new_attr_value_->clear();
 }
 
 void InspectorView::apply_text()

@@ -60,3 +60,60 @@ TEST_CASE("earlier and later stay inside the list", "[inspector]")
     REQUIRE(reorder_index(2, 3, true) == 2);
     REQUIRE(reorder_index(0, 0, true) == 0);
 }
+
+TEST_CASE("attribute rows: documented ones with defaults, then the set ones", "[inspector]")
+{
+    NodeDoc d("video", "ui", "Shows images. @label names it; mail a@b.c is not one.");
+    d.args = "[@width 640] [@quality 70] [@autostart] [@space hsv|rgb] [@in var…]";
+    const auto docs = doc_attrs(d);
+    REQUIRE(docs == std::vector<std::pair<std::string, std::string>>{{"width", "640"},
+                                                                     {"quality", "70"},
+                                                                     {"autostart", ""},
+                                                                     {"space", ""},
+                                                                     {"in", ""},
+                                                                     {"label", ""}});
+    NodeView n;
+    n.ty = "video";
+    n.attrs = {{"quality", Value::from(std::int64_t{90})},
+               {"size", Value::list({Value::from(320.0), Value::from(240.0)})},
+               {"title", Value::string("cam one")},
+               {"color", Value::symbol("red")}};
+    const auto rows = attr_rows(n, &d);
+    std::vector<std::string> names;
+    for (const auto &r : rows)
+        names.push_back(r.name);
+    REQUIRE(names == std::vector<std::string>{"width", "quality", "autostart", "space", "in",
+                                              "label", "color", "size", "title"});
+    REQUIRE_FALSE(rows[0].set);
+    REQUIRE(rows[0].hint == "640");
+    REQUIRE(rows[1].set);
+    REQUIRE(rows[1].text == "90");
+    REQUIRE(rows[8].text == "\"cam one\"");
+    REQUIRE(rows[6].text == "red");
+
+    // a code node's code and a note's text and tone have their own fields
+    NodeView py;
+    py.ty = "py";
+    py.attrs = {{"code", Value::string("x")}, {"async", Value::from(true)}};
+    REQUIRE(attr_rows(py, nullptr).size() == 1);
+    NodeView note;
+    note.ty = "note";
+    note.widget = "note";
+    note.attrs = {{"text", Value::string("# hi")}, {"tone", Value::symbol("dim")}};
+    REQUIRE(attr_rows(note, nullptr).empty());
+}
+
+TEST_CASE("an attribute's text round-trips; empty removes", "[inspector]")
+{
+    for (const Value &v :
+         {Value::from(std::int64_t{3}), Value::from(0.25), Value::from(true), Value::symbol("hann"),
+          Value::string("two words"), Value::list({Value::from(1.0), Value::from(2.0)})})
+        REQUIRE(attr_value(attr_text(v)) == v);
+    REQUIRE_FALSE(attr_value(""));
+    REQUIRE_FALSE(attr_value("  "));
+    REQUIRE(valid_attr_name("min"));
+    REQUIRE(valid_attr_name("sigma_color"));
+    REQUIRE_FALSE(valid_attr_name(""));
+    REQUIRE_FALSE(valid_attr_name("1x"));
+    REQUIRE_FALSE(valid_attr_name("a b"));
+}

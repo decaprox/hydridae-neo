@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <optional>
 
 #include <QCheckBox>
@@ -62,6 +63,11 @@ public:
     QPushButton *show_in_patch_button() const noexcept { return show_in_patch_; }
     void set_panel_mode(bool on);
     QPushButton *earlier_button() const noexcept { return earlier_; }
+    /// The field of attribute `name` in the attributes section (nullptr when it has none).
+    QLineEdit *attr_field(const std::string &name) const;
+    /// The row that adds an attribute: its name and its value (Enter in either adds it).
+    QLineEdit *new_attr_name() const noexcept { return new_attr_name_; }
+    QLineEdit *new_attr_value() const noexcept { return new_attr_value_; }
     QPushButton *later_button() const noexcept { return later_; }
 
 Q_SIGNALS:
@@ -75,6 +81,8 @@ private:
     void build();
     void apply_text();
     void apply_code();
+    void apply_attr(const std::string &name, const std::string &shown, QLineEdit *field);
+    void add_attr();
 
     editor::Editor *ed_;
     editor::Look look_ = editor::Look::dark();
@@ -93,6 +101,9 @@ private:
     bool panel_mode_ = false;
     std::optional<std::array<float, 4>> shown_place_; // x y w h of the panel place being shown
     QPushButton *apply_ = nullptr, *revert_ = nullptr, *earlier_ = nullptr, *later_ = nullptr;
+    std::vector<std::pair<std::string, QLineEdit *>> attr_fields_;
+    QLineEdit *new_attr_name_ = nullptr, *new_attr_value_ = nullptr;
+    std::map<std::string, Value> shown_attrs_;
     std::vector<QLineEdit *> sends_;
     std::vector<QLabel *> values_;
     std::vector<PortRef> watched_;
@@ -103,6 +114,7 @@ private:
     std::size_t shown_ports_ = 0;
     std::string shown_code_;
     bool shown_on_panel_ = false;
+    bool shown_free_ = false; // the fields were made editable
 };
 
 } // namespace hy::editor_widgets
