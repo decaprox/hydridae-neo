@@ -28,11 +28,17 @@ echo "== hyd docs: preset $preset"
 bash scripts/ci/configure.sh "$preset" >/dev/null
 if hyd_defined "$build_dir"; then
   cmake --build "$build_dir" --target bin/hyd
-  # Until the devices, cv and Python nodes are ported the C++ registry is a subset of the
-  # reference: `make docs` would drop the other nodes, so every ported node is compared instead
-  # (scripts/ci/docs_subset.py). When the registries match, switch back to `make docs` and
-  # "tree unchanged" (tree_state above).
-  make docs-check HYD="$build_dir/bin/hyd"
+  # The C++ registry has every node of the reference (M10): `make docs` must leave the tree
+  # unchanged. (A build without some feature has fewer nodes: hyd.docs in CTest then compares
+  # only what it has, scripts/ci/docs_subset.py.)
+  before="$(tree_state)"
+  make docs HYD="$build_dir/bin/hyd" >/dev/null
+  after="$(tree_state)"
+  if [ "$before" != "$after" ]; then
+    git status --short docs/nodes.md examples/help
+    echo "error: make docs changed the tree: regenerate and commit docs/nodes.md, examples/help" >&2
+    exit 1
+  fi
   echo "docs/nodes.md and examples/help agree with the registry"
 else
   echo "no hyd target yet (it appears in M3): nothing to generate"
