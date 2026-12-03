@@ -204,6 +204,11 @@ struct ListDir
     std::string dir;
     friend bool operator==(const ListDir &, const ListDir &) = default;
 };
+// anyone. X-33: the root of the engine and the usual places of its machine under it (`res::Places`)
+struct ListPlaces
+{
+    friend bool operator==(const ListPlaces &, const ListPlaces &) = default;
+};
 
 } // namespace req
 
@@ -214,7 +219,7 @@ using Request =
                  req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
                  req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
-                 req::ListDir>;
+                 req::ListDir, req::ListPlaces>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -300,6 +305,23 @@ struct Dir
     std::vector<DirEntry> entries;
     friend bool operator==(const Dir &, const Dir &) = default;
 };
+/// A place of the file dialog (X-33): `section` "system" (home, desktop, documents…) or "volume"
+/// (a mounted file system); `path` under the root ("" is the root itself).
+struct Place
+{
+    std::string section;
+    std::string name;
+    std::string path;
+    friend bool operator==(const Place &, const Place &) = default;
+};
+/// The answer to `ListPlaces` (X-33): the root as an absolute path on the engine's machine and the
+/// places that lie under it.
+struct Places
+{
+    std::string root;
+    std::vector<Place> places;
+    friend bool operator==(const Places &, const Places &) = default;
+};
 /// The answer to `ReadPatch` (X-31).
 struct PatchText
 {
@@ -318,7 +340,7 @@ struct Choices
 } // namespace res
 
 using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
-                              res::Files, res::Choices, res::PatchText, res::Dir>;
+                              res::Files, res::Choices, res::PatchText, res::Dir, res::Places>;
 
 // ------------------------------------------------------------------ engine -> client
 

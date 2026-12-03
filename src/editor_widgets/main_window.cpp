@@ -450,6 +450,7 @@ QString MainWindow::ask_path(bool saving)
     FileDialog dlg(*session_, saving, this);
     dlg.set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
     dlg.set_bookmarks(settings_.bookmarks);
+    dlg.set_recent(settings_.recent_dirs);
     // the listing comes from the engine: poll until it has arrived
     QTimer pump;
     connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
@@ -458,11 +459,19 @@ QString MainWindow::ask_path(bool saving)
     });
     pump.start(10);
     const bool ok = dlg.exec() == QDialog::Accepted;
-    if (dlg.bookmarks() != settings_.bookmarks) { // bookmarks kept whatever the answer
-        settings_.bookmarks = dlg.bookmarks();
-        if (persist_)
-            settings_.save(Settings::default_path());
+    bool changed = dlg.bookmarks() != settings_.bookmarks; // kept whatever the answer
+    settings_.bookmarks = dlg.bookmarks();
+    if (ok) { // the folder goes first among the recent ones
+        auto &r = settings_.recent_dirs;
+        const std::string d = dlg.accepted_dir().toStdString();
+        std::erase(r, d);
+        r.insert(r.begin(), d);
+        if (r.size() > 8)
+            r.resize(8);
+        changed = true;
     }
+    if (changed && persist_)
+        settings_.save(Settings::default_path());
     return ok ? dlg.accepted_path() : QString();
 }
 

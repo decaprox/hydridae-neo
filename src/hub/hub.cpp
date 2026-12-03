@@ -859,6 +859,8 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return read_patch(r.path);
             } else if constexpr (std::same_as<T, req::ListDir>) {
                 return list_dir(r.dir);
+            } else if constexpr (std::same_as<T, req::ListPlaces>) {
+                return list_places();
             } else {
                 static_assert(std::same_as<T, req::TakeLock>);
                 if (editor_)
@@ -936,28 +938,14 @@ void Hub::reset_document(Engine &e, std::optional<std::string> path)
     publish_snapshot(e);
 }
 
-std::expected<fs::path, std::string> Hub::resolve(const std::string &rel) const
+std::expected<fs::path, std::string> Hub::resolve(const std::string &path) const
 {
-    const std::string bad = "invalid path `" + rel + "`: must be relative, without `..`";
-    const fs::path p(rel);
-    for (const fs::path &part : p) {
-        if (part.empty() || part == ".")
-            continue;
-        if (part == ".." || part.is_absolute() || part.has_root_name() || part.has_root_directory())
-            return std::unexpected(bad);
-    }
-    fs::path full = config_.root / p;
-    // a symbolic link inside the root must not lead out of it
-    std::error_code ec;
-    const fs::path root = fs::weakly_canonical(config_.root, ec);
-    const fs::path canon = fs::weakly_canonical(full, ec);
-    if (!ec) {
-        const fs::path relative = canon.lexically_relative(root);
-        if (relative.empty() || *relative.begin() == "..")
-            if (canon != root)
-                return std::unexpected(bad);
-    }
-    return full;
+    // the whole file system (owner, 2026-12-03): an absolute path as it is, a relative one from
+    // the root (`--root`, the working directory by default)
+    if (path.empty())
+        return std::unexpected(std::string("empty path"));
+    const fs::path p(path);
+    return (p.is_absolute() ? p : config_.root / p).lexically_normal();
 }
 
 std::expected<Response, std::string> Hub::read_patch(const std::string &path) const
@@ -978,6 +966,38 @@ std::expected<Response, std::string> Hub::read_patch(const std::string &path) co
     if (!in && !in.eof())
         return std::unexpected(path + ": cannot read");
     return res::PatchText{path, std::move(text)};
+}
+
+std::expected<Response, std::string> Hub::list_places() const
+{
+    std::error_code ec;
+    res::Places out;
+    out.root = fs::weakly_canonical(config_.root, ec).string();
+    const auto add = [&](const char *section, std::string name, const fs::path &where) {
+        std::error_code e2;
+        if (!fs::is_directory(where, e2))
+            return;
+        const std::string path = fs::weakly_canonical(where, e2).string();
+        if (e2 ||
+            std::ranges::any_of(out.places, [&](const res::Place &p) { return p.path == path; }))
+            return;
+        out.places.push_back({section, std::move(name), path});
+    };
+    // home and the file system; the volumes mounted for the user (an embedded system has no
+    // Desktop or Documents: none are offered)
+    if (const char *home = std::getenv("HOME"); home && *home)
+        add("system", "Home", home);
+    add("system", "/", "/");
+    std::ifstream mounts("/proc/mounts");
+    for (std::string line; std::getline(mounts, line);) {
+        std::istringstream in(line);
+        std::string dev, point;
+        in >> dev >> point;
+        if (point.starts_with("/media/") || point.starts_with("/run/media/") ||
+            point.starts_with("/mnt/"))
+            add("volume", fs::path(point).filename().string(), point);
+    }
+    return out;
 }
 
 std::expected<Response, std::string> Hub::list_dir(const std::string &dir) const

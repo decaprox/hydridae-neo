@@ -26,7 +26,11 @@ std::string parent_dir(const std::string &dir)
 {
     if (dir.empty() || dir == ".")
         return "";
+    if (dir == "/")
+        return "/"; // the top stays the top
     const auto slash = dir.find_last_of('/');
+    if (slash == 0)
+        return "/"; // "/home" -> "/"
     return slash == std::string::npos ? std::string() : dir.substr(0, slash);
 }
 
@@ -34,6 +38,8 @@ std::string join_path(const std::string &dir, const std::string &name)
 {
     if (dir.empty() || dir == ".")
         return name;
+    if (dir.ends_with('/'))
+        return dir + name; // "/" + "etc"
     return dir + "/" + name;
 }
 

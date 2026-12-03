@@ -43,6 +43,9 @@ struct Settings
     /// The folders bookmarked in the file dialog (paths under the engine's root). A new optional
     /// key, written last and only when not empty.
     std::vector<std::string> bookmarks;
+    /// The folders patches were last opened from or saved to (newest first, at most 8). A new
+    /// optional key, written last and only when not empty.
+    std::vector<std::string> recent_dirs;
 
     /// `$XDG_CONFIG_HOME/hydridae/editor.json`; `~/.config` when the variable is empty or relative.
     static std::filesystem::path default_path();

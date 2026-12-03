@@ -412,6 +412,7 @@ HY_FIELDS(req::ListDir)
 {
     io(ar, v.dir);
 }
+HY_FIELDS(req::ListPlaces) {}
 HY_FIELDS(Choice)
 {
     io(ar, v.value), io(ar, v.label);
@@ -460,6 +461,14 @@ HY_FIELDS(res::DirEntry)
 HY_FIELDS(res::Dir)
 {
     io(ar, v.dir), io(ar, v.entries);
+}
+HY_FIELDS(res::Place)
+{
+    io(ar, v.section), io(ar, v.name), io(ar, v.path);
+}
+HY_FIELDS(res::Places)
+{
+    io(ar, v.root), io(ar, v.places);
 }
 HY_FIELDS(DocInfo)
 {
@@ -1052,11 +1061,11 @@ std::expected<T, DecodeError> dec(std::span<const std::uint8_t> bytes)
 
 bool needs_editor(const Request &r) noexcept
 {
-    return !(std::holds_alternative<req::Copy>(r) || std::holds_alternative<req::ListFiles>(r) ||
-             std::holds_alternative<req::ListChoices>(r) ||
-             std::holds_alternative<req::ReadPatch>(r) || std::holds_alternative<req::ListDir>(r) ||
-             std::holds_alternative<req::TakeLock>(r) ||
-             std::holds_alternative<req::WidgetInput>(r));
+    return !(
+        std::holds_alternative<req::Copy>(r) || std::holds_alternative<req::ListFiles>(r) ||
+        std::holds_alternative<req::ListChoices>(r) || std::holds_alternative<req::ReadPatch>(r) ||
+        std::holds_alternative<req::ListDir>(r) || std::holds_alternative<req::ListPlaces>(r) ||
+        std::holds_alternative<req::TakeLock>(r) || std::holds_alternative<req::WidgetInput>(r));
 }
 
 std::vector<std::uint8_t> encode(const ClientMsg &m)

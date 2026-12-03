@@ -502,17 +502,14 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
             return std::unexpected(patch.error());
         for (const std::string &p : engine.load(std::move(*patch)).problems)
             std::fprintf(stderr, "warning: %s\n", p.c_str());
+        // relative to the root when it lies under it, else absolute (the whole file system is
+        // open: Save goes back there either way)
         std::error_code rec;
-        const fs::path canon = fs::canonical(full, rec);
-        std::optional<std::string> rel;
-        if (!rec) {
-            const fs::path r = canon.lexically_relative(root);
-            if (!r.empty() && *r.begin() != "..")
-                rel = r.string();
-        }
-        if (!rel)
-            std::fprintf(stderr, "warning: %s is outside --root; Save will need a new path\n",
-                         full.c_str());
+        const fs::path canon = fs::weakly_canonical(full, rec);
+        std::optional<std::string> rel = canon.string();
+        if (const fs::path r = canon.lexically_relative(root);
+            !rec && !r.empty() && *r.begin() != "..")
+            rel = r.generic_string();
         hub.set_path(rel);
     }
     for (const hy::EngineEvent &e : engine.drain_events())

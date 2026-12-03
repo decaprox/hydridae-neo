@@ -257,6 +257,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         ListChoices{"midiin"},
         ReadPatch{"examples/hello.hyp"},
         ListDir{"examples"},
+        ListPlaces{},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -275,6 +276,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
             {{"0", {{"/dev/ttyUSB0", "/dev/ttyUSB0 — CP2102"}, {"/dev/ttyS0", ""}}}, {"1", {}}}},
         res::PatchText{"a.hyp", "{}"},
         res::Dir{"x", {{"a.hyp", false, 120, 1700000000}, {"sub", true, 0, 0}}},
+        res::Places{"/home/u", {{"system", "Home", ""}, {"volume", "usb", "media/usb"}}},
     };
     REQUIRE(responses.size() == std::variant_size_v<Response>);
     for (const auto &r : responses) {
@@ -288,6 +290,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
     REQUIRE_FALSE(needs_editor(ListChoices{}));
     REQUIRE_FALSE(needs_editor(ReadPatch{}));
     REQUIRE_FALSE(needs_editor(ListDir{}));
+    REQUIRE_FALSE(needs_editor(ListPlaces{}));
     REQUIRE_FALSE(needs_editor(TakeLock{}));
     REQUIRE_FALSE(needs_editor(WidgetInput{}));
 }
@@ -434,7 +437,7 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
 {
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
-    REQUIRE(std::variant_size_v<Request> == 27); // ReadPatch 25 (X-31), ListDir 26 (X-32)
+    REQUIRE(std::variant_size_v<Request> == 28); // ReadPatch 25, ListDir 26, ListPlaces 27
     REQUIRE(encode(ClientMsg{ClientRequest{1, req::ListChoices{"a"}}}) ==
             std::vector<std::uint8_t>{1, 1, 24, 1, 'a'});
     const auto bytes = encode(ClientMsg{ClientRequest{1, req::SetPanels{}}});

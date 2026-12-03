@@ -77,6 +77,10 @@ Settings Settings::load(const fs::path &path)
             for (const auto &b : j["bookmarks"])
                 if (b.is_string())
                     s.bookmarks.push_back(b);
+        if (j.contains("recent_dirs") && j["recent_dirs"].is_array())
+            for (const auto &b : j["recent_dirs"])
+                if (b.is_string())
+                    s.recent_dirs.push_back(b);
     } catch (...) {
         return Settings{};
     }
@@ -113,6 +117,8 @@ bool Settings::save(const fs::path &path) const
     }
     if (!bookmarks.empty())
         j["bookmarks"] = bookmarks;
+    if (!recent_dirs.empty())
+        j["recent_dirs"] = recent_dirs;
     std::error_code ec;
     if (path.has_parent_path())
         fs::create_directories(path.parent_path(), ec);

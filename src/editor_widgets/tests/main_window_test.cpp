@@ -244,9 +244,9 @@ private Q_SLOTS:
         hub.on_events(engine.drain_events());
         hub.flush(engine);
         w->poll();
-        w->session()->req(protocol::req::Open{"../nope.hyp"}); // an error reply
+        w->session()->req(protocol::req::Open{"/no/such/nope.hyp"}); // an error reply
         w->poll();
-        QVERIFY2(w->console()->toPlainText().contains("invalid path"),
+        QVERIFY2(w->console()->toPlainText().contains("nope.hyp"),
                  qPrintable(w->console()->toPlainText()));
     }
 
@@ -605,14 +605,32 @@ private Q_SLOTS:
         s.poll();
         dlg.refresh();
         QVERIFY(dlg.windowFlags().testFlag(Qt::FramelessWindowHint));
-        // every file, folders first, with sizes and times (X-32)
+        // the places (X-33): the working folder, home, `/`; the dialog starts in the working
+        // folder, by its absolute path
+        const QString top = QString::fromStdString(fs::weakly_canonical(dir).string());
+        QVERIFY(dlg.system_list()->count() >= 2);
+        QCOMPARE(dlg.system_list()->item(0)->data(Qt::UserRole).toString(), top);
+        QCOMPARE(dlg.directory(), top);
+        QCOMPARE(dlg.path_edit()->text(), top);
+        s.poll();
+        dlg.refresh();
+        // every file, folders first, with times and sizes (X-32)
         QTreeWidget *f = dlg.files();
         QCOMPARE(f->topLevelItemCount(), 3);
-        QCOMPARE(f->topLevelItem(0)->text(0), QString("sub/"));
+        QCOMPARE(f->topLevelItem(0)->text(0), QString("sub"));
         QCOMPARE(f->topLevelItem(1)->text(0), QString("a.hyp"));
         QCOMPARE(f->topLevelItem(2)->text(0), QString("notes.txt"));
-        QCOMPARE(f->topLevelItem(2)->text(1), QString("9 B"));
-        QVERIFY(!f->topLevelItem(1)->text(2).isEmpty());
+        QCOMPARE(f->topLevelItem(2)->text(2), QString("9 B"));
+        QVERIFY(!f->topLevelItem(1)->text(1).isEmpty());
+        // sorted by size, descending: the folder stays first
+        f->sortByColumn(2, Qt::DescendingOrder);
+        QCOMPARE(f->topLevelItem(0)->text(0), QString("sub"));
+        QCOMPARE(f->topLevelItem(1)->text(0), QString("a.hyp"));
+        f->sortByColumn(0, Qt::AscendingOrder);
+        // the search
+        dlg.search()->setText("note");
+        QCOMPARE(f->topLevelItemCount(), 1);
+        dlg.search()->clear();
         // the filter: only the patches (and folders)
         dlg.filter()->setCurrentIndex(1);
         QCOMPARE(f->topLevelItemCount(), 2);
@@ -623,6 +641,8 @@ private Q_SLOTS:
         QVERIFY(dlg.preview()->has_patch());
         QVERIFY2(dlg.caption()->text().contains("object"), qPrintable(dlg.caption()->text()));
         if (const QString shots = qEnvironmentVariable("HY_SCREENSHOTS"); !shots.isEmpty()) {
+            auto w = window(); // the style of the application, as the editor has it
+            dlg.set_look(Look::dark());
             dlg.show();
             QApplication::processEvents();
             dlg.grab().save(shots + QStringLiteral("/open-dialog.png"));
@@ -631,31 +651,41 @@ private Q_SLOTS:
         // a text file is not opened
         dlg.activate(f->topLevelItem(2));
         QVERIFY(dlg.accepted_path().isEmpty());
-        // into sub, bookmark it, back, the bookmark leads there again
+        // into sub, bookmark it, up, the bookmark leads there again
         dlg.activate(f->topLevelItem(0));
         s.poll();
         dlg.refresh();
-        QCOMPARE(dlg.directory(), QString("sub"));
-        QCOMPARE(dlg.path_edit()->text(), QString("/sub"));
+        QCOMPARE(dlg.directory(), top + "/sub");
+        QCOMPARE(dlg.path_edit()->text(), top + "/sub");
         dlg.add_bookmark();
-        QCOMPARE(dlg.bookmarks(), (std::vector<std::string>{"sub"}));
-        QCOMPARE(dlg.places()->count(), 2);
-        dlg.go_to(QString());
+        QCOMPARE(dlg.bookmarks(), (std::vector<std::string>{(top + "/sub").toStdString()}));
+        QCOMPARE(dlg.bookmarks_list()->count(), 1);
+        dlg.go_to(top);
         s.poll();
         dlg.refresh();
-        QCOMPARE(dlg.directory(), QString());
-        dlg.places()->item(1)->setSelected(true);
-        Q_EMIT dlg.places()->itemClicked(dlg.places()->item(1));
+        QCOMPARE(dlg.directory(), top);
+        Q_EMIT dlg.bookmarks_list()->itemClicked(dlg.bookmarks_list()->item(0));
         s.poll();
         dlg.refresh();
-        QCOMPARE(dlg.directory(), QString("sub"));
+        QCOMPARE(dlg.directory(), top + "/sub");
         QCOMPARE(f->topLevelItemCount(), 1);
         dlg.activate(f->topLevelItem(0));
-        QCOMPARE(dlg.accepted_path(), QString("sub/b.hyp"));
+        QCOMPARE(dlg.accepted_path(), top + "/sub/b.hyp");
+        // a path typed: anywhere on the machine
+        dlg.path_edit()->setText("/");
+        Q_EMIT dlg.path_edit()->returnPressed();
+        s.poll();
+        dlg.refresh();
+        QCOMPARE(dlg.directory(), QString("/"));
+        QVERIFY(f->topLevelItemCount() > 0);
         FileDialog save(s, true);
+        s.poll();
+        save.refresh();
         save.name_edit()->setText("new");
         save.accept_name();
-        QCOMPARE(save.accepted_path(), QString("new.hyp")); // the extension is added
+        s.poll();
+        save.refresh();
+        QCOMPARE(save.accepted_path(), top + "/new.hyp"); // in the working folder, `.hyp` added
         fs::remove_all(dir);
     }
 

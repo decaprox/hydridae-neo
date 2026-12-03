@@ -267,9 +267,12 @@ TEST_CASE("edit, sync, subscribe, undo", "[hub]")
     REQUIRE(std::get<res::Files>(files).entries.at(0).name == "demo.hyp");
     REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Open{"sub/demo.hyp"})));
     REQUIRE(a.snapshot.nodes.size() == 4);
-    REQUIRE(is_error(a.req(req::Open{"../etc/passwd"}), "invalid path"));
-    REQUIRE(is_error(a.req(req::Open{"/etc/passwd"}), "invalid path"));
-    REQUIRE(is_error(a.req(req::ListFiles{".."}), "invalid path"));
+    // the whole file system is open (owner, 2026-12-03): an absolute path, `..`
+    REQUIRE(
+        std::holds_alternative<res::Ok>(a.req(req::Open{(fx.root / "sub" / "demo.hyp").string()})));
+    REQUIRE(a.snapshot.nodes.size() == 4);
+    REQUIRE(std::holds_alternative<res::Files>(a.req(req::ListFiles{".."})));
+    REQUIRE(is_error(a.req(req::Open{"/no/such/file.hyp"}), "/no/such/file.hyp"));
 
     // the viewer takes the lock
     REQUIRE(std::holds_alternative<res::Ok>(b.req(req::TakeLock{})));
@@ -545,12 +548,11 @@ TEST_CASE("the edit lock follows the client", "[hub]")
     REQUIRE(fx.hub.client_count() == 2);
 }
 
-TEST_CASE("saving needs a path; undo is bounded; paths are checked", "[hub]")
+TEST_CASE("saving needs a path; undo is bounded; paths reach the whole file system", "[hub]")
 {
     Fixture fx;
     Cl a = fx.join(Role::Editor);
     REQUIRE(is_error(a.req(req::Save{std::nullopt}), "no path yet"));
-    REQUIRE(is_error(a.req(req::Save{"../outside"}), "invalid path"));
     REQUIRE(is_error(a.req(req::Undo{}), "nothing to undo"));
     for (int i = 0; i < 210; ++i)
         a.create("bang");
@@ -558,12 +560,14 @@ TEST_CASE("saving needs a path; undo is bounded; paths are checked", "[hub]")
     while (std::holds_alternative<res::Ok>(a.req(req::Undo{})))
         ++undone;
     REQUIRE(undone == 200);
-    // a link that leads out of the root is refused
+    // outside the root: a save by an absolute path and through `..`, and a link that leads out
     const fs::path outside = fx.root.parent_path() / (fx.root.filename().string() + "-out");
     fs::create_directories(outside);
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Save{(outside / "x").string()})));
+    REQUIRE(fs::exists(outside / "x.hyp"));
     std::error_code ec;
     fs::create_directory_symlink(outside, fx.root / "link", ec);
     if (!ec)
-        REQUIRE(is_error(a.req(req::ListFiles{"link"}), "invalid path"));
+        REQUIRE(std::holds_alternative<res::Files>(a.req(req::ListFiles{"link"})));
     fs::remove_all(outside);
 }

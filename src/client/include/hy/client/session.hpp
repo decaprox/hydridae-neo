@@ -89,6 +89,9 @@ public:
     /// an engine that does not know the request it asks `ListFiles`, which lands in `listings`).
     std::map<std::string, std::vector<protocol::res::DirEntry>, std::less<>> dirs;
     void ask_dir(const std::string &dir);
+    /// The root of the engine and its places (X-33), once asked with `ask_places`.
+    std::optional<protocol::res::Places> places;
+    void ask_places();
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

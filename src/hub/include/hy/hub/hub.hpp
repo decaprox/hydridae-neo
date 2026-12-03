@@ -117,6 +117,7 @@ private:
     std::expected<std::filesystem::path, std::string> resolve(const std::string &rel) const;
     std::expected<protocol::Response, std::string> read_patch(const std::string &path) const;
     std::expected<protocol::Response, std::string> list_dir(const std::string &dir) const;
+    std::expected<protocol::Response, std::string> list_places() const;
     std::expected<protocol::Response, std::string> list_files(const std::string &dir) const;
 
     HubConfig config_;

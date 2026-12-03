@@ -21,6 +21,8 @@
 
 #include "hy/client/session.hpp"
 
+class QVBoxLayout;
+
 namespace hy::editor_widgets {
 
 class PatchPreview;
@@ -42,59 +44,77 @@ private:
     QLabel *empty_;
 };
 
-/// Files of the engine's machine (not of this one), under its `--root`, as an ordinary file
-/// dialog without a window frame (06 §1): a title to drag it by; back, forward, up and the path
-/// (it can be typed); the places on the left (the root and the bookmarked folders, "+" adds the
-/// current one, a right click removes one); every file of the folder with its size and time
-/// (`ListDir`, X-32), a filter (all files or the patches); the picture of the patch under the
-/// cursor (`ReadPatch`, X-31); the file name and Open / Save. `accepted_path()` is the result.
+/// Files of the engine's machine (not of this one): its whole file system, laid out like the file
+/// browser of Blender (06 §1), in a window without a frame: on the left the sections Bookmarks
+/// ("Add Bookmark", a right click removes one), System (the engine's working folder, home, `/`),
+/// Volumes (mounted for the user) and Recent (`ListPlaces`, X-33); above the list
+/// back, forward, up, reload, the path (absolute; it can be typed), a search and a filter; the
+/// list of every file with Name / Date Modified / Size (`ListDir`, X-32), sorted by a click on a
+/// column, folders first; the picture of the patch under the cursor (`ReadPatch`, X-31); the
+/// file name, Cancel and Open / Save. `accepted_path()` is the result: an absolute path (or one
+/// relative to the engine's folder with an engine that does not tell its folder).
 class FileDialog : public QDialog
 {
     Q_OBJECT
 public:
     FileDialog(client::Session &session, bool saving, QWidget *parent = nullptr);
-    /// Processes what the session has received: listings, patch texts.
+    /// Processes what the session has received: listings, places, patch texts.
     void refresh();
     void go_to(const QString &dir);
     QString directory() const { return dir_; }
     QTreeWidget *files() noexcept { return files_; }
-    QListWidget *places() noexcept { return places_; }
+    QListWidget *bookmarks_list() noexcept { return bookmarks_list_; }
+    QListWidget *system_list() noexcept { return system_; }
+    QListWidget *volumes_list() noexcept { return volumes_; }
+    QListWidget *recent_list() noexcept { return recent_; }
     QLineEdit *path_edit() noexcept { return path_; }
+    QLineEdit *search() noexcept { return search_; }
     QLineEdit *name_edit() noexcept { return name_; }
     QComboBox *filter() noexcept { return filter_; }
     PatchPreview *preview() noexcept { return preview_; }
     QLabel *caption() noexcept { return caption_; }
     void set_look(const editor::Look &look);
-    /// The bookmarked folders (kept by the caller in the settings).
+    /// The bookmarked folders and the recent ones (kept by the caller in the settings).
     void set_bookmarks(std::vector<std::string> b);
     const std::vector<std::string> &bookmarks() const noexcept { return bookmarks_; }
+    void set_recent(std::vector<std::string> r);
     void add_bookmark();
     QString accepted_path() const { return path_out_; }
+    /// The folder of the accepted file (for Recent).
+    QString accepted_dir() const { return dir_; }
     /// What a double click or Enter on an entry does: a folder opens, a file is taken.
     void activate(QTreeWidgetItem *item);
     /// The name field (or the selected file) is taken.
     void accept_name();
+    /// The absolute path on the engine's machine of a folder under the root.
+    QString absolute(const QString &dir) const;
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
+    QListWidget *section(QVBoxLayout *into, const QString &title, QWidget *extra = nullptr);
     void fill_files();
+    void fill_bookmarks();
     void fill_places();
+    void fill_recent();
     void visit(const QString &dir, bool record);
     void show_preview(QTreeWidgetItem *item);
     void update_preview();
+    void type_path();
 
     client::Session *s_;
     bool saving_;
     QString dir_;
     QString path_out_;
     std::vector<QString> back_, forward_;
-    std::vector<std::string> bookmarks_;
+    std::vector<std::string> bookmarks_, recent_dirs_;
+    bool places_shown_ = false;
+    QColor dim_{128, 128, 128}; // the files that are not patches
     QLabel *title_;
-    QToolButton *back_button_, *forward_button_, *up_button_;
-    QLineEdit *path_;
-    QListWidget *places_;
+    QToolButton *back_button_, *forward_button_, *up_button_, *reload_button_;
+    QLineEdit *path_, *search_;
+    QListWidget *bookmarks_list_, *system_, *volumes_, *recent_;
     QTreeWidget *files_;
     QLineEdit *name_;
     QComboBox *filter_;
@@ -102,7 +122,7 @@ private:
     QLabel *caption_;
     QString preview_shown_, preview_name_;
     std::vector<protocol::res::DirEntry> shown_; // what the list shows now
-    QString shown_dir_;
+    QString shown_dir_, shown_search_;
     int shown_filter_ = -1;
     QPoint drag_from_;
     bool dragging_ = false;
