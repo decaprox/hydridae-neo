@@ -399,6 +399,8 @@ private Q_SLOTS:
         QVERIFY(box != nullptr);
         QCOMPARE(box->count(), 2);
         QCOMPARE(box->itemText(0), QString("a quarter second"));
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w->inspector_window()->grab().save(dir + QStringLiteral("/inspector-choices.png"));
         box->setCurrentIndex(0);
         Q_EMIT box->activated(0);
         w->poll();

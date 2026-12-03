@@ -386,8 +386,12 @@ void InspectorView::build()
 
     has_target_ = true;
     caption_ = q(n->ty);
-    if (new_selection) // what its ports and devices can be now (X-30); the answer rebuilds this
+    // what its ports and devices can be now (X-30), asked again for every new selection and once
+    // for a node that came after its selection (a new one); the answer rebuilds this
+    if (new_selection || (!ed_->session().choices.contains(n->ty) && asked_type_ != n->ty)) {
+        asked_type_ = n->ty;
         ed_->session().ask_choices(n->ty);
+    }
     shown_text_ = n->text;
     shown_ports_ = n->ports.inlets.size() + n->ports.outlets.size();
     const NodeDoc *d = ed_->session().doc_for(n->ty);

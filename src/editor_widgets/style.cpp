@@ -1,6 +1,10 @@
 #include "hy/editor_widgets/style.hpp"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
 #include <QPainter>
 #include <QProxyStyle>
 #include <QStyleFactory>
@@ -87,6 +91,29 @@ void install_app_style(const editor::Look &look)
     style->look = look;
 }
 
+namespace {
+/// A chevron pointing down, in `ink`, as a PNG file for the style sheet (`::down-arrow` needs an
+/// image: without one the drop-down of a combo box shows nothing and looks like a plain field).
+QString down_arrow_file(const QColor &ink)
+{
+    const QString dir = QDir::tempPath() +
+                        QStringLiteral("/hydridae-ui-%1").arg(QCoreApplication::applicationPid());
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/down-%1.png").arg(ink.name(QColor::HexArgb).mid(1));
+    if (QFile::exists(path))
+        return path;
+    QImage img(36, 36, QImage::Format_ARGB32_Premultiplied); // drawn at 4x: sharp when scaled
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(ink, 4.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPolyline(QPolygonF({{6, 12}, {18, 24}, {30, 12}}));
+    p.end();
+    img.save(path);
+    return path;
+}
+} // namespace
+
 QString app_stylesheet(const editor::Look &l, double scale)
 {
     const auto px = [scale](int v) { return QString::number(static_cast<int>(v * scale + 0.5)); };
@@ -145,6 +172,7 @@ QRadioButton::indicator:checked { background: %3; border-color: %3; }
 QComboBox { background: transparent; border: none; border-bottom: 1px solid %12; padding: 3px 2px; }
 QComboBox:focus { border-bottom: 1px solid %3; }
 QComboBox::drop-down { border: none; width: 16px; }
+QComboBox::down-arrow { image: url(%16); width: 9px; height: 9px; }
 QComboBox QAbstractItemView { background: %6; border: none; border-top: 2px solid %12;
   border-bottom: 2px solid %12; selection-background-color: %11; selection-color: %2; }
 
@@ -177,7 +205,8 @@ QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar
              .arg(bg, text, selection, bg)  // 1..4: selected text is canvas on selection
              .arg(border, panel, err, weak) // 5..8
              .arg(hover, rule)              // 11..12 (%9 and %10 are gone with the bars)
-             .arg(px(9), scroll, dim);      // 13..15
+             .arg(px(9), scroll, dim)       // 13..15
+             .arg(down_arrow_file(QColor(l.weak.r, l.weak.g, l.weak.b))); // 16
     return s;
 }
 

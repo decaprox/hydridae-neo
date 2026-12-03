@@ -111,6 +111,37 @@ private Q_SLOTS:
         QCOMPARE(d.proc.exitCode(), 0);
     }
 
+    // X-30: what the parameters of the device nodes can be, from the real daemon
+    void lists_the_choices_of_device_nodes()
+    {
+        Daemon d;
+        QVERIFY2(d.start({}), qPrintable(d.log));
+        const QString addr = QStringLiteral("127.0.0.1:%1").arg(d.port);
+        client_qt::WebSocketTransport t(
+            addr, Hello{protocol_version, "serve-test", std::nullopt, Role::Viewer});
+        client::Session s(t, addr.toStdString());
+        QVERIFY(wait(s, [&] { return s.welcomed; }));
+        QVERIFY(s.supports_panel_batch());
+        for (const char *type : {"midiin", "serial", "camera", "metro"})
+            s.ask_choices(type);
+        QVERIFY(wait(s, [&] { return s.choices.size() == 4; }));
+        const auto params = [&](const char *type) {
+            std::vector<std::string> out;
+            for (const ParamChoices &pc : s.choices.at(type))
+                out.push_back(pc.param);
+            return out;
+        };
+        if (s.doc_for("midiin"))
+            QCOMPARE(params("midiin"), (std::vector<std::string>{"0", "@port"}));
+        if (s.doc_for("serial"))
+            QCOMPARE(params("serial"), (std::vector<std::string>{"0", "1"}));
+        if (s.doc_for("camera")) {
+            QCOMPARE(params("camera"), (std::vector<std::string>{"@source", "@pattern"}));
+            QCOMPARE(s.choices.at("camera")[0].items.front().value, std::string("test"));
+        }
+        QVERIFY(s.choices.at("metro").empty());
+    }
+
     void a_token_is_required_when_given()
     {
         Daemon d;

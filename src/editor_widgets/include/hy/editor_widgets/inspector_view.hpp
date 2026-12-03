@@ -112,6 +112,7 @@ private:
     std::map<std::string, Value> shown_attrs_;
     std::vector<Value> shown_args_;
     std::vector<ParamChoices> shown_choices_;
+    std::string asked_type_; // the type whose choices were last asked for
     std::vector<QLineEdit *> sends_;
     std::vector<QLabel *> values_;
     std::vector<PortRef> watched_;
