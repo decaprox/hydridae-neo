@@ -148,6 +148,15 @@ void PatchView::set_lock_key(const QKeySequence &key)
 void PatchView::refresh()
 {
     ed_->sync();
+    // what the throttling of `video` held back (06 §7: view ≤ 15/s, probe ≤ 30/s) goes out soon
+    if (canvas_.video_pending() && !video_flush_armed_) {
+        video_flush_armed_ = true;
+        QTimer::singleShot(34, this, [this] {
+            video_flush_armed_ = false;
+            canvas_.flush_video();
+            refresh();
+        });
+    }
     if (canvas_.box_edit && !box_)
         open_box_editor();
     update_align_bar();
@@ -320,10 +329,12 @@ void PatchView::draw_nodes(QPainter &p)
             if (n.widget) {
                 // a widget shows its state in edit mode too (the reference look, 06 §7)
                 const Value *st = ed_->session().widget_state(n.id);
+                const VideoOverlay vo = canvas_.video_overlay(n.id);
                 draw_widget(p, n, qr(r), st, look_, static_cast<double>(v.zoom),
                             (*n.widget == "button" || *n.widget == "message")
                                 ? flash_.level(n.id.v, st)
-                                : 0.0);
+                                : 0.0,
+                            *n.widget == "video" ? &vo : nullptr);
                 if (failing) {
                     p.setBrush(Qt::NoBrush);
                     p.setPen(QPen(qc(look_.error), static_cast<qreal>(line_heavy)));
@@ -607,7 +618,10 @@ void PatchView::mouseMoveEvent(QMouseEvent *e)
     cursor_ = e->position();
     canvas_.move(v2(e->position()));
     update_cursor(e->position());
-    update();
+    if (canvas_.video_pending())
+        refresh();
+    else
+        update();
 }
 
 void PatchView::update_cursor(QPointF pos)
@@ -654,7 +668,10 @@ void PatchView::wheelEvent(QWheelEvent *e)
     // zoom in on "up"; the content follows the wheel when panning, so Canvas gets the opposite
     const Vec2 delta = m.ctrl ? Vec2{up_x, up_y} : Vec2{-up_x, -up_y};
     canvas_.wheel(v2(e->position()), delta, m);
-    update();
+    if (canvas_.video_pending())
+        refresh();
+    else
+        update();
 }
 
 void PatchView::keyPressEvent(QKeyEvent *e)
@@ -668,6 +685,10 @@ void PatchView::keyPressEvent(QKeyEvent *e)
         refresh();
         return;
     }
+    if (e->key() == Qt::Key_Space && ed_->locked()) {
+        canvas_.space = true; // Space + drag pans a `video` widget
+        return;
+    }
     if (const auto k = key_of(e->key())) {
         if (canvas_.key(*k, mods_of(e->modifiers()), v2(cursor_))) {
             refresh();
@@ -675,6 +696,13 @@ void PatchView::keyPressEvent(QKeyEvent *e)
         }
     }
     QWidget::keyPressEvent(e);
+}
+
+void PatchView::keyReleaseEvent(QKeyEvent *e)
+{
+    if (e->key() == Qt::Key_Space && !e->isAutoRepeat())
+        canvas_.space = false;
+    QWidget::keyReleaseEvent(e);
 }
 
 // ------------------------------------------------------------------ the box editor

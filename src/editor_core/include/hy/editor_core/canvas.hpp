@@ -3,6 +3,8 @@
 // progress (`drag`) is public so that the view can draw it.
 #pragma once
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -10,6 +12,7 @@
 
 #include "hy/editor_core/editor.hpp"
 #include "hy/editor_core/layout_tools.hpp"
+#include "hy/editor_core/video_view.hpp"
 #include "hy/editor_core/widgets_model.hpp"
 
 namespace hy::editor {
@@ -120,6 +123,20 @@ public:
     /// The port under the mouse, for the highlight and the tooltip.
     std::optional<PortRef2> hover;
 
+    /// The `video` widgets in run mode (06 §7, X-16): the view holds `space` while Space is down
+    /// (Space + drag pans like the middle button). Zoom and pan are local; the node gets the
+    /// visible region (`view`, ≤ 15/s) and the pixel under the pointer (`probe`, ≤ 30/s). What
+    /// throttling holds back goes out with `flush_video` (the view calls it on a timer while
+    /// `video_pending`).
+    bool space = false;
+    std::map<NodeId, VideoView> videos;
+    /// The overlay to draw widget `id` with (its view, the pointer, the ROI being drawn).
+    VideoOverlay video_overlay(NodeId id) const;
+    void flush_video();
+    bool video_pending() const noexcept { return pending_view_ || pending_probe_; }
+    /// The clock of the throttling (tests replace it).
+    std::function<Throttle::Clock::time_point()> clock = [] { return Throttle::Clock::now(); };
+
     void press(Vec2 pos, Button button, Mods mods = {}, bool double_click = false);
     void move(Vec2 pos);
     void release(Vec2 pos, Button button);
@@ -144,6 +161,29 @@ private:
 
     /// The raw offset of a Move drag in patch units, then snapped to the others (M12-06).
     Vec2 snapped_offset(const Drag &d, Snap *out) const;
+
+    /// The `video` widget under `pos` that can be operated (run mode), with its frame size.
+    const protocol::NodeView *video_at(Vec2 pos, std::pair<double, double> *size) const;
+    bool video_press(Vec2 pos, Button button);
+    bool video_move(Vec2 pos);
+    bool video_release(Vec2 pos, Button button);
+    bool video_wheel(Vec2 pos, Vec2 delta, Mods mods);
+    void queue_view(NodeId id, std::pair<double, double> size);
+    void queue_probe(NodeId id, Vec2 at);
+
+    struct VideoDrag
+    {
+        NodeId node;
+        bool pan = false; // otherwise a ROI
+        Vec2 last;        // pan: the previous pointer position
+        Vec2 a, b;        // ROI: the corners in frame pixels
+        std::pair<double, double> size;
+    };
+    std::optional<VideoDrag> video_drag_;
+    std::optional<NodeId> video_hover_;
+    Vec2 video_cursor_;
+    Throttle view_throttle_{15}, probe_throttle_{30};
+    std::optional<std::pair<NodeId, Value>> pending_view_, pending_probe_;
 
     Editor *ed_;
     std::optional<WidgetGesture> gesture_;

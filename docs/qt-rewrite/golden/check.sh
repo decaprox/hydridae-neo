@@ -9,10 +9,13 @@
 #
 # Run from the repository root (the commands use the paths `libs` and `examples/...`).
 # SKIP: comma-separated notes from MANIFEST.tsv (`needs-python`, `no-runtime`); entries with one of
-# them are not run (a build without Python cannot produce them). Empty fields in MANIFEST.tsv are `-`. Exit code 1 if any entry differs.
+# them are not run (a build without Python cannot produce them). SKIP_IDS: comma-separated entry ids
+# not to run (a build without a module, e.g. `help/video` without hy::cv). Empty fields in
+# MANIFEST.tsv are `-`. Exit code 1 if any entry differs.
 set -u
 HYD="${HYD:-target/debug/hyd}"
 SKIP="${SKIP:-}"
+SKIP_IDS="${SKIP_IDS:-}"
 LIST="${LIST:-}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 pass=0; fail=0; skipped=0
@@ -27,6 +30,7 @@ while IFS=$'\t' read -r id patch until script category notes; do
   for s in "${want[@]}"; do
     [ -n "$s" ] && case ",$notes," in *",$s,"*) skip_it=1 ;; esac
   done
+  case ",$SKIP_IDS," in *",$id,"*) skip_it=1 ;; esac
   if [ "$skip_it" = 1 ]; then skipped=$((skipped + 1)); continue; fi
 
   args=(trace "$patch" --until "$until" --wall-base 0 --lib libs --lib examples/libs)

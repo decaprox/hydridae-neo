@@ -7,6 +7,8 @@
 #include <tuple>
 
 #include <QAbstractTextDocumentLayout>
+#include <QFontMetricsF>
+#include <QImage>
 #include <QPainterPath>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -815,8 +817,128 @@ void draw_logic(Ctx &c)
 
 } // namespace
 
+namespace {
+
+const Value *dict_get(const Value &v, const char *key)
+{
+    const DictPtr *d = v.get_if<DictPtr>();
+    if (!d || !*d)
+        return nullptr;
+    const auto it = (*d)->find(Symbol::intern(key));
+    return it == (*d)->end() ? nullptr : &it->second;
+}
+
+/// The region of the frame the JPEG of the state shows (`view`), else the whole frame.
+FrameRect shown_region(const Value &state, double fw, double fh)
+{
+    if (const Value *v = dict_get(state, "view"))
+        if (const ListPtr *l = v->get_if<ListPtr>(); l && *l && (*l)->size() == 4) {
+            const auto &x = **l;
+            return {x[0].as_f64().value_or(0), x[1].as_f64().value_or(0),
+                    x[2].as_f64().value_or(fw), x[3].as_f64().value_or(fh)};
+        }
+    return {0, 0, fw, fh};
+}
+
+void draw_video(Ctx &c, const VideoOverlay *o)
+{
+    c.p.setBrush(QColor(0, 0, 0));
+    c.p.setPen(Qt::NoPen);
+    c.p.drawRect(c.r);
+    const auto fs = c.state ? frame_size(*c.state) : std::nullopt;
+    if (!fs) {
+        frame(c, false);
+        c.text(c.r, QStringLiteral("video"));
+        return;
+    }
+    const auto [fw, fh] = *fs;
+    const VideoView view = o ? o->view : VideoView{};
+    const Rect widget{static_cast<float>(c.r.x()), static_cast<float>(c.r.y()),
+                      static_cast<float>(c.r.width()), static_cast<float>(c.r.height())};
+    const Rect f = VideoView::fit(widget, fw, fh);
+    const QRectF fq(f.x, f.y, f.w, f.h);
+    const FrameRect v = view.visible(fw, fh);
+    // frame pixels -> screen, through the local view (the JPEG may lag behind it)
+    const auto sx = [&](double x) { return f.x + (x - v.x) / v.w * f.w; };
+    const auto sy = [&](double y) { return f.y + (y - v.y) / v.h * f.h; };
+    const QImage img = video_image(*c.state);
+    c.p.save();
+    c.p.setClipRect(fq);
+    if (!img.isNull()) {
+        const FrameRect s = shown_region(*c.state, fw, fh);
+        c.p.setRenderHint(QPainter::SmoothPixmapTransform, view.zoom < 4);
+        c.p.drawImage(QRectF(QPointF(sx(s.x), sy(s.y)), QPointF(sx(s.x + s.w), sy(s.y + s.h))),
+                      img);
+    }
+    if (view.zoom >= 8) { // the pixel grid
+        QColor g(128, 128, 128, 90);
+        c.p.setPen(QPen(g, 1));
+        for (double x = std::ceil(v.x); x <= v.x + v.w; x += 1)
+            c.p.drawLine(QPointF(sx(x), f.y), QPointF(sx(x), f.y + f.h));
+        for (double y = std::ceil(v.y); y <= v.y + v.h; y += 1)
+            c.p.drawLine(QPointF(f.x, sy(y)), QPointF(f.x + f.w, sy(y)));
+    }
+    if (o && o->roi) {
+        const FrameRect r = *o->roi;
+        c.p.setBrush(Qt::NoBrush);
+        c.p.setPen(QPen(c.accent(), normal));
+        c.p.drawRect(QRectF(QPointF(sx(r.x), sy(r.y)), QPointF(sx(r.x + r.w), sy(r.y + r.h))));
+    }
+    c.p.restore();
+    if (o && o->cursor) { // the inspector label beside the pointer, inside the widget
+        const std::string label = probe_label(*c.state);
+        if (!label.empty()) {
+            const QString t = QString::fromStdString(label);
+            const QFont font = c.font(10);
+            const QFontMetricsF m(font);
+            QRectF box(QPointF(o->cursor->x + 12, o->cursor->y + 12),
+                       QSizeF(m.horizontalAdvance(t) + 8, m.height() + 4));
+            if (box.right() > c.r.right())
+                box.moveRight(o->cursor->x - 4);
+            if (box.bottom() > c.r.bottom())
+                box.moveBottom(o->cursor->y - 4);
+            c.p.setBrush(QColor(0, 0, 0, 190));
+            c.p.setPen(Qt::NoPen);
+            c.p.drawRect(box);
+            c.p.setFont(font);
+            c.p.setPen(QColor(255, 255, 255));
+            c.p.drawText(box, Qt::AlignCenter, t);
+        }
+    }
+    frame(c, false);
+}
+
+} // namespace
+
+QImage video_image(const Value &state)
+{
+    const Value *jpeg = dict_get(state, "jpeg");
+    const BytesPtr *b = jpeg ? jpeg->get_if<BytesPtr>() : nullptr;
+    if (!b || !*b || (*b)->empty())
+        return {};
+    // the key: the hash of the frame bytes and the region it shows
+    std::size_t key = std::hash<std::string_view>{}(
+        std::string_view(reinterpret_cast<const char *>((*b)->data()), (*b)->size()));
+    if (const Value *v = dict_get(state, "view"))
+        key ^= std::hash<std::string>{}(to_string(*v)) + 0x9e3779b97f4a7c15ULL + (key << 6);
+    static std::vector<std::pair<std::size_t, QImage>> cache; // the newest last; a few entries
+    for (auto it = cache.begin(); it != cache.end(); ++it)
+        if (it->first == key) {
+            auto hit = *it;
+            cache.erase(it);
+            cache.push_back(hit);
+            return hit.second;
+        }
+    QImage img;
+    img.loadFromData((*b)->data(), static_cast<int>((*b)->size()), "JPEG");
+    cache.emplace_back(key, img);
+    if (cache.size() > 8)
+        cache.erase(cache.begin());
+    return img;
+}
+
 void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value *state,
-                 const Look &look, double zoom, double flash)
+                 const Look &look, double zoom, double flash, const VideoOverlay *video)
 {
     Ctx c{p, n, rect, state, look, zoom, flash};
     p.save();
@@ -867,8 +989,10 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
         draw_logic(c);
     else if (k == "note")
         draw_note(c);
+    else if (k == "video")
+        draw_video(c, video);
     else {
-        frame(c); // video and unknown kinds: a frame with the name
+        frame(c); // unknown kinds: a frame with the name
         c.text(c.r, QString::fromStdString(k));
     }
     if (const auto it = n.attrs.find("label"); it != n.attrs.end()) {

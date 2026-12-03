@@ -199,7 +199,7 @@ Python, плагины (C ABI), устройства, камеры и CV
 155-167 · 0.5k · 6. Итоговая оценка
 168-185 · 1.3k · Приложение. Заготовка `CLAUDE.md` для C++-дерева
 
-### qt-rewrite/golden/README.md · 61 lines · 4.2k chars · ≈1.5k tok
+### qt-rewrite/golden/README.md · 62 lines · 4.3k chars · ≈1.6k tok
 Золотые трассы: состав, генерация, check.sh, правила изменения эталона
 
 ### adr/0001-engine-client-separation.md · 96 lines · 5.5k chars · ≈2.0k tok
@@ -292,7 +292,7 @@ DreamSourceLab DSLogic Plus (логический анализатор)
 ### devices/ow18b.md · 30 lines · 1.6k chars · ≈0.6k tok
 OWON OW18B (BLE мультиметр)
 
-### nodes.md · 3119 lines · 69.6k chars · ≈24.8k tok
+### nodes.md · 3119 lines · 69.6k chars · ≈24.9k tok
 Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
 (entry ends at the next entry's start − 1)
 7-23 · Categories
@@ -311,4 +311,4 @@ OWON OW18B (BLE мультиметр)
 2732-2775 · time: delay@2736 metro@2757
 2776-3119 · ui: bar@2780 button@2792 chart@2810 display@2822 gauge@2834 histogram@2846 knob@2858 led@2877 logic@2889 menu@2901 message@2920 note@2940 number@2948 plot@2967 radio@2979 scope@2998 slider@3010 table@3029 textedit@3041 textlog@3059 toggle@3071 video@3091 xy@3109
 
-total: 28 files · 405.8k chars · ≈145k tok
+total: 28 files · 405.9k chars · ≈145k tok

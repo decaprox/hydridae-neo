@@ -128,6 +128,8 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
 {
     note_edit.reset();
     box_edit.reset(); // a press outside accepts or drops the editor: the view has done it already
+    if (video_press(pos, button))
+        return;
     if (button != Button::Left) {
         drag = {Drag::Kind::Pan, pos, pos, {}, {}, {}, ed_->view.offset};
         return;
@@ -256,6 +258,8 @@ void Canvas::commit_number_edit(const std::string &text)
 
 void Canvas::move(Vec2 pos)
 {
+    if (video_move(pos))
+        return;
     if (gesture_) {
         if (const auto v = gesture_->on_move(pos, false))
             ed_->session().widget_input(gesture_node_, *v);
@@ -293,6 +297,8 @@ void Canvas::move(Vec2 pos)
 
 void Canvas::release(Vec2 pos, Button button)
 {
+    if (video_release(pos, button))
+        return;
     if (button != Button::Left && drag.kind == Drag::Kind::Pan) {
         drag = {};
         return;
@@ -354,6 +360,8 @@ void Canvas::release(Vec2 pos, Button button)
 
 void Canvas::wheel(Vec2 pos, Vec2 delta, Mods mods)
 {
+    if (video_wheel(pos, delta, mods))
+        return;
     if (mods.ctrl) {
         ed_->view.zoom_at(pos, std::exp(delta.y * 0.0025f));
     } else if (mods.shift) {
@@ -362,6 +370,182 @@ void Canvas::wheel(Vec2 pos, Vec2 delta, Mods mods)
         ed_->view.offset.x -= delta.x;
         ed_->view.offset.y -= delta.y;
     }
+}
+
+// --- the `video` widget (06 §7, X-16) ---
+
+namespace {
+// not `Session::widget_input`: its local echo would stand for the widget state (the frame) until
+// the node answers
+void send_video_to(client::Session &s, NodeId id, Value v)
+{
+    s.req(protocol::req::WidgetInput{id, std::move(v)});
+}
+} // namespace
+
+const NodeView *Canvas::video_at(Vec2 pos, std::pair<double, double> *size) const
+{
+    if (!ed_->locked() || !ed_->session().can_operate())
+        return nullptr;
+    const auto &nodes = ed_->nodes();
+    const auto i = hit_node(nodes, ed_->view, pos);
+    if (!i || !nodes[*i].widget || *nodes[*i].widget != "video")
+        return nullptr;
+    const Value *st = ed_->session().widget_state(nodes[*i].id);
+    const auto fs = st ? frame_size(*st) : std::nullopt;
+    if (!fs)
+        return nullptr; // no frame yet: nothing to zoom, probe or draw on
+    *size = *fs;
+    return &nodes[*i];
+}
+
+bool Canvas::video_press(Vec2 pos, Button button)
+{
+    std::pair<double, double> fs;
+    const NodeView *n = video_at(pos, &fs);
+    if (!n)
+        return false;
+    if (button == Button::Middle || (button == Button::Left && space)) {
+        video_drag_ = VideoDrag{n->id, true, pos, {}, {}, fs};
+        return true;
+    }
+    if (button != Button::Left)
+        return false;
+    const auto at = videos[n->id].to_frame(pos, node_rect(*n, ed_->view), fs.first, fs.second);
+    if (at)
+        video_drag_ = VideoDrag{n->id, false, pos, *at, *at, fs};
+    return true;
+}
+
+bool Canvas::video_move(Vec2 pos)
+{
+    video_cursor_ = pos;
+    if (video_drag_) {
+        const NodeView *n = ed_->session().snapshot.node(video_drag_->node);
+        if (!n)
+            return video_drag_.reset(), true;
+        const Rect r = node_rect(*n, ed_->view);
+        const auto [fw, fh] = video_drag_->size;
+        VideoView &v = videos[n->id];
+        if (video_drag_->pan) {
+            v.pan({pos.x - video_drag_->last.x, pos.y - video_drag_->last.y}, r, fw, fh);
+            video_drag_->last = pos;
+            queue_view(n->id, video_drag_->size);
+        } else {
+            // the ROI corner follows the pointer, held inside the frame
+            const Rect f = VideoView::fit(r, fw, fh);
+            const Vec2 in{std::clamp(pos.x, f.x, f.x + f.w - 0.01f),
+                          std::clamp(pos.y, f.y, f.y + f.h - 0.01f)};
+            if (const auto at = v.to_frame(in, r, fw, fh))
+                video_drag_->b = *at;
+        }
+        return true;
+    }
+    std::pair<double, double> fs;
+    const NodeView *n = video_at(pos, &fs);
+    if (!n) {
+        video_hover_.reset();
+        return false;
+    }
+    video_hover_ = n->id;
+    if (const auto at = videos[n->id].to_frame(pos, node_rect(*n, ed_->view), fs.first, fs.second))
+        queue_probe(n->id, *at);
+    hover.reset();
+    return true;
+}
+
+bool Canvas::video_release(Vec2 pos, Button button)
+{
+    if (!video_drag_)
+        return false;
+    const VideoDrag d = *video_drag_;
+    if (d.pan) {
+        if (button == Button::Middle || button == Button::Left)
+            video_drag_.reset();
+        return true;
+    }
+    if (button != Button::Left)
+        return true;
+    video_drag_.reset();
+    video_move(pos); // the hover and the probe of where it ends
+    const auto [fw, fh] = d.size;
+    const double x0 = std::floor(std::min(d.a.x, d.b.x)), y0 = std::floor(std::min(d.a.y, d.b.y));
+    const double x1 = std::min(static_cast<double>(std::ceil(std::max(d.a.x, d.b.x))), fw);
+    const double y1 = std::min(static_cast<double>(std::ceil(std::max(d.a.y, d.b.y))), fh);
+    if (x1 - x0 < 3 || y1 - y0 < 3)
+        return true; // a click, or a rectangle under 3x3 frame pixels
+    const auto i = [](double x) { return Value::from(static_cast<std::int64_t>(x)); };
+    send_video_to(ed_->session(), d.node, Value::list({i(x0), i(y0), i(x1 - x0), i(y1 - y0)}));
+    return true;
+}
+
+bool Canvas::video_wheel(Vec2 pos, Vec2 delta, Mods mods)
+{
+    std::pair<double, double> fs;
+    const NodeView *n = video_at(pos, &fs);
+    if (!n)
+        return false;
+    // `up` (the wheel away from the user) zooms in; Canvas gets it negated without Ctrl
+    const float up = mods.ctrl ? delta.y : -delta.y;
+    VideoView &v = videos[n->id];
+    const double before = v.zoom;
+    v.zoom_at(pos, std::exp(static_cast<double>(up) * 0.005), node_rect(*n, ed_->view), fs.first,
+              fs.second);
+    if (v.zoom != before)
+        queue_view(n->id, fs);
+    return true;
+}
+
+void Canvas::queue_view(NodeId id, std::pair<double, double> size)
+{
+    const Value v =
+        Value::dict({{Symbol::intern("view"), videos[id].view_value(size.first, size.second)}});
+    if (view_throttle_.allow(clock())) {
+        pending_view_.reset();
+        send_video_to(ed_->session(), id, v);
+    } else {
+        pending_view_ = {id, v};
+    }
+}
+
+void Canvas::queue_probe(NodeId id, Vec2 at)
+{
+    const auto i = [](float x) { return Value::from(static_cast<std::int64_t>(std::floor(x))); };
+    const Value v = Value::dict({{Symbol::intern("probe"), Value::list({i(at.x), i(at.y)})}});
+    if (probe_throttle_.allow(clock())) {
+        pending_probe_.reset();
+        send_video_to(ed_->session(), id, v);
+    } else {
+        pending_probe_ = {id, v};
+    }
+}
+
+void Canvas::flush_video()
+{
+    const auto now = clock();
+    if (pending_view_ && view_throttle_.allow(now)) {
+        const auto [id, v] = *std::exchange(pending_view_, std::nullopt);
+        send_video_to(ed_->session(), id, v);
+    }
+    if (pending_probe_ && probe_throttle_.allow(now)) {
+        const auto [id, v] = *std::exchange(pending_probe_, std::nullopt);
+        send_video_to(ed_->session(), id, v);
+    }
+}
+
+VideoOverlay Canvas::video_overlay(NodeId id) const
+{
+    VideoOverlay o;
+    if (const auto it = videos.find(id); it != videos.end())
+        o.view = it->second;
+    if (video_hover_ == id && !(video_drag_ && video_drag_->pan))
+        o.cursor = video_cursor_;
+    if (video_drag_ && !video_drag_->pan && video_drag_->node == id) {
+        const Vec2 a = video_drag_->a, b = video_drag_->b;
+        o.roi = FrameRect{std::min(a.x, b.x), std::min(a.y, b.y), std::fabs(b.x - a.x),
+                          std::fabs(b.y - a.y)};
+    }
+    return o;
 }
 
 bool Canvas::key(Key k, Mods mods, Vec2 cursor)

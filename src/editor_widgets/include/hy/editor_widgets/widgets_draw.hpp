@@ -14,6 +14,7 @@
 #include <QTextDocument>
 
 #include "hy/editor_core/look.hpp"
+#include "hy/editor_core/video_view.hpp"
 #include "hy/protocol/messages.hpp"
 
 namespace hy::editor_widgets {
@@ -21,9 +22,15 @@ namespace hy::editor_widgets {
 /// Draws the widget `n` into `rect`. `state` is the engine's value for it (nullptr: none yet);
 /// `zoom` scales the text (lines keep the widths of the drawing, M13-00 §4.12.1); `flash` (0..1)
 /// lights a button that has just fired (see `FlashTracker`). A selected widget looks the same: its
-/// dimensions are drawn by the view.
+/// dimensions are drawn by the view. `video` (a `video` widget only): the local zoom and pan, the
+/// pointer of the pixel inspector and the ROI being drawn (nullptr: the whole frame, nothing else).
 void draw_widget(QPainter &p, const protocol::NodeView &n, const QRectF &rect, const Value *state,
-                 const editor::Look &look, double zoom, double flash = 0);
+                 const editor::Look &look, double zoom, double flash = 0,
+                 const editor::VideoOverlay *video = nullptr);
+
+/// The JPEG of a `video` state decoded (cached by the frame hash and its `view`; a null image
+/// without one). Public for the tests.
+QImage video_image(const Value &state);
 
 /// A note as it lies on the panel (M12-05): only the text, in the colour of its `@tone`, inset by
 /// `note_pad_x`/`note_pad_y` panel units; no frame (a selected note gets dimensions from the view).

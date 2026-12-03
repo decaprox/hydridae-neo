@@ -62,12 +62,14 @@ protected:
     void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
+    void keyReleaseEvent(QKeyEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dragMoveEvent(QDragMoveEvent *) override;
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 
 private:
+    bool video_flush_armed_ = false; // a flush of held-back `video` messages is scheduled
     void open_box_editor();
     void open_note_editor();
     void close_note_editor(bool accept);

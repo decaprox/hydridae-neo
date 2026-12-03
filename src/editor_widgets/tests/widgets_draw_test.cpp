@@ -1,4 +1,5 @@
 // Every widget kind painted with a state: not blank, and the state shows in the pixels.
+#include <QBuffer>
 #include <QImage>
 #include <QPainter>
 #include <QtTest/QtTest>
@@ -375,6 +376,65 @@ private Q_SLOTS:
         const Value v = Value::from(3.14159);
         QVERIFY(lit(paint(widget("display", u), &v, {110, 36}),
                     paint(widget("display"), &v, {110, 36})) > 20);
+    }
+
+    // M6-01: the video widget draws the JPEG of its region, a pixel grid from 8x, the inspector
+    // label and the ROI being drawn
+    void video()
+    {
+        QImage src(64, 48, QImage::Format_RGB888);
+        src.fill(QColor(200, 30, 30));
+        QByteArray jpg;
+        QBuffer buf(&jpg);
+        buf.open(QIODevice::WriteOnly);
+        QVERIFY(src.save(&buf, "JPEG", 90));
+        const auto i = [](std::int64_t x) { return Value::from(x); };
+        std::map<Symbol, Value> d{{Symbol::intern("jpeg"),
+                                   Value::bytes(std::vector<std::uint8_t>(jpg.begin(), jpg.end()))},
+                                  {Symbol::intern("w"), i(64)},
+                                  {Symbol::intern("h"), i(48)}};
+        const Value whole = Value::dict(d);
+        const QImage decoded = video_image(whole);
+        QCOMPARE(decoded.size(), QSize(64, 48));
+        QVERIFY(video_image(whole) == decoded); // from the cache
+        QVERIFY(video_image(Value::bang()).isNull());
+
+        const auto n = widget("video");
+        const QImage plain = paint(n, &whole, {320, 240});
+        const QColor mid = plain.pixelColor(170, 130);
+        QVERIFY(mid.red() > 150 && mid.green() < 80); // the frame fills the widget
+
+        VideoOverlay o;
+        o.view.zoom_at({170, 130}, 10, {10, 10, 320, 240}, 64, 48); // the grid from 8x
+        d[Symbol::intern("view")] = Value::list({i(29), i(21), i(6), i(5)});
+        d[Symbol::intern("probe")] =
+            Value::dict({{Symbol::intern("x"), i(31)},
+                         {Symbol::intern("y"), i(23)},
+                         {Symbol::intern("px"), Value::list({i(30), i(30), i(200)})}});
+        const Value zoomed = Value::dict(d);
+        const auto draw = [&](const VideoOverlay *ov) {
+            QImage img(340, 260, QImage::Format_ARGB32);
+            img.fill(Qt::black);
+            QPainter p(&img);
+            draw_widget(p, n, QRectF(10, 10, 320, 240), &zoomed, Look::dark(), 1.0, 0, ov);
+            return img;
+        };
+        const QImage gridded = draw(&o);
+        VideoOverlay low = o;
+        low.view.zoom = 4;
+        QVERIFY(lit(gridded, draw(&low)) > 200); // the grid lines
+        o.cursor = Vec2{100, 100};
+        const QImage labelled = draw(&o);
+        int white = 0; // the label: white text on a dark box below and right of the pointer
+        for (int y = 100; y < 140; ++y)
+            for (int x = 100; x < 330; ++x)
+                white += labelled.pixelColor(x, y).lightness() > 220;
+        QVERIFY(white > 20);
+        QCOMPARE(QString::fromStdString(probe_label(zoomed)),
+                 QStringLiteral("31 23 \u00b7 30 30 200"));
+        o.cursor.reset();
+        o.roi = FrameRect{29, 21, 3, 3};
+        QVERIFY(lit(draw(&o), gridded) > 30);
     }
 };
 

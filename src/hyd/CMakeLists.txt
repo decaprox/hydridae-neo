@@ -66,12 +66,17 @@ if(BUILD_TESTING)
   if(TARGET hy_python)
     set(_hyd_golden_skip "")
   endif()
+  set(_hyd_golden_skip_ids "")
+  if(NOT TARGET hy_cv)
+    set(_hyd_golden_skip_ids "help/video") # the `video` node is in hy::cv
+  endif()
   # The Rust oracle's golden traces against this build (08 §3): only the entries listed in
   # golden/passing-cpp.txt (the list grows with the stages; the full corpus is the M3+ goal).
   find_program(HY_BASH bash)
   if(HY_BASH)
     add_test(NAME hyd.golden
       COMMAND ${CMAKE_COMMAND} -E env "HYD=$<TARGET_FILE:hyd>" "SKIP=${_hyd_golden_skip}"
+              "SKIP_IDS=${_hyd_golden_skip_ids}"
               "LIST=${CMAKE_SOURCE_DIR}/docs/qt-rewrite/golden/passing-cpp.txt"
               ${HY_BASH} ${CMAKE_SOURCE_DIR}/docs/qt-rewrite/golden/check.sh
       WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

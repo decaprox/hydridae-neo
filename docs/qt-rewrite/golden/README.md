@@ -35,6 +35,7 @@ hyd trace PATCH --until UNTIL_MS --wall-base 0 --lib libs --lib examples/libs [-
 cargo build -p hyd
 docs/qt-rewrite/golden/check.sh                                                   # Rust: 103 passed
 HYD=build/dev/hyd SKIP=needs-python docs/qt-rewrite/golden/check.sh           # C++ без Python
+HYD=build/core-only/bin/hyd SKIP=needs-python SKIP_IDS=help/video docs/qt-rewrite/golden/check.sh  # C++ без Python и без hy::cv
 ```
 
 `check.sh` печатает `DIFF <id>` и начало `diff -u` для каждой расходящейся записи и возвращает код 1, если расхождения есть. Это задание CI `conformance` ([01 §9](../01-architecture.md)).
