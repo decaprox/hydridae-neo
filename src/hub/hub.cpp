@@ -857,6 +857,8 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return res::Choices{r.type, e.registry().choices(r.type)};
             } else if constexpr (std::same_as<T, req::ReadPatch>) {
                 return read_patch(r.path);
+            } else if constexpr (std::same_as<T, req::ListDir>) {
+                return list_dir(r.dir);
             } else {
                 static_assert(std::same_as<T, req::TakeLock>);
                 if (editor_)
@@ -976,6 +978,42 @@ std::expected<Response, std::string> Hub::read_patch(const std::string &path) co
     if (!in && !in.eof())
         return std::unexpected(path + ": cannot read");
     return res::PatchText{path, std::move(text)};
+}
+
+std::expected<Response, std::string> Hub::list_dir(const std::string &dir) const
+{
+    auto full = resolve(dir);
+    if (!full)
+        return std::unexpected(full.error());
+    std::error_code ec;
+    fs::directory_iterator it(*full, ec);
+    if (ec)
+        return std::unexpected(dir + ": " + ec.message());
+    res::Dir out;
+    out.dir = dir;
+    for (const fs::directory_entry &ent : it) {
+        const std::string name = ent.path().filename().string();
+        if (name.starts_with('.'))
+            continue;
+        std::error_code tec;
+        res::DirEntry e;
+        e.name = name;
+        e.is_dir = ent.is_directory(tec);
+        if (!e.is_dir)
+            e.size = static_cast<std::uint64_t>(ent.file_size(tec));
+        tec.clear();
+        const auto t = ent.last_write_time(tec);
+        if (!tec)
+            e.modified =
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::clock_cast<std::chrono::system_clock>(t).time_since_epoch())
+                    .count();
+        out.entries.push_back(std::move(e));
+    }
+    std::ranges::sort(out.entries, [](const res::DirEntry &a, const res::DirEntry &b) {
+        return std::pair(!a.is_dir, a.name) < std::pair(!b.is_dir, b.name);
+    });
+    return out;
 }
 
 std::expected<Response, std::string> Hub::list_files(const std::string &dir) const

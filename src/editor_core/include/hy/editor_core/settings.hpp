@@ -40,6 +40,9 @@ struct Settings
     /// Floating windows by id ("palette", "inspector", "log"…). A new optional key, written last
     /// and only when not empty; the Rust editor ignores it.
     std::map<std::string, WindowLayout> layout;
+    /// The folders bookmarked in the file dialog (paths under the engine's root). A new optional
+    /// key, written last and only when not empty.
+    std::vector<std::string> bookmarks;
 
     /// `$XDG_CONFIG_HOME/hydridae/editor.json`; `~/.config` when the variable is empty or relative.
     static std::filesystem::path default_path();

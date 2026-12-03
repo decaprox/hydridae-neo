@@ -75,6 +75,14 @@ void Session::ask_choices(const std::string &type)
         req(req::ListChoices{type});
 }
 
+void Session::ask_dir(const std::string &dir)
+{
+    if (supports_panel_batch())
+        req(req::ListDir{dir});
+    else
+        request(req::ListFiles{dir}, Pending{Pending::Kind::Files});
+}
+
 void Session::ask_patch(const std::string &path)
 {
     if (supports_panel_batch() && !patch_texts.contains(path))
@@ -245,6 +253,8 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     } else if (auto *fs = std::get_if<res::Files>(&result)) {
         listings.insert_or_assign(fs->dir, fs->entries);
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};
+    } else if (auto *d = std::get_if<res::Dir>(&result)) {
+        dirs.insert_or_assign(std::move(d->dir), std::move(d->entries));
     } else if (auto *pt = std::get_if<res::PatchText>(&result)) {
         patch_texts.insert_or_assign(std::move(pt->path), std::move(pt->json));
     } else if (auto *ch = std::get_if<res::Choices>(&result)) {

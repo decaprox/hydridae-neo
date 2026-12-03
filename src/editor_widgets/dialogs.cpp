@@ -4,9 +4,11 @@
 
 #include "hy/editor_widgets/patch_preview.hpp"
 
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QToolButton>
@@ -66,61 +68,131 @@ void DevicesWindow::refresh()
     }
 }
 
+namespace {
+QString size_text(std::uint64_t n)
+{
+    if (n < 1024)
+        return QStringLiteral("%1 B").arg(n);
+    if (n < 1024 * 1024)
+        return QStringLiteral("%1 KB").arg(static_cast<double>(n) / 1024.0, 0, 'f', 1);
+    return QStringLiteral("%1 MB").arg(static_cast<double>(n) / (1024.0 * 1024.0), 0, 'f', 1);
+}
+bool is_patch(const QString &name)
+{
+    return name.endsWith(QStringLiteral(".hyp"));
+}
+} // namespace
+
 FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint)
     , s_(&session)
     , saving_(saving)
     , title_(new QLabel(saving ? QStringLiteral("Save as") : QStringLiteral("Open"), this))
-    , crumbs_(new QWidget(this))
-    , tree_(new QTreeWidget(this))
-    , list_(new QListWidget(this))
+    , back_button_(new QToolButton(this))
+    , forward_button_(new QToolButton(this))
+    , up_button_(new QToolButton(this))
+    , path_(new QLineEdit(this))
+    , places_(new QListWidget(this))
+    , files_(new QTreeWidget(this))
     , name_(new QLineEdit(this))
+    , filter_(new QComboBox(this))
     , preview_(new PatchPreview(this))
     , caption_(new QLabel(this))
 {
     setObjectName(QStringLiteral("filedialog"));
     setAttribute(Qt::WA_StyledBackground, true);
     setWindowTitle(title_->text());
-    resize(980, 560);
+    resize(1040, 600);
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(14, 10, 14, 12);
-    // the title (the window is dragged by it) and the path as buttons
-    auto *head = new QHBoxLayout();
+    lay->setSpacing(8);
+    // the title (the window has no frame: it is dragged by it)
     QFont bold = title_->font();
     bold.setBold(true);
     title_->setFont(bold);
     title_->setCursor(Qt::SizeAllCursor);
     title_->installEventFilter(this);
-    head->addWidget(title_);
-    head->addSpacing(16);
-    new QHBoxLayout(crumbs_);
-    crumbs_->layout()->setContentsMargins(0, 0, 0, 0);
-    crumbs_->layout()->setSpacing(0);
-    head->addWidget(crumbs_, 1);
-    auto *up = new QPushButton(QStringLiteral("Up"), this);
-    connect(up, &QPushButton::clicked, this, [this] {
-        if (!dir_.isEmpty() && dir_ != QStringLiteral("."))
+    lay->addWidget(title_);
+    // back, forward, up, the path
+    auto *nav = new QHBoxLayout();
+    back_button_->setText(QStringLiteral("‹"));
+    back_button_->setToolTip(QStringLiteral("Back"));
+    forward_button_->setText(QStringLiteral("›"));
+    forward_button_->setToolTip(QStringLiteral("Forward"));
+    up_button_->setText(QStringLiteral("↑"));
+    up_button_->setToolTip(QStringLiteral("Up"));
+    for (QToolButton *b : {back_button_, forward_button_, up_button_}) {
+        b->setFixedWidth(28);
+        nav->addWidget(b);
+    }
+    connect(back_button_, &QToolButton::clicked, this, [this] {
+        if (back_.empty())
+            return;
+        forward_.push_back(dir_);
+        const QString d = back_.back();
+        back_.pop_back();
+        visit(d, false);
+    });
+    connect(forward_button_, &QToolButton::clicked, this, [this] {
+        if (forward_.empty())
+            return;
+        back_.push_back(dir_);
+        const QString d = forward_.back();
+        forward_.pop_back();
+        visit(d, false);
+    });
+    connect(up_button_, &QToolButton::clicked, this, [this] {
+        if (!dir_.isEmpty())
             go_to(q(parent_dir(dir_.toStdString())));
     });
-    head->addWidget(up);
-    lay->addLayout(head);
-    // the folders, what is in the current one, the picture of the patch under the cursor
+    nav->addWidget(path_, 1);
+    connect(path_, &QLineEdit::returnPressed, this, [this] {
+        QString d = path_->text().trimmed();
+        while (d.startsWith(QLatin1Char('/')))
+            d.remove(0, 1);
+        go_to(d);
+    });
+    lay->addLayout(nav);
+    // the places, the files, the picture
     auto *row = new QHBoxLayout();
-    tree_->setHeaderHidden(true);
-    tree_->setColumnCount(1);
-    auto *root = new QTreeWidgetItem(tree_, {QStringLiteral("root")});
-    root->setData(0, Qt::UserRole, QStringLiteral("."));
-    root->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
-    connect(tree_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *i) {
-        ask_listing(i->data(0, Qt::UserRole).toString());
-        fill_tree(i);
+    auto *left = new QVBoxLayout();
+    places_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(places_, &QListWidget::itemClicked, this,
+            [this](QListWidgetItem *i) { go_to(i->data(Qt::UserRole).toString()); });
+    connect(places_, &QListWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+        QListWidgetItem *i = places_->itemAt(at);
+        if (!i || i->data(Qt::UserRole + 1).toBool() == false)
+            return; // the root stays
+        QMenu menu(this);
+        menu.addAction(QStringLiteral("Remove bookmark"), this, [this, i] {
+            const std::string d = i->data(Qt::UserRole).toString().toStdString();
+            std::erase(bookmarks_, d);
+            fill_places();
+        });
+        menu.exec(places_->viewport()->mapToGlobal(at));
     });
-    connect(tree_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *i, int) {
-        const QString d = i->data(0, Qt::UserRole).toString();
-        go_to(d == QStringLiteral(".") ? QString() : d);
-    });
-    row->addWidget(tree_, 2);
-    row->addWidget(list_, 3);
+    left->addWidget(places_, 1);
+    auto *add = new QPushButton(QStringLiteral("+ Bookmark"), this);
+    connect(add, &QPushButton::clicked, this, [this] { add_bookmark(); });
+    left->addWidget(add);
+    row->addLayout(left, 2);
+    files_->setColumnCount(3);
+    files_->setHeaderLabels(
+        {QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Modified")});
+    files_->setRootIsDecorated(false);
+    files_->setUniformRowHeights(true);
+    files_->setAllColumnsShowFocus(true);
+    files_->header()->setStretchLastSection(false);
+    files_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    files_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    files_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    connect(files_, &QTreeWidget::itemDoubleClicked, this,
+            [this](QTreeWidgetItem *i, int) { activate(i); });
+    connect(files_, &QTreeWidget::itemActivated, this,
+            [this](QTreeWidgetItem *i, int) { activate(i); });
+    connect(files_, &QTreeWidget::currentItemChanged, this,
+            [this](QTreeWidgetItem *i, QTreeWidgetItem *) { show_preview(i); });
+    row->addWidget(files_, 5);
     auto *right = new QVBoxLayout();
     right->addWidget(preview_, 1);
     caption_->setObjectName(QStringLiteral("weak"));
@@ -128,32 +200,26 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     right->addWidget(caption_);
     row->addLayout(right, 5);
     lay->addLayout(row, 1);
-    name_->setPlaceholderText(QStringLiteral("file name (.hyp)"));
-    if (saving)
-        lay->addWidget(name_);
-    else
-        name_->hide();
+    // the name, the filter, the buttons
+    auto *bottom = new QHBoxLayout();
+    bottom->addWidget(new QLabel(QStringLiteral("Name:"), this));
+    name_->setPlaceholderText(saving ? QStringLiteral("file name (.hyp)") : QString());
+    bottom->addWidget(name_, 1);
+    filter_->addItems({QStringLiteral("All files"), QStringLiteral("Patches (*.hyp)")});
+    connect(filter_, &QComboBox::currentIndexChanged, this, [this](int) { fill_files(); });
+    bottom->addWidget(filter_);
     auto *buttons = new QDialogButtonBox(this);
     auto *ok = buttons->addButton(saving ? QStringLiteral("Save") : QStringLiteral("Open"),
                                   QDialogButtonBox::AcceptRole);
     buttons->addButton(QDialogButtonBox::Cancel);
     ok->setDefault(true);
-    lay->addWidget(buttons);
+    bottom->addWidget(buttons);
+    lay->addLayout(bottom);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(list_, &QListWidget::itemDoubleClicked, this,
-            [this](QListWidgetItem *i) { activate(i); });
-    connect(list_, &QListWidget::itemActivated, this, [this](QListWidgetItem *i) { activate(i); });
-    connect(list_, &QListWidget::currentItemChanged, this,
-            [this](QListWidgetItem *i, QListWidgetItem *) { show_preview(i); });
-    connect(ok, &QPushButton::clicked, this, [this] {
-        if (saving_)
-            accept_name();
-        else if (list_->currentItem())
-            activate(list_->currentItem());
-    });
+    connect(ok, &QPushButton::clicked, this, [this] { accept_name(); });
     connect(name_, &QLineEdit::returnPressed, this, [this] { accept_name(); });
+    fill_places();
     go_to(QString());
-    root->setExpanded(true);
 }
 
 void FileDialog::set_look(const editor::Look &look)
@@ -164,6 +230,36 @@ void FileDialog::set_look(const editor::Look &look)
     setStyleSheet(QStringLiteral("#filedialog { background: %1; border: none; "
                                  "border-top: 2px solid %2; border-bottom: 2px solid %2; }")
                       .arg(c(look.panel), c(look.rule)));
+}
+
+void FileDialog::set_bookmarks(std::vector<std::string> b)
+{
+    bookmarks_ = std::move(b);
+    fill_places();
+}
+
+void FileDialog::add_bookmark()
+{
+    const std::string d = dir_.toStdString();
+    if (!dir_.isEmpty() && std::ranges::find(bookmarks_, d) == bookmarks_.end()) {
+        bookmarks_.push_back(d);
+        fill_places();
+    }
+}
+
+void FileDialog::fill_places()
+{
+    places_->clear();
+    auto *root = new QListWidgetItem(QStringLiteral("Root"), places_);
+    root->setData(Qt::UserRole, QString());
+    root->setData(Qt::UserRole + 1, false);
+    for (const std::string &b : bookmarks_) {
+        const QString d = q(b);
+        auto *i = new QListWidgetItem(d.section(QLatin1Char('/'), -1), places_);
+        i->setToolTip(d);
+        i->setData(Qt::UserRole, d);
+        i->setData(Qt::UserRole + 1, true);
+    }
 }
 
 bool FileDialog::eventFilter(QObject *o, QEvent *e)
@@ -186,117 +282,65 @@ bool FileDialog::eventFilter(QObject *o, QEvent *e)
     return QDialog::eventFilter(o, e);
 }
 
-void FileDialog::ask_listing(const QString &dir)
-{
-    s_->request(protocol::req::ListFiles{dir.isEmpty() ? "." : dir.toStdString()},
-                client::Pending{client::Pending::Kind::Files});
-}
-
 void FileDialog::go_to(const QString &dir)
 {
-    dir_ = dir == QStringLiteral(".") ? QString() : dir;
-    shown_.erase(dir_); // shown again when its (fresh) listing comes
-    ask_listing(dir_);
-    update_crumbs();
-    fill_list();
-    if (QTreeWidgetItem *i = tree_item(dir_.isEmpty() ? QStringLiteral(".") : dir_)) {
-        tree_->setCurrentItem(i);
-        i->setExpanded(true);
-    }
+    visit(dir == QStringLiteral(".") ? QString() : dir, true);
 }
 
-void FileDialog::update_crumbs()
+void FileDialog::visit(const QString &dir, bool record)
 {
-    QLayout *l = crumbs_->layout();
-    while (QLayoutItem *it = l->takeAt(0)) {
-        delete it->widget();
-        delete it;
+    if (record && dir != dir_) {
+        back_.push_back(dir_);
+        forward_.clear();
     }
-    QStringList parts{QStringLiteral("root")};
-    if (!dir_.isEmpty())
-        parts += dir_.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    for (int i = 0; i < parts.size(); ++i) {
-        if (i > 0)
-            l->addWidget(new QLabel(QStringLiteral(" › "), crumbs_));
-        auto *b = new QToolButton(crumbs_);
-        b->setText(parts[i]);
-        b->setObjectName(QStringLiteral("crumb"));
-        const QString target = i == 0 ? QString() : parts.mid(1, i).join(QLatin1Char('/'));
-        connect(b, &QToolButton::clicked, this, [this, target] { go_to(target); });
-        l->addWidget(b);
-    }
-    static_cast<QHBoxLayout *>(l)->addStretch(1);
+    dir_ = dir;
+    path_->setText(QStringLiteral("/") + dir_);
+    back_button_->setEnabled(!back_.empty());
+    forward_button_->setEnabled(!forward_.empty());
+    up_button_->setEnabled(!dir_.isEmpty());
+    shown_dir_ = QStringLiteral("\x01"); // anything: the list is made again when the answer comes
+    s_->ask_dir(dir_.isEmpty() ? "." : dir_.toStdString());
+    fill_files();
 }
 
-QTreeWidgetItem *FileDialog::tree_item(const QString &dir) const
-{
-    QList<QTreeWidgetItem *> todo{tree_->topLevelItem(0)};
-    while (!todo.isEmpty()) {
-        QTreeWidgetItem *i = todo.takeFirst();
-        if (!i)
-            continue;
-        if (i->data(0, Qt::UserRole).toString() == dir)
-            return i;
-        for (int k = 0; k < i->childCount(); ++k)
-            todo.push_back(i->child(k));
-    }
-    return nullptr;
-}
-
-void FileDialog::fill_tree(QTreeWidgetItem *item)
-{
-    const QString dir = item->data(0, Qt::UserRole).toString();
-    const auto it = s_->listings.find(dir.toStdString());
-    if (it == s_->listings.end())
-        return;
-    QStringList have;
-    for (int k = 0; k < item->childCount(); ++k)
-        have << item->child(k)->text(0);
-    QStringList want;
-    for (const protocol::FileEntry &e : it->second)
-        if (e.is_dir)
-            want << q(e.name);
-    if (have == want)
-        return;
-    qDeleteAll(item->takeChildren());
-    for (const QString &name : want) {
-        auto *c = new QTreeWidgetItem(item, {name});
-        c->setData(0, Qt::UserRole,
-                   dir == QStringLiteral(".")
-                       ? name
-                       : q(join_path(dir.toStdString(), name.toStdString())));
-        c->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
-    }
-    if (want.isEmpty())
-        item->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicator);
-}
-
-void FileDialog::fill_list()
+void FileDialog::fill_files()
 {
     const std::string key = dir_.isEmpty() ? "." : dir_.toStdString();
-    const auto it = s_->listings.find(key);
-    if (it == s_->listings.end())
+    std::vector<protocol::res::DirEntry> entries;
+    if (const auto it = s_->dirs.find(key); it != s_->dirs.end())
+        entries = it->second;
+    else if (const auto old = s_->listings.find(key); old != s_->listings.end())
+        for (const protocol::FileEntry &f : old->second) // an engine without X-32
+            entries.push_back({f.name, f.is_dir, 0, 0});
+    else
         return;
-    if (const auto was = shown_.find(dir_); was != shown_.end() && was->second == it->second)
+    if (shown_dir_ == dir_ && shown_ == entries && shown_filter_ == filter_->currentIndex())
         return; // nothing new: the cursor stays where it is
-    shown_.insert_or_assign(dir_, it->second);
-    list_->clear();
-    if (!dir_.isEmpty()) {
-        auto *upi = new QListWidgetItem(QStringLiteral(".."));
-        upi->setData(Qt::UserRole, true);
-        upi->setData(Qt::UserRole + 1, q(parent_dir(dir_.toStdString())));
-        list_->addItem(upi);
+    shown_dir_ = dir_;
+    shown_ = entries;
+    shown_filter_ = filter_->currentIndex();
+    files_->clear();
+    const bool only_patches = filter_->currentIndex() == 1;
+    for (const protocol::res::DirEntry &e : entries) {
+        const QString name = q(e.name);
+        if (only_patches && !e.is_dir && !is_patch(name))
+            continue;
+        auto *item = new QTreeWidgetItem(files_);
+        item->setText(0, e.is_dir ? name + QStringLiteral("/") : name);
+        item->setText(1, e.is_dir ? QString() : size_text(e.size));
+        item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+        item->setText(2, e.modified > 0 ? QDateTime::fromSecsSinceEpoch(e.modified)
+                                              .toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                                        : QString());
+        item->setData(0, Qt::UserRole, e.is_dir);
+        item->setData(0, Qt::UserRole + 1, q(join_path(dir_.toStdString(), e.name)));
+        if (!e.is_dir && !is_patch(name)) // a file that is not a patch: shown, not opened
+            for (int c = 0; c < 3; ++c)
+                item->setForeground(c, palette().color(QPalette::PlaceholderText));
     }
-    for (const protocol::FileEntry &e : it->second) {
-        auto *item = new QListWidgetItem((e.is_dir ? QStringLiteral("▸ ") : QString()) + q(e.name));
-        item->setData(Qt::UserRole, e.is_dir);
-        item->setData(Qt::UserRole + 1, q(join_path(dir_.toStdString(), e.name)));
-        list_->addItem(item);
-    }
-    // the first patch is pictured at once
-    for (int r = 0; r < list_->count(); ++r)
-        if (!list_->item(r)->data(Qt::UserRole).toBool()) {
-            list_->setCurrentRow(r);
+    for (int r = 0; r < files_->topLevelItemCount(); ++r) // the first patch is pictured at once
+        if (is_patch(files_->topLevelItem(r)->text(0))) {
+            files_->setCurrentItem(files_->topLevelItem(r));
             break;
         }
 }
@@ -304,32 +348,26 @@ void FileDialog::fill_list()
 void FileDialog::refresh()
 {
     update_preview(); // the text of the patch under the cursor may have arrived
-    fill_list();
-    // the folders opened in the tree whose listings came
-    QList<QTreeWidgetItem *> todo{tree_->topLevelItem(0)};
-    while (!todo.isEmpty()) {
-        QTreeWidgetItem *i = todo.takeFirst();
-        if (!i || !i->isExpanded())
-            continue;
-        fill_tree(i);
-        for (int k = 0; k < i->childCount(); ++k)
-            todo.push_back(i->child(k));
-    }
+    fill_files();
     s_->files.reset();
 }
 
-void FileDialog::show_preview(QListWidgetItem *item)
+void FileDialog::show_preview(QTreeWidgetItem *item)
 {
     preview_shown_.clear();
-    if (!item || item->data(Qt::UserRole).toBool()) { // a directory: nothing to picture
+    if (!item || item->data(0, Qt::UserRole).toBool()) { // a folder: nothing to picture
         preview_->clear();
         caption_->clear();
         return;
     }
-    const QString path = item->data(Qt::UserRole + 1).toString();
+    const QString path = item->data(0, Qt::UserRole + 1).toString();
+    name_->setText(path.section(QLatin1Char('/'), -1));
+    if (!is_patch(path)) {
+        preview_->clear();
+        caption_->setText(QStringLiteral("not a patch"));
+        return;
+    }
     preview_shown_ = path;
-    if (saving_)
-        name_->setText(path.section(QLatin1Char('/'), -1));
     s_->ask_patch(path.toStdString());
     update_preview();
 }
@@ -351,29 +389,34 @@ void FileDialog::update_preview()
     caption_->setText(preview_->caption());
 }
 
-void FileDialog::activate(QListWidgetItem *item)
+void FileDialog::activate(QTreeWidgetItem *item)
 {
-    const QString target = item->data(Qt::UserRole + 1).toString();
-    if (item->data(Qt::UserRole).toBool()) {
+    if (!item)
+        return;
+    const QString target = item->data(0, Qt::UserRole + 1).toString();
+    if (item->data(0, Qt::UserRole).toBool()) {
         go_to(target);
         return;
     }
-    if (saving_) {
-        name_->setText(target);
-        return;
-    }
-    path_ = target;
+    if (!saving_ && !is_patch(target))
+        return; // only a patch opens
+    path_out_ = target;
     accept();
 }
 
 void FileDialog::accept_name()
 {
-    if (name_->text().trimmed().isEmpty())
-        return;
     QString name = name_->text().trimmed();
-    if (!name.contains(QLatin1Char('.')))
+    if (name.isEmpty()) {
+        if (!saving_ && files_->currentItem())
+            activate(files_->currentItem());
+        return;
+    }
+    if (saving_ && !name.contains(QLatin1Char('.')))
         name += QStringLiteral(".hyp"); // the patch extension when none is given
-    path_ = q(join_path(dir_.toStdString(), name.toStdString()));
+    if (!saving_ && !is_patch(name))
+        return;
+    path_out_ = q(join_path(dir_.toStdString(), name.toStdString()));
     accept();
 }
 

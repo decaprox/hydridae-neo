@@ -449,6 +449,7 @@ QString MainWindow::ask_path(bool saving)
         return {};
     FileDialog dlg(*session_, saving, this);
     dlg.set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+    dlg.set_bookmarks(settings_.bookmarks);
     // the listing comes from the engine: poll until it has arrived
     QTimer pump;
     connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
@@ -456,7 +457,13 @@ QString MainWindow::ask_path(bool saving)
         dlg.refresh();
     });
     pump.start(10);
-    return dlg.exec() == QDialog::Accepted ? dlg.accepted_path() : QString();
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    if (dlg.bookmarks() != settings_.bookmarks) { // bookmarks kept whatever the answer
+        settings_.bookmarks = dlg.bookmarks();
+        if (persist_)
+            settings_.save(Settings::default_path());
+    }
+    return ok ? dlg.accepted_path() : QString();
 }
 
 void MainWindow::disconnect()

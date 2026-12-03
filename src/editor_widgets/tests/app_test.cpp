@@ -144,10 +144,12 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(w.session() && w.session()->welcomed, 5000);
         const auto count = [&] { return w.session()->snapshot.nodes.size(); };
         const std::size_t before = count();
-        int y = 100;
+        int y = 40;
+        int x = 0; // a new note is 240 x 100: the boxes go to fresh places, not onto it
         for (const char *text : {"metro 100", "note @text \"unterminated", "note @text \"# ok\"",
                                  "nosuchnode 1 2", "note @@@ \\", "slider @min"}) {
-            QTest::mouseDClick(w.view(), Qt::LeftButton, {}, QPoint(150, y += 60));
+            QTest::mouseDClick(w.view(), Qt::LeftButton, {},
+                               QPoint(150 + (x += 260) % 780, y += 40));
             QTRY_VERIFY_WITH_TIMEOUT(w.view()->box_editor() != nullptr, 2000);
             QTest::keyClicks(w.view()->box_editor(), text);
             QTest::keyClick(w.view()->box_editor(), Qt::Key_Return);

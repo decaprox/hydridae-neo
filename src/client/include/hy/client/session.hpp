@@ -85,6 +85,10 @@ public:
     std::optional<std::pair<std::string, std::vector<protocol::FileEntry>>> files;
     /// Every listing received, by directory (a browser with several folders open at once).
     std::map<std::string, std::vector<protocol::FileEntry>, std::less<>> listings;
+    /// Directory listings with sizes and times (X-32), by directory; `ask_dir` asks for one (to
+    /// an engine that does not know the request it asks `ListFiles`, which lands in `listings`).
+    std::map<std::string, std::vector<protocol::res::DirEntry>, std::less<>> dirs;
+    void ask_dir(const std::string &dir);
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

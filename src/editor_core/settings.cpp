@@ -73,6 +73,10 @@ Settings Settings::load(const fs::path &path)
                     flag("pinned", l.pinned);
                 s.layout[id] = l;
             }
+        if (j.contains("bookmarks") && j["bookmarks"].is_array())
+            for (const auto &b : j["bookmarks"])
+                if (b.is_string())
+                    s.bookmarks.push_back(b);
     } catch (...) {
         return Settings{};
     }
@@ -107,6 +111,8 @@ bool Settings::save(const fs::path &path) const
         }
         j["layout"] = std::move(l);
     }
+    if (!bookmarks.empty())
+        j["bookmarks"] = bookmarks;
     std::error_code ec;
     if (path.has_parent_path())
         fs::create_directories(path.parent_path(), ec);

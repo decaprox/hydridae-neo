@@ -594,23 +594,30 @@ private Q_SLOTS:
         fs::create_directories(dir / "sub");
         fs::copy_file(fs::path(HY_SOURCE_DIR) / "examples" / "hello.hyp", dir / "a.hyp");
         std::ofstream(dir / "sub" / "b.hyp") << "x";
-        std::ofstream(dir / "notes.txt") << "x";
+        std::ofstream(dir / "notes.txt") << "some text";
         Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
         hub::Hub h2{hub::HubConfig{dir, "t", false}, e2};
         LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
         client::Session s(t, "x");
         s.poll();
         FileDialog dlg(s, false);
+        dlg.set_look(Look::dark());
         s.poll();
         dlg.refresh();
-        QCOMPARE(dlg.list()->count(), 2); // sub/ and a.hyp: directories first, no .txt
-        QVERIFY(dlg.list()->item(0)->text().contains("sub"));
-        // the tree of folders: the root open, its folders under it; no window frame
         QVERIFY(dlg.windowFlags().testFlag(Qt::FramelessWindowHint));
-        QCOMPARE(dlg.tree()->topLevelItem(0)->childCount(), 1);
-        QCOMPARE(dlg.tree()->topLevelItem(0)->child(0)->text(0), QString("sub"));
-        // the patch under the cursor is pictured (X-31: the engine sends its text)
-        dlg.list()->setCurrentRow(1);
+        // every file, folders first, with sizes and times (X-32)
+        QTreeWidget *f = dlg.files();
+        QCOMPARE(f->topLevelItemCount(), 3);
+        QCOMPARE(f->topLevelItem(0)->text(0), QString("sub/"));
+        QCOMPARE(f->topLevelItem(1)->text(0), QString("a.hyp"));
+        QCOMPARE(f->topLevelItem(2)->text(0), QString("notes.txt"));
+        QCOMPARE(f->topLevelItem(2)->text(1), QString("9 B"));
+        QVERIFY(!f->topLevelItem(1)->text(2).isEmpty());
+        // the filter: only the patches (and folders)
+        dlg.filter()->setCurrentIndex(1);
+        QCOMPARE(f->topLevelItemCount(), 2);
+        dlg.filter()->setCurrentIndex(0);
+        // the first patch is pictured (X-31)
         s.poll();
         dlg.refresh();
         QVERIFY(dlg.preview()->has_patch());
@@ -621,13 +628,29 @@ private Q_SLOTS:
             dlg.grab().save(shots + QStringLiteral("/open-dialog.png"));
             dlg.hide();
         }
-        dlg.activate(dlg.list()->item(0)); // into sub
+        // a text file is not opened
+        dlg.activate(f->topLevelItem(2));
+        QVERIFY(dlg.accepted_path().isEmpty());
+        // into sub, bookmark it, back, the bookmark leads there again
+        dlg.activate(f->topLevelItem(0));
         s.poll();
         dlg.refresh();
         QCOMPARE(dlg.directory(), QString("sub"));
-        QCOMPARE(dlg.list()->count(), 2); // .. and b.hyp
-        QCOMPARE(dlg.list()->item(0)->text(), QString(".."));
-        dlg.activate(dlg.list()->item(1));
+        QCOMPARE(dlg.path_edit()->text(), QString("/sub"));
+        dlg.add_bookmark();
+        QCOMPARE(dlg.bookmarks(), (std::vector<std::string>{"sub"}));
+        QCOMPARE(dlg.places()->count(), 2);
+        dlg.go_to(QString());
+        s.poll();
+        dlg.refresh();
+        QCOMPARE(dlg.directory(), QString());
+        dlg.places()->item(1)->setSelected(true);
+        Q_EMIT dlg.places()->itemClicked(dlg.places()->item(1));
+        s.poll();
+        dlg.refresh();
+        QCOMPARE(dlg.directory(), QString("sub"));
+        QCOMPARE(f->topLevelItemCount(), 1);
+        dlg.activate(f->topLevelItem(0));
         QCOMPARE(dlg.accepted_path(), QString("sub/b.hyp"));
         FileDialog save(s, true);
         save.name_edit()->setText("new");

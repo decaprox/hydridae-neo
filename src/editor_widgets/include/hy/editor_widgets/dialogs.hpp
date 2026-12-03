@@ -5,6 +5,8 @@
 
 #include <map>
 
+#include <QComboBox>
+#include <QToolButton>
 #include <QTreeWidget>
 
 #include <functional>
@@ -40,12 +42,12 @@ private:
     QLabel *empty_;
 };
 
-/// Files of the engine's machine (not of this one), under its `--root`: a window without a frame
-/// (06 §1): a title to drag it by, the path as buttons and Up, a tree of the folders (loaded as
-/// they open), the folders and patches of the current one (`..` first), and the picture of the
-/// patch under the cursor with its description (`ReadPatch`, X-31). A name field for "Save as"
-/// (`.hyp` added when no extension is given). The dialog asks the session for listings
-/// (`ListFiles`) and shows the answers; `accepted_path()` is the result.
+/// Files of the engine's machine (not of this one), under its `--root`, as an ordinary file
+/// dialog without a window frame (06 §1): a title to drag it by; back, forward, up and the path
+/// (it can be typed); the places on the left (the root and the bookmarked folders, "+" adds the
+/// current one, a right click removes one); every file of the folder with its size and time
+/// (`ListDir`, X-32), a filter (all files or the patches); the picture of the patch under the
+/// cursor (`ReadPatch`, X-31); the file name and Open / Save. `accepted_path()` is the result.
 class FileDialog : public QDialog
 {
     Q_OBJECT
@@ -55,42 +57,53 @@ public:
     void refresh();
     void go_to(const QString &dir);
     QString directory() const { return dir_; }
-    QListWidget *list() noexcept { return list_; }
-    QTreeWidget *tree() noexcept { return tree_; }
+    QTreeWidget *files() noexcept { return files_; }
+    QListWidget *places() noexcept { return places_; }
+    QLineEdit *path_edit() noexcept { return path_; }
     QLineEdit *name_edit() noexcept { return name_; }
+    QComboBox *filter() noexcept { return filter_; }
     PatchPreview *preview() noexcept { return preview_; }
     QLabel *caption() noexcept { return caption_; }
     void set_look(const editor::Look &look);
-    QString accepted_path() const { return path_; }
-    /// What a double click or Enter on the current entry / the name field does.
-    void activate(QListWidgetItem *item);
+    /// The bookmarked folders (kept by the caller in the settings).
+    void set_bookmarks(std::vector<std::string> b);
+    const std::vector<std::string> &bookmarks() const noexcept { return bookmarks_; }
+    void add_bookmark();
+    QString accepted_path() const { return path_out_; }
+    /// What a double click or Enter on an entry does: a folder opens, a file is taken.
+    void activate(QTreeWidgetItem *item);
+    /// The name field (or the selected file) is taken.
     void accept_name();
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
-    void ask_listing(const QString &dir);
-    void fill_list();
-    void fill_tree(QTreeWidgetItem *item);
-    void update_crumbs();
-    QTreeWidgetItem *tree_item(const QString &dir) const;
-    void show_preview(QListWidgetItem *item);
+    void fill_files();
+    void fill_places();
+    void visit(const QString &dir, bool record);
+    void show_preview(QTreeWidgetItem *item);
     void update_preview();
 
     client::Session *s_;
     bool saving_;
     QString dir_;
-    QString path_;
+    QString path_out_;
+    std::vector<QString> back_, forward_;
+    std::vector<std::string> bookmarks_;
     QLabel *title_;
-    QWidget *crumbs_;
-    QTreeWidget *tree_;
-    QListWidget *list_;
+    QToolButton *back_button_, *forward_button_, *up_button_;
+    QLineEdit *path_;
+    QListWidget *places_;
+    QTreeWidget *files_;
     QLineEdit *name_;
+    QComboBox *filter_;
     PatchPreview *preview_;
     QLabel *caption_;
     QString preview_shown_, preview_name_;
-    std::map<QString, std::vector<protocol::FileEntry>> shown_; // what each folder showed last
+    std::vector<protocol::res::DirEntry> shown_; // what the list shows now
+    QString shown_dir_;
+    int shown_filter_ = -1;
     QPoint drag_from_;
     bool dragging_ = false;
 };

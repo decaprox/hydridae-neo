@@ -197,6 +197,13 @@ struct ReadPatch
     std::string path;
     friend bool operator==(const ReadPatch &, const ReadPatch &) = default;
 };
+// anyone. X-32, an extension like X-27: every entry of a directory under --root (not only the
+// patches, hidden ones excepted) with its size and time (`res::Dir`).
+struct ListDir
+{
+    std::string dir;
+    friend bool operator==(const ListDir &, const ListDir &) = default;
+};
 
 } // namespace req
 
@@ -206,7 +213,8 @@ using Request =
                  req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
                  req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
-                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch>;
+                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
+                 req::ListDir>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -275,6 +283,23 @@ struct Files
     std::vector<FileEntry> entries;
     friend bool operator==(const Files &, const Files &) = default;
 };
+/// An entry of `res::Dir` (X-32): the size in bytes (0 for a directory) and the time of the last
+/// change in seconds since 1970.
+struct DirEntry
+{
+    std::string name;
+    bool is_dir = false;
+    std::uint64_t size = 0;
+    std::int64_t modified = 0;
+    friend bool operator==(const DirEntry &, const DirEntry &) = default;
+};
+/// The answer to `ListDir` (X-32): directories first, then by name.
+struct Dir
+{
+    std::string dir;
+    std::vector<DirEntry> entries;
+    friend bool operator==(const Dir &, const Dir &) = default;
+};
 /// The answer to `ReadPatch` (X-31).
 struct PatchText
 {
@@ -293,7 +318,7 @@ struct Choices
 } // namespace res
 
 using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
-                              res::Files, res::Choices, res::PatchText>;
+                              res::Files, res::Choices, res::PatchText, res::Dir>;
 
 // ------------------------------------------------------------------ engine -> client
 
