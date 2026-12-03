@@ -54,13 +54,14 @@ public:
     /// `pan`). Without `fit` they are 1 and (margin, margin): the coordinates of the old window.
     float zoom = 1;
     Vec2 origin{panel_margin, panel_margin};
-    /// The user's zoom on top of the fit (the wheel); 1 is "the whole sheet in the view".
+    /// The user's zoom (the wheel); 1 is one panel pixel to one screen pixel.
     float user_zoom = 1;
 
-    /// The sheet in panel units: the widgets' bounding box plus margins, at least 600 x 400.
+    /// The sheet in panel units: the whole view (owner, 2026-12-03), larger where widgets lie
+    /// beyond it (plus a margin); 600 x 400 before the first `fit`.
     Vec2 sheet_size() const;
-    /// Fits the sheet into a view of `view` pixels (with `margin` pixels left and above for the
-    /// rulers and 16 on the other sides; none when presenting), centred; applies `user_zoom`.
+    /// The view of `view` pixels: the sheet fills it at 1:1 from its top left corner (`margin` is
+    /// no longer used: no rulers); applies `user_zoom`.
     void fit(Vec2 view, float margin);
     /// The wheel: zooms by `factor` around a point of the screen, which stays where it is.
     void zoom_at(Vec2 screen, float factor);

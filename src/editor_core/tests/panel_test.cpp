@@ -188,45 +188,44 @@ TEST_CASE("the Widgets window lists the widgets of the patch, with the flag On p
     REQUIRE(r.pc.widget_rows()[0].label == "hi");
 }
 
-TEST_CASE("the sheet is fitted into the view and the wheel zooms around the pointer", "[panel]")
+TEST_CASE("the sheet is the whole view at 1:1 and the wheel zooms around the pointer", "[panel]")
 {
     Rig r;
     const NodeId a = r.widget("slider", 100, 50, 200, 30);
-    // the sheet is at least 600 x 400 and grows to hold what is on it
+    // before the view is known: 600 x 400
     REQUIRE(r.pc.sheet_size() == Vec2{600, 400});
-    const NodeId far = r.widget("slider", 700, 20, 100, 30);
-    REQUIRE(r.pc.sheet_size() == Vec2{700 + 100 + 20, 400});
+    // the sheet is the view (owner, 2026-12-03): 1:1 from its top left corner, no margins
+    r.pc.fit({1000, 700}, 40);
+    REQUIRE(r.pc.zoom == Catch::Approx(1.0f));
+    REQUIRE(r.pc.sheet_size() == Vec2{1000, 700});
+    REQUIRE(r.pc.to_screen({0, 0}) == Vec2{0, 0});
+    const Rect w = r.pc.rect_of(*r.s.snapshot.node(a));
+    REQUIRE(w.x == Catch::Approx(100));
+    REQUIRE(w.w == Catch::Approx(200));
+    // a widget beyond the view makes the sheet larger
+    const NodeId far = r.widget("slider", 1100, 20, 100, 30);
+    REQUIRE(r.pc.sheet_size() == Vec2{1100 + 100 + panel_margin, 700});
     r.s.req(protocol::req::SetPanel{far, std::nullopt});
     r.step();
-    REQUIRE(r.pc.sheet_size() == Vec2{600, 400});
-    // 1000 x 700 view, 40 px for the rulers above and left, 16 on the other sides
-    r.pc.fit({1000, 700}, 40);
-    REQUIRE(r.pc.zoom ==
-            Catch::Approx(std::min((1000 - 40 - 16) / 600.0f, (700 - 40 - 16) / 400.0f)));
-    const Rect w = r.pc.rect_of(*r.s.snapshot.node(a));
-    REQUIRE(w.w == Catch::Approx(200 * r.pc.zoom));
-    // the sheet is centred in what is left
-    const Vec2 corner = r.pc.to_screen({0, 0}), far_corner = r.pc.to_screen({600, 400});
-    REQUIRE(corner.x - 40 == Catch::Approx(1000 - 16 - far_corner.x));
-    REQUIRE(corner.y - 40 == Catch::Approx(700 - 16 - far_corner.y));
     REQUIRE(r.pc.to_panel(r.pc.to_screen({123, 45})).x == Catch::Approx(123));
     // the wheel: the point under the pointer stays
     const Vec2 at{500, 300};
     const Vec2 before = r.pc.to_panel(at);
     r.pc.zoom_at(at, 2.0f);
     REQUIRE(r.pc.user_zoom == Catch::Approx(2.0f));
+    REQUIRE(r.pc.zoom == Catch::Approx(2.0f));
     const Vec2 after = r.pc.to_panel(at);
     REQUIRE(after.x == Catch::Approx(before.x).margin(0.01));
     REQUIRE(after.y == Catch::Approx(before.y).margin(0.01));
     r.pc.zoom_at(at, 1000.0f); // never beyond 8x
     REQUIRE(r.pc.user_zoom == Catch::Approx(8.0f));
-    // presenting: the sheet fills the view
+    // presenting: the same sheet
     r.pc.user_zoom = 1;
     r.pc.pan = {0, 0};
     r.pc.present = true;
-    r.pc.fit({1200, 600}, 40);
-    REQUIRE(r.pc.zoom == Catch::Approx(1.5f)); // 600 / 400 limits the height
-    REQUIRE(r.pc.to_screen({0, 0}).y == Catch::Approx(0));
+    r.pc.fit({1200, 600}, 0);
+    REQUIRE(r.pc.zoom == Catch::Approx(1.0f));
+    REQUIRE(r.pc.to_screen({0, 0}) == Vec2{0, 0});
 }
 
 TEST_CASE("gestures on a zoomed panel work in panel units", "[panel]")
@@ -234,6 +233,7 @@ TEST_CASE("gestures on a zoomed panel work in panel units", "[panel]")
     Rig r;
     const NodeId a = r.widget("slider", 100, 50, 200, 30);
     r.pc.arrange = true;
+    r.pc.user_zoom = 2; // zoomed in with the wheel
     r.pc.fit({1000, 700}, 40);
     const float z = r.pc.zoom;
     REQUIRE(z > 1.5f);
@@ -531,7 +531,8 @@ TEST_CASE("a widget dragged on the panel snaps to the edges of the others in pan
     const NodeId fixed = r.widget("slider", 100, 100, 140, 22);
     const NodeId moving = r.widget("slider", 100, 300, 100, 22);
     r.pc.arrange = true;
-    r.pc.fit({1000, 700}, 40); // zoomed: 4 pixels are fewer than 4 units
+    r.pc.user_zoom = 2; // zoomed: 4 pixels are fewer than 4 units
+    r.pc.fit({1000, 700}, 40);
     const float z = r.pc.zoom;
     REQUIRE(z > 1.5f);
     // 3 units off the left edge of `fixed` is 3z pixels: within 4 pixels it is snapped only when

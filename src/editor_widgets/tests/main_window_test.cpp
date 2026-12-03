@@ -1238,7 +1238,7 @@ private Q_SLOTS:
         QVERIFY(!v->panel_canvas()->arrange);
     }
 
-    void the_sheet_is_fitted_with_rulers_and_the_wheel_zooms_around_the_pointer()
+    void the_sheet_is_the_whole_window_and_the_wheel_zooms_around_the_pointer()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
@@ -1246,38 +1246,21 @@ private Q_SLOTS:
         QTRY_COMPARE(w->panel_view()->size(), w->shell()->size());
         auto *pc = w->panel_canvas();
         const Look look = w->view()->look();
-        // the sheet is 600 x 400 at least and fits the view next to the rulers
+        // the sheet is the window at 1:1 from its corner (owner, 2026-12-03): no margins, rulers
+        // or hatching; the colour of the canvas all over
         w->panel_view()->grab(); // fits
-        QCOMPARE(pc->sheet_size(), (Vec2{600, 400}));
-        QVERIFY(pc->zoom > 1.0f);
-        const Vec2 corner = pc->to_screen({0, 0}), far = pc->to_screen({600, 400});
-        QVERIFY(corner.x >= PanelView::ruler_margin - 1);
-        QVERIFY(far.x <= static_cast<float>(w->panel_view()->width()) - 15);
-        QVERIFY(far.y <= static_cast<float>(w->panel_view()->height()) - 15);
-        // around the sheet: the colour of the windows, hatched; the sheet has that of the canvas
+        QCOMPARE(pc->zoom, 1.0f);
+        QCOMPARE(pc->to_screen({0, 0}), (Vec2{0, 0}));
+        QCOMPARE(pc->sheet_size(), (Vec2{static_cast<float>(w->panel_view()->width()),
+                                         static_cast<float>(w->panel_view()->height())}));
         const QImage img = w->panel_view()->grab().toImage();
-        const Rgba desk = look.panel, sheet = look.bg;
-        int plain = 0, hatched = 0;
-        for (int y = 0; y < 8; ++y)
-            for (int x = 0; x < 32; ++x) {
-                plain += img.pixelColor(x, y) == QColor(desk.r, desk.g, desk.b);
-                hatched += img.pixelColor(x, y).lightness() >
-                           QColor(desk.r, desk.g, desk.b).lightness() + 3;
-            }
-        QVERIFY2(plain > 80 && hatched > 20,
-                 qPrintable(QStringLiteral("%1 %2").arg(plain).arg(hatched)));
-        // no frame: the pixels just outside the sheet are the desk or its hatching
-        for (int y = static_cast<int>(corner.y) + 5; y < static_cast<int>(far.y) - 5; y += 7)
-            QVERIFY(img.pixelColor(static_cast<int>(corner.x) - 2, y) !=
-                    QColor(look.border.r, look.border.g, look.border.b));
-        QCOMPARE(img.pixelColor(static_cast<int>(corner.x) + 30, static_cast<int>(corner.y) + 30),
-                 QColor(sheet.r, sheet.g, sheet.b));
-        // the rulers are dimension lines 20 px above the sheet, in the dim colour
-        int ruler = 0;
-        for (int x = static_cast<int>(corner.x) + 5; x < static_cast<int>(far.x) - 5; ++x)
-            ruler += img.pixelColor(x, static_cast<int>(std::floor(corner.y - 20))) ==
-                     QColor(look.dim.r, look.dim.g, look.dim.b);
-        QVERIFY2(ruler > 100, qPrintable(QString::number(ruler)));
+        const QColor sheet(look.bg.r, look.bg.g, look.bg.b);
+        int plain = 0;
+        for (int y = 400; y < 420; ++y)
+            for (int x = 400; x < 440; ++x)
+                plain += img.pixelColor(x, y) == sheet;
+        QVERIFY2(plain > 700, qPrintable(QString::number(plain)));
+        QCOMPARE(img.pixelColor(img.width() - 3, img.height() / 2), sheet); // up to the edge
         // the wheel zooms by 10 % a notch around the pointer
         const QPointF at(400, 300);
         const Vec2 under = pc->to_panel({400, 300});
@@ -1300,7 +1283,7 @@ private Q_SLOTS:
         w->poll();
         w->panel_view()->grab();
         const Rect r = pc->rect_of(*w->session()->snapshot.node(t));
-        QVERIFY(r.w > 24); // drawn scaled
+        QCOMPARE(r.w, 24.0f); // 1:1
         QTest::mouseClick(w->panel_view(), Qt::LeftButton, {},
                           QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2)));
         hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(2));
@@ -1471,7 +1454,7 @@ private Q_SLOTS:
         QTest::keyClicks(ed, "second line");
         QTest::keyClick(ed, Qt::Key_Return);
         QTest::keyClicks(ed, "third");
-        QTRY_VERIFY(ed->height() > h0 + 20);
+        QTRY_VERIFY(ed->height() > h0 + 10);
         // Esc is "done": the text and the measured height are sent
         QTest::keyClick(ed, Qt::Key_Escape);
         QVERIFY(w->panel_view()->note_editor() == nullptr);

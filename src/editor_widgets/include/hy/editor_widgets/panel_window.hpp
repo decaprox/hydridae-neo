@@ -80,7 +80,6 @@ private:
     void update_align_bar();
     std::optional<NodeId> current_note() const;
     void fit();
-    void draw_rulers(QPainter &p);
 
     editor::Editor *ed_;
     FlashTracker flash_;

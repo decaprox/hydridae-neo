@@ -35,10 +35,13 @@ Vec2 PanelCanvas::to_panel(Vec2 s) const
 
 Vec2 PanelCanvas::sheet_size() const
 {
-    float w = min_sheet_w, h = min_sheet_h;
+    // the sheet is the whole window (owner, 2026-12-03), and wider or taller where widgets lie
+    // beyond it
+    float w = view_.x > 0 ? view_.x / zoom : min_sheet_w;
+    float h = view_.y > 0 ? view_.y / zoom : min_sheet_h;
     for (const NodeView *n : panel_nodes()) {
-        w = std::max(w, n->panel->pos[0] + n->panel->size[0] + 2 * panel_margin);
-        h = std::max(h, n->panel->pos[1] + n->panel->size[1] + 2 * panel_margin);
+        w = std::max(w, n->panel->pos[0] + n->panel->size[0] + panel_margin);
+        h = std::max(h, n->panel->pos[1] + n->panel->size[1] + panel_margin);
     }
     return {w, h};
 }
@@ -47,12 +50,9 @@ void PanelCanvas::fit(Vec2 view, float margin)
 {
     view_ = view;
     margin_ = margin;
-    const Vec2 sheet = sheet_size();
-    const float m = present ? 0 : margin, far = present ? 0 : 16;
-    const float aw = std::max(1.0f, view.x - m - far), ah = std::max(1.0f, view.y - m - far);
-    const float base = std::clamp(std::min(aw / sheet.x, ah / sheet.y), 0.05f, 8.0f);
-    zoom = base * user_zoom;
-    origin = {m + (aw - sheet.x * zoom) / 2, m + (ah - sheet.y * zoom) / 2};
+    // 1:1 from the top left corner of the window; the wheel zooms on top of that
+    zoom = std::clamp(user_zoom, 0.25f, 8.0f);
+    origin = {0, 0};
 }
 
 void PanelCanvas::zoom_at(Vec2 screen, float factor)

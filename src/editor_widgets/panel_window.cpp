@@ -312,14 +312,8 @@ void PanelView::paintEvent(QPaintEvent *)
     const Vec2 s0 = pc_->to_screen({0, 0}), s1 = pc_->to_screen(sheet);
     const QRectF sheet_r(static_cast<qreal>(s0.x), static_cast<qreal>(s0.y),
                          static_cast<qreal>(s1.x - s0.x), static_cast<qreal>(s1.y - s0.y));
-    if (present_) { // the sheet and nothing else: the colour of the canvas all over
-        p.fillRect(rect(), qcol(look_.bg));
-    } else { // the sheet is bounded by the hatching around it, not by a frame (M13-00 §4.12.6)
-        p.fillRect(rect(), qcol(look_.panel));
-        draw_hatching(p, QRectF(rect()), sheet_r, look_);
-        p.fillRect(sheet_r, qcol(look_.bg));
-        draw_rulers(p);
-    }
+    // the sheet is the whole window (owner, 2026-12-03): no margins, rulers or hatching
+    p.fillRect(rect(), qcol(look_.bg));
     if (pc_->arrange) { // arranging: a grid of dots on the sheet, a step of 10 panel pixels
         const double step = dot_step * z;
         if (step >= 6) {
@@ -331,7 +325,7 @@ void PanelView::paintEvent(QPaintEvent *)
         }
     }
     p.save();
-    p.setClipRect(present_ ? QRectF(rect()) : sheet_r.adjusted(-4, -4, 4, 4));
+    p.setClipRect(QRectF(rect()));
     flash_.reset_round();
     for (const NodeView *n : pc_->panel_nodes()) {
         Rect r = pc_->rect_of(*n);
@@ -452,31 +446,6 @@ void PanelView::update_align_bar()
     align_->move(x, y);
     align_->show();
     align_->raise();
-}
-
-// The rulers are dimension lines in the dim ink, 20 px from the sheet, with extension lines from
-// its edges: the size of the sheet in panel pixels over the top and on the left.
-void PanelView::draw_rulers(QPainter &p)
-{
-    const Vec2 sheet = pc_->sheet_size();
-    const Vec2 s0 = pc_->to_screen({0, 0}), s1 = pc_->to_screen(sheet);
-    constexpr float gap = 20, from = 4, beyond = 8;
-    const float y = std::floor(s0.y - gap) + 0.5f, x = std::floor(s0.x - gap) + 0.5f;
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(qcol(look_.dim), static_cast<qreal>(line_thin)));
-    for (const float ex : {s0.x, s1.x})
-        p.drawLine(QPointF(static_cast<qreal>(ex), static_cast<qreal>(s0.y - from)),
-                   QPointF(static_cast<qreal>(ex), static_cast<qreal>(y - beyond)));
-    for (const float ey : {s0.y, s1.y})
-        p.drawLine(QPointF(static_cast<qreal>(s0.x - from), static_cast<qreal>(ey)),
-                   QPointF(static_cast<qreal>(x - beyond), static_cast<qreal>(ey)));
-    p.restore();
-    const auto label = [](float v) { return QStringLiteral("%1 px").arg(static_cast<int>(v)); };
-    draw_dimension(p, dimension_line({s0.x, y}, {s1.x, y}), qcol(look_.dim), qcol(look_.panel),
-                   label(sheet.x));
-    draw_dimension(p, dimension_line({x, s0.y}, {x, s1.y}), qcol(look_.dim), qcol(look_.panel),
-                   label(sheet.y));
 }
 
 void PanelView::wheelEvent(QWheelEvent *e)
