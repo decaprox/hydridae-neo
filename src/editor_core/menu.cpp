@@ -41,6 +41,7 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 item("file.save", "Save", "Ctrl+S", edit),
                 item("file.save_as", "Save as…", "Ctrl+Shift+S", edit),
                 sep(),
+                item("file.settings", "Settings…", "Ctrl+,", true),
                 item("file.disconnect", "Disconnect", "", true),
                 item("file.quit", "Quit", "", true)};
     case Menu::Edit:

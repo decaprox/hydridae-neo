@@ -89,6 +89,18 @@ void Session::lsp_send(std::string body)
         request(req::LspSend{std::move(body)}, Pending{Pending::Kind::Lsp});
 }
 
+void Session::ask_engine_settings()
+{
+    if (supports_panel_batch())
+        request(req::GetEngineSettings{}, Pending{Pending::Kind::Settings});
+}
+
+void Session::set_engine_settings(const protocol::EngineSettings &s)
+{
+    if (supports_panel_batch())
+        request(req::SetEngineSettings{s}, Pending{Pending::Kind::Settings});
+}
+
 void Session::ask_places()
 {
     if (supports_panel_batch())
@@ -243,6 +255,11 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
         lsp_refused = true; // no language server there: the editor starts one of its own
         return;
     }
+    if (auto *e = std::get_if<res::Error>(&result); e && pending.kind == Pending::Kind::Settings) {
+        log(std::nullopt, "engine settings: " + e->message, true);
+        engine_settings_error = std::move(e->message);
+        return;
+    }
     if (auto *e = std::get_if<res::Error>(&result)) {
         log(std::nullopt, e->message, true);
         status = std::pair{std::move(e->message), now};
@@ -273,6 +290,9 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};
     } else if (auto *pl = std::get_if<res::Places>(&result)) {
         places = std::move(*pl);
+    } else if (auto *es = std::get_if<res::EngineSettings>(&result)) {
+        engine_settings = std::move(*es);
+        engine_settings_error.reset();
     } else if (auto *d = std::get_if<res::Dir>(&result)) {
         dirs.insert_or_assign(std::move(d->dir), std::move(d->entries));
     } else if (auto *pt = std::get_if<res::PatchText>(&result)) {

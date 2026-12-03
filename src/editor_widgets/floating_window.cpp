@@ -61,7 +61,7 @@ void FloatingWindow::set_content(QWidget *content)
     content_ = content;
     content_->setParent(this);
     layout_content();
-    content_->setVisible(!collapsed_);
+    content_->setVisible(!folded());
 }
 
 void FloatingWindow::set_min_size(const QSize &size)
@@ -100,13 +100,30 @@ void FloatingWindow::set_collapsed(bool collapsed)
 {
     if (collapsed_ == collapsed)
         return;
+    const bool was = folded();
     collapsed_ = collapsed;
-    if (!collapsed_)
-        rect_ = clamped(rect_, false); // unfolded, it may no longer fit where it was
+    if (folded() != was)
+        apply_fold();
+}
+
+void FloatingWindow::set_auto_folded(bool on)
+{
+    if (auto_folded_ == on)
+        return;
+    const bool was = folded();
+    auto_folded_ = on;
+    if (folded() != was)
+        apply_fold();
+}
+
+void FloatingWindow::apply_fold()
+{
+    if (!folded())
+        rect_ = clamped(placed_ ? want_ : rect_, false); // unfolded, it may no longer fit
     apply_geometry();
     layout_content();
     if (content_)
-        content_->setVisible(!collapsed_);
+        content_->setVisible(!folded());
     update();
 }
 
@@ -119,13 +136,16 @@ void FloatingWindow::set_pinned(bool pinned)
 void FloatingWindow::resize_normal(const QSize &size)
 {
     rect_.setSize(size);
-    rect_ = clamped(rect_, collapsed_);
+    rect_ = clamped(rect_, folded());
+    if (placed_)
+        want_ = QRect(want_.topLeft(), rect_.size());
     apply_geometry();
 }
 
 void FloatingWindow::place(const QRect &rect)
 {
-    rect_ = clamped(rect, collapsed_);
+    rect_ = clamped(rect, folded());
+    want_ = rect_;
     placed_ = true;
     apply_geometry();
 }
@@ -134,7 +154,8 @@ WindowLayout FloatingWindow::layout() const
 {
     WindowLayout l;
     l.placed = placed_;
-    l.x = rect_.x(), l.y = rect_.y(), l.w = rect_.width(), l.h = rect_.height();
+    const QRect r = placed_ ? want_ : rect_;
+    l.x = r.x(), l.y = r.y(), l.w = r.width(), l.h = r.height();
     l.visible = shown_;
     l.collapsed = collapsed_;
     l.pinned = pinned_;
@@ -148,12 +169,12 @@ void FloatingWindow::apply_layout(const WindowLayout &l)
     pinned_ = l.pinned;
     placed_ = l.placed && l.w > 0 && l.h > 0;
     if (placed_)
-        rect_ = QRect(l.x, l.y, l.w, l.h);
+        rect_ = want_ = QRect(l.x, l.y, l.w, l.h);
     fit_to_parent();
     update_visibility();
     layout_content();
     if (content_)
-        content_->setVisible(!collapsed_);
+        content_->setVisible(!folded());
     update();
 }
 
@@ -167,7 +188,7 @@ void FloatingWindow::reset()
     update_visibility();
     layout_content();
     if (content_)
-        content_->setVisible(true);
+        content_->setVisible(!folded());
     update();
 }
 
@@ -184,7 +205,9 @@ void FloatingWindow::fit_to_parent()
     if (!placed_)
         rect_ = default_rect_ ? default_rect_(parentWidget()->size(), scale_)
                               : QRect(px(8), px(42), px(200), px(300));
-    rect_ = clamped(rect_, collapsed_);
+    else
+        rect_ = want_; // the user's place, squeezed in only as far as this parent needs
+    rect_ = clamped(rect_, folded());
     apply_geometry();
 }
 
@@ -204,13 +227,13 @@ QRect FloatingWindow::clamped(QRect r, bool folded) const
 
 void FloatingWindow::apply_geometry()
 {
-    setGeometry(collapsed_ ? QRect(rect_.topLeft(), QSize(rect_.width(), title_height() + 2))
-                           : rect_);
+    setGeometry(folded() ? QRect(rect_.topLeft(), QSize(rect_.width(), title_height() + 2))
+                         : rect_);
 }
 
 void FloatingWindow::layout_content()
 {
-    if (!content_ || collapsed_)
+    if (!content_ || folded())
         return;
     // between the hairline under the title and the rule at the bottom; there are no sides
     content_->setGeometry(0, title_height() + 1, width(),
@@ -255,7 +278,7 @@ FloatingWindow::Part FloatingWindow::part_at(const QPoint &p) const
     for (const Part part : {Part::Pin, Part::Close})
         if (part_rect(part).contains(p))
             return part;
-    if (!collapsed_ && part_rect(Part::Resize).contains(p))
+    if (!folded() && part_rect(Part::Resize).contains(p))
         return Part::Resize;
     if (p.y() < title_height())
         return Part::Title;
@@ -281,7 +304,7 @@ void FloatingWindow::paintEvent(QPaintEvent *)
     // sides and no shadow (M13-00 §4.12.2)
     p.fillRect(rect(), qc(look_.panel));
     draw_table_rules(p, rect(), look_);
-    if (!collapsed_) {
+    if (!folded()) {
         p.setPen(QPen(qc(look_.border), static_cast<qreal>(editor::line_thin)));
         p.drawLine(0, th, width(), th);
     }
@@ -348,7 +371,7 @@ void FloatingWindow::paintEvent(QPaintEvent *)
         }
     }
     // the corner to resize by: two short diagonals
-    if (!collapsed_) {
+    if (!folded()) {
         p.setPen(QPen(qc(look_.dim), static_cast<qreal>(editor::line_thin)));
         const int r = width() - 3, b = height() - 4;
         p.drawLine(r - px(8), b, r, b - px(8));
@@ -361,7 +384,9 @@ void FloatingWindow::paintEvent(QPaintEvent *)
 void FloatingWindow::mouseDoubleClickEvent(QMouseEvent *e)
 {
     e->accept();
-    if (e->button() == Qt::LeftButton && part_at(e->position().toPoint()) == Part::Title) {
+    // folded by the program, there is nothing to unfold: the user's fold is not toggled unseen
+    if (e->button() == Qt::LeftButton && !auto_folded_ &&
+        part_at(e->position().toPoint()) == Part::Title) {
         drag_ = Drag::None;
         set_collapsed(!collapsed_);
         Q_EMIT changed();
@@ -416,7 +441,7 @@ void FloatingWindow::mouseMoveEvent(QMouseEvent *e)
     } else {
         r.setSize(QSize(drag_rect_.width() + d.x(), drag_rect_.height() + d.y()));
     }
-    rect_ = clamped(r, collapsed_);
+    rect_ = clamped(r, folded());
     apply_geometry();
 }
 
@@ -427,6 +452,7 @@ void FloatingWindow::mouseReleaseEvent(QMouseEvent *e)
         return;
     drag_ = Drag::None;
     placed_ = true;
+    want_ = rect_;
     Q_EMIT changed();
 }
 

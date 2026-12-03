@@ -259,6 +259,8 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         ListDir{"examples"},
         ListPlaces{},
         LspSend{R"({"jsonrpc":"2.0","id":1,"method":"initialize"})"},
+        GetEngineSettings{},
+        SetEngineSettings{{"/home/u/venv", 500, "pylsp -v"}},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -278,6 +280,14 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         res::PatchText{"a.hyp", "{}"},
         res::Dir{"x", {{"a.hyp", false, 120, 1700000000}, {"sub", true, 0, 0}}},
         res::Places{"/home/u", {{"system", "Home", ""}, {"volume", "usb", "media/usb"}}},
+        res::EngineSettings{{"/v", 0, ""},
+                            "/home/u/.config/hydridae/hyd.json",
+                            "3.13.5",
+                            "",
+                            "",
+                            "pylsp",
+                            true,
+                            {"the venv is used from the next start of hyd"}},
     };
     REQUIRE(responses.size() == std::variant_size_v<Response>);
     for (const auto &r : responses) {
@@ -292,6 +302,8 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
     REQUIRE_FALSE(needs_editor(ReadPatch{}));
     REQUIRE_FALSE(needs_editor(ListDir{}));
     REQUIRE_FALSE(needs_editor(ListPlaces{}));
+    REQUIRE_FALSE(needs_editor(GetEngineSettings{}));
+    REQUIRE(needs_editor(SetEngineSettings{}));
     REQUIRE_FALSE(needs_editor(TakeLock{}));
     REQUIRE_FALSE(needs_editor(WidgetInput{}));
 }
@@ -438,7 +450,8 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
 {
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
-    REQUIRE(std::variant_size_v<Request> == 29); // ReadPatch 25 … ListPlaces 27, LspSend 28
+    // ReadPatch 25 … ListPlaces 27, LspSend 28, GetEngineSettings 29, SetEngineSettings 30
+    REQUIRE(std::variant_size_v<Request> == 31);
     // X-34: the server's side, a message of its own after Lock
     REQUIRE(std::variant_size_v<ServerMsg> == 13);
     const ServerMsg lsp = LspMessage{R"({"id":1,"result":[]})"};

@@ -1,9 +1,11 @@
 // `hyd`: the engine daemon and CLI (03-engine §13). So far: run, trace, check, fmt, libs and
 // list-nodes; `docs` comes with M3-08 and `serve` with M4.
 #include <atomic>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <iostream>
 #include <mutex>
 #include <thread>
@@ -16,6 +18,7 @@
 #include "hy/server/server.hpp"
 #endif
 #include "commands.hpp"
+#include "engine_settings.hpp"
 #include "hy/engine/engine.hpp"
 #include "libs.hpp"
 #ifdef HYD_WITH_PLUGINS
@@ -37,6 +40,19 @@ namespace fs = std::filesystem;
 namespace {
 
 std::atomic<bool> g_stop{false};
+
+/// How the engine was set up when it started (X-35): its settings file and where the venv and
+/// the timeout of the Python nodes came from.
+struct Startup
+{
+    fs::path file;
+    bool file_found = false;
+    hy::hyd::EngineFile settings;
+    std::string venv_from;    // "--python-venv", "HYDRIDAE_VENV", "VIRTUAL_ENV", "settings", ""
+    std::string venv_asked;   // what that source gave
+    std::string venv_problem; // why it is not used ("": it is, or none was asked)
+    bool timeout_flag = false;
+} g_start;
 
 extern "C" void on_signal(int)
 {
@@ -484,9 +500,37 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
             token = env;
     }
 
+    // the engine's log: what it found and started, a line each with the time (any thread)
+    const auto log = [](const std::string &text) {
+        const std::time_t now = std::time(nullptr);
+        char stamp[16];
+        std::strftime(stamp, sizeof stamp, "%H:%M:%S", std::localtime(&now));
+        std::fprintf(stderr, "%s %s\n", stamp, text.c_str());
+    };
+    log(std::string("settings: ") + g_start.file.string() +
+        (g_start.file_found ? "" : " (none yet: the defaults)"));
+#ifdef HYD_WITH_PYTHON
+    hy::python::set_log(log);
+    log("python: built in, Python " + hy::python::version());
+    if (const auto v = hy::python::venv())
+        log("python: venv " + v->string() + " (from " + g_start.venv_from + "), packages from " +
+            hy::python::venv_site_packages()->string());
+    else if (!g_start.venv_problem.empty())
+        log("python: venv " + g_start.venv_asked + " (from " + g_start.venv_from +
+            ") not used: " + g_start.venv_problem);
+    else
+        log("python: no venv (--python-venv, HYDRIDAE_VENV, VIRTUAL_ENV, settings): the "
+            "system's packages");
+    if (const auto t = hy::python::call_timeout(); t.count() > 0)
+        log("python: a call is interrupted after " + std::to_string(t.count()) + " ms" +
+            (g_start.timeout_flag ? " (--python-timeout)" : " (settings)"));
+#else
+    log("python: built without Python");
+#endif
     hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
+    log("nodes: " + std::to_string(loaded.registry.docs().size()) + " types");
     // Before the engine: the IO thread needs the application, and the engine goes first (T6).
     QCoreApplication app(argc, argv);
     hy::io::QtIoRuntime io;
@@ -499,6 +543,7 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
 #endif
     load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
     hy::hub::HubConfig hub_config{root, "0.1.0", a.viewers_control, std::nullopt};
+    hub_config.log = log;
     // language servers for the editors' completion, with the Python, venv and SDK of this engine
     // (X-34)
 #ifdef HYD_WITH_PYTHON
@@ -506,11 +551,82 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         hy::python::venv() ? hy::python::venv()->string() : std::string(),
         hy::python::venv_site_packages() ? hy::python::venv_site_packages()->string()
                                          : std::string(),
-        std::string(hy::python::sdk_source()));
+        std::string(hy::python::sdk_source()), g_start.settings.lsp_command);
 #else
-    hub_config.lsp = hy::hub::default_lsp_config();
+    hub_config.lsp = hy::hub::default_lsp_config({}, {}, {}, g_start.settings.lsp_command);
 #endif
+    hub_config.lsp->log = log;
+    // the settings an editor sees and changes (X-35); the file is written on every change
+    hy::hub::Hub *hub_ptr = nullptr;
+    const auto describe = [&hub_ptr] {
+        namespace pr = hy::protocol;
+        pr::res::EngineSettings out;
+        const hy::hyd::EngineFile &f = g_start.settings;
+        out.settings = pr::EngineSettings{f.python_venv, f.python_timeout_ms, f.lsp_command};
+        out.file = g_start.file.string();
+#ifdef HYD_WITH_PYTHON
+        out.python = hy::python::version();
+        if (const auto v = hy::python::venv())
+            out.venv = v->string();
+        out.venv_from = out.venv.empty() ? std::string() : g_start.venv_from;
+        const bool settings_venv = g_start.venv_from.empty() || g_start.venv_from == "settings";
+        if (!settings_venv) {
+            out.notes.push_back(g_start.venv_from + " wins over the venv of the settings");
+        } else {
+            std::string want;
+            if (!f.python_venv.empty())
+                if (const auto c = hy::python::check_venv(f.python_venv))
+                    want = c->string();
+            if (want != out.venv) {
+                out.restart = true;
+                out.notes.push_back("the venv changes when hyd starts again");
+            }
+        }
+        if (!g_start.venv_problem.empty())
+            out.notes.push_back("venv " + g_start.venv_asked +
+                                " not used: " + g_start.venv_problem);
+        if (g_start.timeout_flag)
+            out.notes.push_back("--python-timeout wins over the timeout of the settings");
+#else
+        out.notes.push_back("this engine is built without Python");
+#endif
+        if (const char *own = std::getenv("HY_PYTHON_LSP"); own && *own)
+            out.notes.push_back("HY_PYTHON_LSP wins over the language server of the settings");
+        if (hub_ptr && hub_ptr->lsp())
+            out.lsp = hub_ptr->lsp()->chosen();
+        return out;
+    };
+    hub_config.settings = hy::hub::HubConfig::Settings{
+        describe,
+        [describe, log](const hy::protocol::EngineSettings &s)
+            -> std::expected<hy::protocol::res::EngineSettings, std::string> {
+            hy::hyd::EngineFile f{s.python_venv, s.python_timeout_ms, s.lsp_command};
+#ifdef HYD_WITH_PYTHON
+            if (!f.python_venv.empty()) {
+                auto c = hy::python::check_venv(f.python_venv);
+                if (!c)
+                    return std::unexpected(c.error());
+                f.python_venv = c->string();
+            }
+#endif
+            if (!hy::hyd::save_engine_file(g_start.file, f))
+                return std::unexpected(g_start.file.string() + ": cannot write");
+            g_start.settings = f;
+            g_start.file_found = true;
+#ifdef HYD_WITH_PYTHON
+            if (!g_start.timeout_flag) // at once, for the next call
+                hy::python::set_call_timeout(std::chrono::milliseconds(f.python_timeout_ms));
+#endif
+            log("settings: saved to " + g_start.file.string() + " (venv '" + f.python_venv +
+                "', timeout " + std::to_string(f.python_timeout_ms) + " ms, lsp '" + f.lsp_command +
+                "')");
+            return describe();
+        }};
     hy::hub::Hub hub(std::move(hub_config), engine);
+    hub_ptr = &hub;
+    if (hub.lsp())
+        for (const std::string &line : hub.lsp()->describe())
+            log(line);
 
     if (!a.positional.empty()) {
         const fs::path given = a.positional[0];
@@ -520,6 +636,7 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
             return std::unexpected(patch.error());
         for (const std::string &p : engine.load(std::move(*patch)).problems)
             std::fprintf(stderr, "warning: %s\n", p.c_str());
+        log("patch: " + full.string());
         // relative to the root when it lies under it, else absolute (the whole file system is
         // open: Save goes back there either way)
         std::error_code rec;
@@ -535,6 +652,7 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
 
     hy::server::ServerConfig config;
     config.token = token;
+    config.log = log;
     hy::server::Server server(hub, engine.handle(), config);
     if (!server.listen(address, static_cast<quint16>(port_number)))
         return std::unexpected("cannot listen on " + listen + ": " + server.error().toStdString());
@@ -580,6 +698,18 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "error: %s\n", args.error().c_str());
         return 2;
     }
+    // the engine's own settings (X-35): what the flags and variables do not say
+    g_start.file = hy::hyd::engine_file_path();
+    {
+        std::error_code ec;
+        g_start.file_found = fs::exists(g_start.file, ec);
+    }
+    g_start.settings = hy::hyd::load_engine_file(g_start.file);
+    g_start.timeout_flag = args->python_timeout.has_value();
+#ifdef HYD_WITH_PYTHON
+    if (!args->python_timeout && g_start.settings.python_timeout_ms > 0)
+        hy::python::set_call_timeout(std::chrono::milliseconds(g_start.settings.python_timeout_ms));
+#endif
     if (args->python_timeout) {
         char *end = nullptr;
         const long ms = std::strtol(args->python_timeout->c_str(), &end, 10);
@@ -595,17 +725,28 @@ int main(int argc, char **argv)
                      "warning: built without Python support: --python-timeout is ignored\n");
 #endif
     }
-    // the venv of the Python nodes: the flag, else HYDRIDAE_VENV, else an activated venv
+    // the venv of the Python nodes: the flag, else HYDRIDAE_VENV, else an activated venv, else
+    // the settings
     {
         std::optional<std::string> venv = args->python_venv;
         const bool asked = venv.has_value();
+        if (asked)
+            g_start.venv_from = "--python-venv";
         for (const char *var : {"HYDRIDAE_VENV", "VIRTUAL_ENV"})
-            if (const char *v = std::getenv(var); !venv && v && *v)
+            if (const char *v = std::getenv(var); !venv && v && *v) {
                 venv = v;
+                g_start.venv_from = var;
+            }
+        if (!venv && !g_start.settings.python_venv.empty()) {
+            venv = g_start.settings.python_venv;
+            g_start.venv_from = "settings";
+        }
         if (venv) {
+            g_start.venv_asked = *venv;
 #ifdef HYD_WITH_PYTHON
             if (auto ok = hy::python::set_venv(*venv); !ok) {
                 std::fprintf(stderr, "%s: %s\n", asked ? "error" : "warning", ok.error().c_str());
+                g_start.venv_problem = ok.error();
                 if (asked)
                     return 2;
             }

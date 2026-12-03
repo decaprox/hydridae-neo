@@ -52,15 +52,21 @@ public:
     /// Widgets window to the panel); a window of the other mode is hidden, not closed.
     void set_available(bool on);
     bool available() const noexcept { return available_; }
-    /// Folded to its title bar.
+    /// Folded to its title bar by the user (double click on the title); saved.
     bool collapsed() const noexcept { return collapsed_; }
     void set_collapsed(bool collapsed);
+    /// Folded by the program for now (the inspector while nothing is selected); not saved, and
+    /// the user's own fold stays as it was.
+    void set_auto_folded(bool on);
+    bool auto_folded() const noexcept { return auto_folded_; }
+    /// On the screen as its title bar only: folded by the user or by the program.
+    bool folded() const noexcept { return collapsed_ || auto_folded_; }
     /// Kept over the other floating windows.
     bool pinned() const noexcept { return pinned_; }
     void set_pinned(bool pinned);
     /// The user moved or resized it (so the default place no longer applies).
     bool placed() const noexcept { return placed_; }
-    /// The rectangle when unfolded, in the coordinates of the parent.
+    /// The rectangle when unfolded, in the coordinates of the parent (kept inside it).
     QRect normal_rect() const noexcept { return rect_; }
     /// A change of the unfolded size by the program (the palette widens for a search): keeps the
     /// window inside its parent; does not count as the user's placing.
@@ -101,6 +107,7 @@ private:
     int px(int v) const { return static_cast<int>(v * scale_ + 0.5); }
     QRect clamped(QRect r, bool folded) const;
     void apply_geometry();
+    void apply_fold(); // after `folded()` changed
     void update_visibility();
     void layout_content();
     void set_hover(Part part);
@@ -111,11 +118,13 @@ private:
     QWidget *content_ = nullptr;
     QSize min_size_{140, 60};
     DefaultRect default_rect_;
-    QRect rect_; // unfolded
+    QRect rect_; // unfolded, kept inside the parent
+    QRect want_; // where the user put it; a parent too small for it does not change it
     bool default_shown_ = true;
     bool sized_ = false; // the parent has had its first real resize
     bool available_ = true;
     bool shown_ = true, host_ = false, collapsed_ = false, pinned_ = false, placed_ = false;
+    bool auto_folded_ = false;
     // a drag or a resize in progress
     enum class Drag { None, Move, Resize } drag_ = Drag::None;
     QPoint drag_from_;

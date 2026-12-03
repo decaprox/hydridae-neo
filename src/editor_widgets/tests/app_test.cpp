@@ -19,6 +19,80 @@ class AppTest : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void initTestCase()
+    {
+        // the daemons started here keep their settings apart from the user's (X-35)
+        const auto file = std::filesystem::temp_directory_path() / "hy-app-test-hyd.json";
+        std::filesystem::remove(file);
+        qputenv("HYD_SETTINGS", QByteArray::fromStdString(file.string()));
+    }
+
+    // X-35: the engine's settings through a real daemon: read, refused, saved to its file
+    void the_engines_settings_are_read_and_saved_by_the_daemon()
+    {
+        namespace fs = std::filesystem;
+        if (QStandardPaths::findExecutable("python3").isEmpty())
+            QSKIP("no python3");
+        const fs::path venv = fs::temp_directory_path() / "hy-settings-venv";
+        fs::remove_all(venv);
+        QVERIFY(QProcess::execute("python3", {"-m", "venv", "--without-pip",
+                                              QString::fromStdString(venv.string())}) == 0);
+        QProcess hyd;
+        hyd.setProcessChannelMode(QProcess::MergedChannels);
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.remove("VIRTUAL_ENV");
+        env.remove("HYDRIDAE_VENV");
+        hyd.setProcessEnvironment(env);
+        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", "127.0.0.1:0"});
+        QVERIFY(hyd.waitForStarted(5000));
+        QString log;
+        quint16 port = 0;
+        for (int i = 0; i < 100 && port == 0; ++i) {
+            hyd.waitForReadyRead(100);
+            log += QString::fromLocal8Bit(hyd.readAll());
+            const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+            if (m.hasMatch())
+                port = static_cast<quint16>(m.captured(1).toUInt());
+        }
+        QVERIFY2(port != 0, qPrintable(log));
+        // what it found, said at the start
+        QVERIFY2(log.contains("python: ") && log.contains("lsp: ") && log.contains("settings: "),
+                 qPrintable(log));
+        const QString addr = QStringLiteral("127.0.0.1:%1").arg(port);
+        hy::client_qt::WebSocketTransport t(
+            addr, hy::protocol::Hello{hy::protocol::protocol_version, "settings-test", std::nullopt,
+                                      hy::protocol::Role::Editor});
+        hy::client::Session s(t, addr.toStdString());
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.welcomed), 5000);
+        s.ask_engine_settings();
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings.has_value()), 5000);
+        QCOMPARE(QString::fromStdString(s.engine_settings->file),
+                 QString::fromLocal8Bit(qgetenv("HYD_SETTINGS")));
+        QVERIFY(s.engine_settings->settings.python_venv.empty());
+        // not a venv: refused with the reason
+        s.set_engine_settings({"/nowhere", 0, ""});
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings_error.has_value()), 5000);
+        QVERIFY(s.engine_settings_error->find("virtual environment") != std::string::npos);
+        // a venv: saved, used from the next start
+        s.engine_settings.reset();
+        s.set_engine_settings({venv.string(), 300, ""});
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings.has_value()), 5000);
+        QCOMPARE(s.engine_settings->settings.python_timeout_ms, 300u);
+        if (!s.engine_settings->python.empty())
+            QVERIFY(s.engine_settings->restart);
+        std::ifstream in(qgetenv("HYD_SETTINGS").toStdString());
+        const std::string text((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+        QVERIFY2(text.find("hy-settings-venv") != std::string::npos, text.c_str());
+        hyd.waitForReadyRead(200);
+        log += QString::fromLocal8Bit(hyd.readAll());
+        QVERIFY2(log.contains("settings: saved"), qPrintable(log));
+        hyd.terminate();
+        hyd.waitForFinished(3000);
+        fs::remove(qgetenv("HYD_SETTINGS").toStdString());
+        fs::remove_all(venv);
+    }
+
     // X-34: completion by a language server on the engine's machine, which sees the engine's venv
     void completion_comes_from_the_engines_machine_and_venv()
     {

@@ -167,6 +167,8 @@ void Server::on_new_connection()
 
 void Server::reject(Conn &c, std::string reason)
 {
+    if (config_.log)
+        config_.log("refused " + c.peer.toStdString() + ": " + reason);
     const auto bytes = encode(ServerMsg(Rejected{std::move(reason)}));
     c.socket->sendBinaryMessage(to_qt(bytes));
     c.socket->close();

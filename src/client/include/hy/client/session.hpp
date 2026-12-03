@@ -44,6 +44,7 @@ struct Pending
         OnPanel,     // select the created widget and put it on the front panel (`size`)
         NoteOnPanel, // the same at `pos`, and tell the editor to open the note for writing
         Lsp,         // LspSend: an error means the engine runs no language server
+        Settings,    // Get/SetEngineSettings: an error goes to `engine_settings_error`
     };
     Kind kind = Kind::Plain;
     std::array<float, 2> size{};
@@ -99,6 +100,13 @@ public:
     void lsp_send(std::string body);
     std::deque<std::string> lsp_in;
     bool lsp_refused = false;
+    /// The engine's own settings and what it runs with (X-35): `ask_engine_settings` asks,
+    /// `set_engine_settings` changes them (editor only); the answer lands in `engine_settings`,
+    /// a refusal in `engine_settings_error`. An engine without them never answers.
+    void ask_engine_settings();
+    void set_engine_settings(const protocol::EngineSettings &s);
+    std::optional<protocol::res::EngineSettings> engine_settings;
+    std::optional<std::string> engine_settings_error;
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

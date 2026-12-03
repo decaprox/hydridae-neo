@@ -24,6 +24,13 @@ namespace {
 std::once_flag once;
 std::optional<std::string> init_error;
 std::optional<std::filesystem::path> the_venv;
+std::function<void(const std::string &)> the_log;
+
+void say(const std::string &text)
+{
+    if (the_log)
+        the_log("python: " + text);
+}
 
 std::filesystem::path site_packages_of(const std::filesystem::path &venv)
 {
@@ -97,8 +104,22 @@ void load()
                 // arrays come as lists (07 §1.1)
             }
             the_sdk = s;
+            if (the_log) {
+                py::module_ sys = py::module_::import("sys");
+                say("interpreter started: Python " + version() + ", prefix " +
+                    py::str(sys.attr("prefix")).cast<std::string>());
+                if (the_venv)
+                    say("venv " + the_venv->string() + " on sys.path");
+                std::string path;
+                for (const py::handle p : sys.attr("path"))
+                    path += (path.empty() ? "" : ":") + py::str(p).cast<std::string>();
+                say("sys.path " + path);
+                say(s->numpy ? "numpy " + py::str(s->numpy->attr("__version__")).cast<std::string>()
+                             : std::string("no numpy: arrays come as lists"));
+            }
         } catch (const py::error_already_set &e) {
             init_error = std::string("python: ") + e.what();
+            say(std::string("interpreter failed: ") + e.what());
         }
     }
     // Release the GIL taken by initialize_interpreter: every user acquires it.
@@ -116,6 +137,15 @@ std::expected<void, std::string> init()
 }
 
 std::expected<void, std::string> set_venv(const std::filesystem::path &dir)
+{
+    auto venv = check_venv(dir);
+    if (!venv)
+        return std::unexpected(venv.error());
+    the_venv = *venv;
+    return {};
+}
+
+std::expected<std::filesystem::path, std::string> check_venv(const std::filesystem::path &dir)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -145,8 +175,17 @@ std::expected<void, std::string> set_venv(const std::filesystem::path &dir)
     }
     if (!fs::is_directory(site_packages_of(venv), ec))
         return std::unexpected(dir.string() + ": no " + site_packages_of(venv).string());
-    the_venv = venv;
-    return {};
+    return venv;
+}
+
+std::string version()
+{
+    return PY_VERSION;
+}
+
+void set_log(std::function<void(const std::string &)> log)
+{
+    the_log = std::move(log);
 }
 
 std::optional<std::filesystem::path> venv()

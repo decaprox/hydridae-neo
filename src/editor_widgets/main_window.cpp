@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QMenu>
@@ -38,6 +39,9 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
 {
     setWindowTitle(QStringLiteral("Hydridae"));
     resize(1100, 700);
+    // where it was and how big (maximized too): before the windows inside take their places
+    if (!settings_.window.empty())
+        restoreGeometry(QByteArray::fromBase64(QByteArray::fromStdString(settings_.window)));
     setCentralWidget(shell_);
     build_connect_page();
     build_windows();
@@ -205,8 +209,10 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     shell_->log_mark()->set_lines({});
     inspector_ = new InspectorView(*editor_, inspector_scroll_);
     inspector_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
-    if (!lsp_)
+    if (!lsp_) {
         lsp_ = new PythonLsp(this);
+        lsp_->configure(QString::fromStdString(settings_.lsp_command), settings_.engine_completion);
+    }
     lsp_->set_remote(session_.get()); // completion by the engine's own server when it has one
     inspector_->set_lsp(lsp_);
     connect(inspector_, &InspectorView::expand_code, this, [this] { open_code_overlay(); });
@@ -275,9 +281,9 @@ void MainWindow::apply_mode()
         inspector_window_->apply_layout(it->second);
     else
         inspector_window_->reset();
-    if (inspector_) { // it folds while nothing is selected, whatever the other mode saved
+    if (inspector_) { // folded while nothing is selected; the saved fold is the user's
         had_target_ = inspector_->has_target();
-        inspector_window_->set_collapsed(!had_target_);
+        inspector_window_->set_auto_folded(!had_target_);
     }
     shell_->mode_pill()->set_mode(mode_);
     if (inspector_)
@@ -481,6 +487,49 @@ QString MainWindow::ask_path(bool saving)
     if (changed && persist_)
         settings_.save(Settings::default_path());
     return ok ? dlg.accepted_path() : QString();
+}
+
+void MainWindow::open_settings()
+{
+    SettingsDialog dlg(settings_, session_.get(), lsp_ ? lsp_->server() : QString(), this);
+    // the engine's answer comes through the session: poll until the dialog closes
+    QTimer pump;
+    connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
+        if (session_)
+            session_->poll();
+        dlg.refresh();
+    });
+    pump.start(10);
+    if (dlg.exec() == QDialog::Accepted)
+        apply_settings(dlg.settings());
+}
+
+void MainWindow::apply_settings(const editor::Settings &s)
+{
+    const bool theme = s.theme != settings_.theme, scale = s.scale != settings_.scale;
+    settings_.name = s.name;
+    settings_.theme = s.theme;
+    settings_.scale = s.scale;
+    settings_.lsp_command = s.lsp_command;
+    settings_.engine_completion = s.engine_completion;
+    if (name_edit_)
+        name_edit_->setText(QString::fromStdString(settings_.client_name()));
+    if (scale)
+        apply_scale();
+    if (theme)
+        apply_theme();
+    if (lsp_)
+        lsp_->configure(QString::fromStdString(settings_.lsp_command), settings_.engine_completion);
+    if (persist_)
+        settings_.save(Settings::default_path());
+    update_menus();
+}
+
+void MainWindow::closeEvent(QCloseEvent *e)
+{
+    settings_.window = saveGeometry().toBase64().toStdString();
+    save_layout(); // the floating windows too, and the file is written
+    QMainWindow::closeEvent(e);
 }
 
 void MainWindow::disconnect()
@@ -871,8 +920,8 @@ void MainWindow::update_menus()
                 a->setEnabled(it.enabled &&
                               (editor_ != nullptr || it.id.starts_with("file.quit") ||
                                it.id.starts_with("help.") || it.id.starts_with("view.log") ||
-                               it.id == "view.palette" || it.id == "view.inspector" ||
-                               it.id == "view.lock_key"));
+                               it.id == "file.settings" || it.id == "view.palette" ||
+                               it.id == "view.inspector" || it.id == "view.lock_key"));
                 if (it.checkable)
                     a->setChecked(it.checked);
             }
@@ -905,6 +954,10 @@ void MainWindow::trigger(const QString &id)
     } repaint{this};
     if (id == QStringLiteral("file.quit")) {
         close();
+        return;
+    }
+    if (id == QStringLiteral("file.settings")) {
+        open_settings();
         return;
     }
     if (id == QStringLiteral("file.disconnect")) {
@@ -1156,7 +1209,7 @@ void MainWindow::poll()
         inspector_window_->set_caption(inspector_->caption());
         if (inspector_->has_target() != had_target_) {
             had_target_ = inspector_->has_target();
-            inspector_window_->set_collapsed(!had_target_);
+            inspector_window_->set_auto_folded(!had_target_);
         }
     }
     if (session_ && session_->node_types.size() != types_seen_) {

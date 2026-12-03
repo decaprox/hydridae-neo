@@ -651,8 +651,13 @@ private Q_SLOTS:
         // a text file is not opened
         dlg.activate(f->topLevelItem(2));
         QVERIFY(dlg.accepted_path().isEmpty());
-        // into sub, bookmark it, up, the bookmark leads there again
-        dlg.activate(f->topLevelItem(0));
+        // into sub by Enter on its row (the name field holds a.hyp: it is not opened), bookmark
+        // it, up, the bookmark leads there again
+        QVERIFY(!dlg.name_edit()->text().isEmpty());
+        f->setCurrentItem(f->topLevelItem(0));
+        QTest::keyClick(f, Qt::Key_Return);
+        QVERIFY(dlg.accepted_path().isEmpty());
+        QCOMPARE(dlg.result(), int(QDialog::Rejected));
         s.poll();
         dlg.refresh();
         QCOMPARE(dlg.directory(), top + "/sub");
@@ -2689,6 +2694,66 @@ private Q_SLOTS:
         QTRY_COMPARE(ins->x(), w.shell()->width() - 288);
     }
 
+    void a_saved_place_survives_a_window_that_starts_smaller_and_the_window_is_remembered()
+    {
+        Settings s;
+        s.layout["palette"] = WindowLayout{true, 700, 60, 200, 300, true, false, false};
+        auto w = std::make_unique<MainWindow>(s, false);
+        w->resize(500, 400); // the window starts smaller than where the palette was put
+        w->show();
+        w->attach(
+            std::make_unique<LoopbackTransport>(hub, engine, ++next_id, protocol::Role::Editor),
+            "loop");
+        w->poll();
+        FloatingWindow *pal = w->palette_window();
+        QTRY_VERIFY(w->shell()->width() > 0 && w->shell()->width() < 600);
+        QVERIFY(pal->x() + pal->width() <= w->shell()->width()); // squeezed in for now
+        w->trigger("view.log_window"); // the layout is saved meanwhile: the place is kept
+        w->trigger("view.log_window");
+        QCOMPARE(w->settings().layout.at("palette").x, 700);
+        w->resize(1200, 700);
+        QTRY_COMPARE(pal->x(), 700); // room again: where the user put it
+        // the main window: its size goes to the settings when it closes, and comes back
+        w->resize(760, 520); // within the screen of the tests
+        QTRY_COMPARE(w->size(), QSize(760, 520));
+        w->close();
+        const Settings saved = w->settings();
+        QVERIFY(!saved.window.empty());
+        MainWindow again(saved, false);
+        QCOMPARE(again.size(), QSize(760, 520));
+    }
+
+    void the_settings_dialog_edits_the_editor_and_asks_the_engine()
+    {
+        auto w = window();
+        SettingsDialog dlg(w->settings(), w->session(), QString());
+        QCOMPARE(dlg.theme_box()->currentText(), QString("Dark"));
+        QVERIFY(!dlg.venv_edit()->isEnabled()); // until the engine answers
+        // this engine keeps no settings: it says so
+        for (int i = 0; i < 5; ++i) {
+            w->poll();
+            dlg.refresh();
+        }
+        QVERIFY(w->session()->engine_settings_error.has_value());
+        QVERIFY(!dlg.engine_button()->isEnabled());
+        dlg.theme_box()->setCurrentText("Light");
+        dlg.scale_box()->setCurrentIndex(dlg.scale_box()->findData(125));
+        dlg.lsp_edit()->setText("my-lsp --stdio");
+        dlg.engine_completion_box()->setChecked(false);
+        dlg.name_edit()->setText("bench");
+        const Settings s = dlg.settings();
+        QCOMPARE(s.theme, std::string("Light"));
+        QCOMPARE(s.scale, 1.25);
+        w->apply_settings(s);
+        QCOMPARE(w->settings().theme, std::string("Light"));
+        QCOMPARE(w->settings().name, std::string("bench"));
+        QVERIFY(w->lsp() != nullptr);
+        QCOMPARE(w->lsp()->command(), QString("my-lsp --stdio"));
+        QVERIFY(!w->lsp()->engine_allowed());
+        QVERIFY(w->action("file.settings")->isEnabled());
+        w->apply_settings(Settings{}); // back, for the other tests
+    }
+
     void the_layout_goes_to_editor_json_when_the_settings_are_persisted()
     {
         QTemporaryDir dir;
@@ -2893,12 +2958,18 @@ private Q_SLOTS:
         QTRY_VERIFY(w->shell()->width() > 600);
         FloatingWindow *win = w->inspector_window();
         w->poll();
-        QVERIFY(win->collapsed()); // nothing selected: only the title
+        QVERIFY(win->folded());     // nothing selected: only the title
+        QVERIFY(!win->collapsed()); // folded by the program, not by the user: not saved so
+        const auto saved_fold = [&w] {
+            const auto it = w->settings().layout.find("inspector");
+            return it != w->settings().layout.end() && it->second.collapsed;
+        };
+        QVERIFY(!saved_fold());
         QCOMPARE(win->caption(), QString("no node selected"));
         QCOMPARE(win->height(), 24 + 2);
         w->editor()->add_object("+ 1", {0, 0});
         w->poll();
-        QVERIFY(!win->collapsed());
+        QVERIFY(!win->folded());
         QCOMPARE(win->caption(), QString("+")); // the name of the node, no number
         QCOMPARE(win->width(), 280);
         // several nodes: how many
@@ -2908,13 +2979,27 @@ private Q_SLOTS:
         w->poll();
         QCOMPARE(win->caption(), QString("2 nodes"));
         QVERIFY(w->inspector()->findChildren<QLabel *>().size() >= 3);
-        // the selection goes: the window folds again; a window the user folded stays so
+        // the selection goes: the window folds again, and unfolds with the next one
         w->editor()->clear_selection();
         w->poll();
-        QVERIFY(win->collapsed());
-        fold(win); // the user unfolds it
-        QVERIFY(!win->collapsed());
+        QVERIFY(win->folded());
         QVERIFY(w->inspector()->summary() != nullptr); // the document is what it shows
+        fold(win); // nothing to unfold: the double click does nothing
+        QVERIFY(win->folded() && !win->collapsed());
+        w->editor()->select_all();
+        w->poll();
+        QVERIFY(!win->folded());
+        // a window the user folded stays so, whatever is selected, and is saved so
+        fold(win);
+        QVERIFY(win->collapsed());
+        QVERIFY(saved_fold());
+        w->editor()->clear_selection();
+        w->poll();
+        w->editor()->select_all();
+        w->poll();
+        QVERIFY(win->folded() && win->collapsed());
+        fold(win);
+        QVERIFY(!win->folded());
     }
 
     void the_inspector_has_sections_rows_of_24_px_and_values_in_the_colour_of_their_type()

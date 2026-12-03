@@ -7,6 +7,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -29,6 +30,13 @@ std::expected<void, std::string> init();
 /// `--system-site-packages` leaves the system's packages out. Refused (and not used) when it is
 /// not a venv or was made with another Python than the one built in (major.minor).
 std::expected<void, std::string> set_venv(const std::filesystem::path &dir);
+/// What `set_venv` checks, without using it: the venv's absolute path, or why it would be refused.
+std::expected<std::filesystem::path, std::string> check_venv(const std::filesystem::path &dir);
+/// The version of the Python built in ("3.13.5").
+std::string version();
+/// Where `init` says what it found (the interpreter, the venv on `sys.path`, NumPy): a line
+/// each. Before `init`; none by default.
+void set_log(std::function<void(const std::string &)> log);
 /// The venv in use, if any.
 std::optional<std::filesystem::path> venv();
 /// Its `site-packages` directory (what a language server for this engine adds to its path).

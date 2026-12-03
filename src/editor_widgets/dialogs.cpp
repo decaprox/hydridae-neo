@@ -4,10 +4,13 @@
 
 #include "hy/editor_widgets/patch_preview.hpp"
 
+#include <QCheckBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QFrame>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
@@ -16,8 +19,10 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStyle>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -361,6 +366,8 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     files_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     files_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     files_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    // Enter on a row: into a folder, or open the file; never the dialog's default button too
+    files_->installEventFilter(this);
     connect(files_, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem *i, int) { activate(i); });
     connect(files_, &QTreeWidget::itemActivated, this,
@@ -640,6 +647,16 @@ void FileDialog::fill_places()
 
 bool FileDialog::eventFilter(QObject *o, QEvent *e)
 {
+    if (o == files_ && e->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(e)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            if (files_->currentItem())
+                activate(files_->currentItem());
+            else
+                accept_name();
+            return true;
+        }
+    }
     if (o == title_) { // the window has no frame: it is dragged by its title
         if (e->type() == QEvent::MouseButtonPress) {
             dragging_ = true;
@@ -858,6 +875,218 @@ void LockKeyDialog::check()
         why = QStringLiteral("Already used: %1.").arg(owner);
     problem_->setText(why);
     ok_->setEnabled(why.isEmpty());
+}
+
+// ------------------------------------------------------------------ settings
+
+SettingsDialog::SettingsDialog(const editor::Settings &settings, client::Session *session,
+                               const QString &lsp_server, QWidget *parent)
+    : QDialog(parent)
+    , settings_(settings)
+    , session_(session)
+{
+    setWindowTitle(QStringLiteral("Settings"));
+    resize(620, 440);
+    auto *root = new QVBoxLayout(this);
+    auto *tabs = new QTabWidget(this);
+    root->addWidget(tabs, 1);
+
+    // --- the editor, on this machine
+    auto *ed = new QWidget(tabs);
+    auto *ef = new QFormLayout(ed);
+    name_ = new QLineEdit(QString::fromStdString(settings.name), ed);
+    name_->setObjectName(QStringLiteral("field"));
+    name_->setPlaceholderText(QString::fromStdString(editor::Settings{}.client_name()));
+    ef->addRow(QStringLiteral("Name"), name_);
+    auto *name_note = new QLabel(QStringLiteral("what the engine and the others see; from the "
+                                                "next connection"),
+                                 ed);
+    name_note->setObjectName(QStringLiteral("weak"));
+    ef->addRow(QString(), name_note);
+    theme_ = new QComboBox(ed);
+    theme_->addItems({QStringLiteral("Dark"), QStringLiteral("Light"), QStringLiteral("System")});
+    theme_->setCurrentText(QString::fromStdString(settings.theme));
+    ef->addRow(QStringLiteral("Theme"), theme_);
+    scale_ = new QComboBox(ed);
+    for (const int pc : {75, 100, 125, 150, 175, 200})
+        scale_->addItem(QStringLiteral("%1 %").arg(pc), pc);
+    scale_->setCurrentIndex(
+        std::max(0, scale_->findData(static_cast<int>(settings.scale * 100 + 0.5))));
+    ef->addRow(QStringLiteral("Scale"), scale_);
+    engine_completion_ = new QCheckBox(
+        QStringLiteral("Complete Python with the engine's language server when it has one"), ed);
+    engine_completion_->setChecked(settings.engine_completion);
+    ef->addRow(QStringLiteral("Completion"), engine_completion_);
+    lsp_ = new QLineEdit(QString::fromStdString(settings.lsp_command), ed);
+    lsp_->setObjectName(QStringLiteral("field"));
+    lsp_->setPlaceholderText(QStringLiteral("pylsp, jedi-language-server, python3 with jedi"));
+    ef->addRow(QStringLiteral("Language server"), lsp_);
+    auto *lsp_note =
+        new QLabel(QStringLiteral("the editor's own, a command line; now: %1")
+                       .arg(lsp_server.isEmpty() ? QStringLiteral("none started yet") : lsp_server),
+                   ed);
+    lsp_note->setObjectName(QStringLiteral("weak"));
+    lsp_note->setWordWrap(true);
+    ef->addRow(QString(), lsp_note);
+    tabs->addTab(ed, QStringLiteral("Editor"));
+
+    // --- the engine, on its machine (X-35)
+    auto *en = new QWidget(tabs);
+    auto *nl = new QVBoxLayout(en);
+    auto *nf = new QFormLayout();
+    venv_ = new QLineEdit(en);
+    venv_->setObjectName(QStringLiteral("field"));
+    venv_->setPlaceholderText(QStringLiteral("a venv on the engine's machine: /home/me/venv"));
+    nf->addRow(QStringLiteral("Python venv"), venv_);
+    timeout_ = new QSpinBox(en);
+    timeout_->setRange(0, 3600000);
+    timeout_->setSingleStep(100);
+    timeout_->setSuffix(QStringLiteral(" ms"));
+    timeout_->setSpecialValueText(QStringLiteral("never"));
+    nf->addRow(QStringLiteral("Python call timeout"), timeout_);
+    engine_lsp_ = new QLineEdit(en);
+    engine_lsp_->setObjectName(QStringLiteral("field"));
+    engine_lsp_->setPlaceholderText(QStringLiteral("the venv's pylsp, pylsp, jedi-language-server, "
+                                                   "python3 with jedi"));
+    nf->addRow(QStringLiteral("Language server"), engine_lsp_);
+    nl->addLayout(nf);
+    engine_info_ = new QLabel(en);
+    engine_info_->setObjectName(QStringLiteral("weak"));
+    engine_info_->setWordWrap(true);
+    engine_info_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    nl->addWidget(engine_info_);
+    engine_state_ = new QLabel(en);
+    engine_state_->setWordWrap(true);
+    nl->addWidget(engine_state_);
+    nl->addStretch();
+    engine_apply_ = new QPushButton(QStringLiteral("Save on the engine"), en);
+    engine_apply_->setObjectName(QStringLiteral("plain"));
+    engine_apply_->setAutoDefault(false);
+    nl->addWidget(engine_apply_, 0, Qt::AlignRight);
+    connect(engine_apply_, &QPushButton::clicked, this, [this] { send_engine(); });
+    for (QLineEdit *e : {venv_, engine_lsp_})
+        connect(e, &QLineEdit::textEdited, this, [this] { update_engine_state(); });
+    connect(timeout_, &QSpinBox::valueChanged, this, [this] { update_engine_state(); });
+    tabs->addTab(en, QStringLiteral("Engine"));
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        send_engine(); // what changed on the engine's page goes too
+        accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    root->addWidget(buttons);
+
+    for (QWidget *w : {static_cast<QWidget *>(venv_), static_cast<QWidget *>(timeout_),
+                       static_cast<QWidget *>(engine_lsp_)})
+        w->setEnabled(false); // until the engine has said its settings
+    if (session_) {
+        session_->engine_settings.reset();
+        session_->engine_settings_error.reset();
+        session_->ask_engine_settings();
+        engine_info_->setText(QStringLiteral("Asking the engine…"));
+    } else {
+        engine_info_->setText(QStringLiteral("Not connected: the engine's settings are on its "
+                                             "machine."));
+    }
+    update_engine_state();
+}
+
+editor::Settings SettingsDialog::settings() const
+{
+    editor::Settings s = settings_;
+    s.name = name_->text().trimmed().toStdString();
+    s.theme = theme_->currentText().toStdString();
+    s.scale = scale_->currentData().toInt() / 100.0;
+    s.lsp_command = lsp_->text().trimmed().toStdString();
+    s.engine_completion = engine_completion_->isChecked();
+    return s;
+}
+
+void SettingsDialog::refresh()
+{
+    if (!session_)
+        return;
+    if (session_->engine_settings && session_->engine_settings != shown_) {
+        const bool first = !shown_;
+        if (first || sent_ || !engine_dirty()) // the user's edits are not overwritten
+            fill_engine(*session_->engine_settings);
+        else
+            shown_ = session_->engine_settings;
+        sent_ = false;
+        update_engine_state();
+    }
+    if (session_->engine_settings_error != error_shown_) {
+        error_shown_ = session_->engine_settings_error;
+        sent_ = false;
+        update_engine_state();
+    }
+}
+
+void SettingsDialog::fill_engine(const protocol::res::EngineSettings &s)
+{
+    shown_ = s;
+    venv_->setText(QString::fromStdString(s.settings.python_venv));
+    timeout_->setValue(
+        static_cast<int>(std::min<std::uint32_t>(s.settings.python_timeout_ms, 3600000)));
+    engine_lsp_->setText(QString::fromStdString(s.settings.lsp_command));
+    for (QWidget *w : {static_cast<QWidget *>(venv_), static_cast<QWidget *>(timeout_),
+                       static_cast<QWidget *>(engine_lsp_)})
+        w->setEnabled(true);
+    QStringList lines;
+    lines << QStringLiteral("Settings file: %1").arg(QString::fromStdString(s.file));
+    lines << (s.python.empty()
+                  ? QStringLiteral("Python: not built in")
+                  : QStringLiteral("Python: %1, venv %2")
+                        .arg(QString::fromStdString(s.python),
+                             s.venv.empty() ? QStringLiteral("none")
+                                            : QStringLiteral("%1 (from %2)")
+                                                  .arg(QString::fromStdString(s.venv),
+                                                       QString::fromStdString(s.venv_from))));
+    lines << QStringLiteral("Language server: %1")
+                 .arg(s.lsp.empty() ? QStringLiteral("none found") : QString::fromStdString(s.lsp));
+    for (const std::string &n : s.notes)
+        lines << QStringLiteral("• %1").arg(QString::fromStdString(n));
+    engine_info_->setText(lines.join(QLatin1Char('\n')));
+}
+
+bool SettingsDialog::engine_dirty() const
+{
+    if (!shown_)
+        return false;
+    const protocol::EngineSettings now{venv_->text().trimmed().toStdString(),
+                                       static_cast<std::uint32_t>(timeout_->value()),
+                                       engine_lsp_->text().trimmed().toStdString()};
+    return now != shown_->settings;
+}
+
+void SettingsDialog::update_engine_state()
+{
+    const bool can = session_ && session_->can_edit() && shown_;
+    engine_apply_->setEnabled(can && engine_dirty() && !sent_);
+    QString text;
+    if (error_shown_)
+        text = QStringLiteral("The engine refused: %1").arg(QString::fromStdString(*error_shown_));
+    else if (sent_)
+        text = QStringLiteral("Saving…");
+    else if (shown_ && shown_->restart)
+        text = QStringLiteral("Saved; the venv takes effect when hyd starts again.");
+    else if (session_ && shown_ && !session_->can_edit())
+        text = QStringLiteral("Only the client that holds the edit lock may change them.");
+    engine_state_->setText(text);
+}
+
+void SettingsDialog::send_engine()
+{
+    if (!session_ || !session_->can_edit() || !engine_dirty() || sent_)
+        return;
+    session_->set_engine_settings(protocol::EngineSettings{
+        venv_->text().trimmed().toStdString(), static_cast<std::uint32_t>(timeout_->value()),
+        engine_lsp_->text().trimmed().toStdString()});
+    sent_ = true;
+    error_shown_.reset();
+    session_->engine_settings_error.reset();
+    update_engine_state();
 }
 
 } // namespace hy::editor_widgets

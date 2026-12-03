@@ -1,9 +1,11 @@
 // The scenarios of rust:crates/hy-server/tests/server.rs on the hub alone: a client is a sink, the
 // engine runs on a virtual clock (no sockets; the same scenarios over the network are in the server
 // tests, M4-04).
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <sstream>
 
@@ -104,10 +106,19 @@ struct Fixture
         fs::create_directories(dir);
         return dir;
     }
-    explicit Fixture(bool viewers_control = false, fs::path r = make_root())
+    explicit Fixture(bool viewers_control = false, fs::path r = make_root(),
+                     const std::function<void(HubConfig &)> &tweak = {})
         : root(std::move(r))
-        , hub(HubConfig{root, "test", viewers_control}, engine)
+        , hub(config(root, viewers_control, tweak), engine)
     {}
+    static HubConfig config(const fs::path &root, bool viewers_control,
+                            const std::function<void(HubConfig &)> &tweak)
+    {
+        HubConfig c{root, "test", viewers_control};
+        if (tweak)
+            tweak(c);
+        return c;
+    }
     ~Fixture() { fs::remove_all(root); }
 
     Cl join(Role role)
@@ -570,4 +581,56 @@ TEST_CASE("saving needs a path; undo is bounded; paths reach the whole file syst
     if (!ec)
         REQUIRE(std::holds_alternative<res::Files>(a.req(req::ListFiles{"link"})));
     fs::remove_all(outside);
+}
+
+TEST_CASE("the engine's settings: anyone reads them, the editor changes them (X-35)", "[hub]")
+{
+    {
+        Fixture plain; // an engine without settings refuses both
+        Cl a = plain.join(Role::Editor);
+        REQUIRE(std::holds_alternative<res::Error>(a.req(req::GetEngineSettings{})));
+    }
+    auto saved = std::make_shared<EngineSettings>();
+    std::vector<std::string> lines;
+    Fixture fx(false, Fixture::make_root(), [&](HubConfig &c) {
+        const auto get = [saved] {
+            res::EngineSettings r;
+            r.settings = *saved;
+            r.file = "/tmp/hyd.json";
+            r.restart = !saved->python_venv.empty();
+            return r;
+        };
+        c.settings = HubConfig::Settings{
+            get,
+            [saved,
+             get](const EngineSettings &s) -> std::expected<res::EngineSettings, std::string> {
+                if (s.python_venv == "/nowhere")
+                    return std::unexpected(std::string("/nowhere: not a virtual environment"));
+                *saved = s;
+                return get();
+            }};
+        c.log = [&lines](const std::string &l) { lines.push_back(l); };
+    });
+    Cl ed = fx.join(Role::Editor);
+    Cl viewer = fx.join(Role::Viewer);
+    const auto got = viewer.req(req::GetEngineSettings{});
+    REQUIRE(std::get<res::EngineSettings>(got).file == "/tmp/hyd.json");
+    // a viewer may not change them
+    REQUIRE(std::holds_alternative<res::Error>(
+        viewer.req(req::SetEngineSettings{{"/home/u/venv", 0, ""}})));
+    REQUIRE(saved->python_venv.empty());
+    // a bad venv is refused with the reason, a good one saved
+    const auto bad = ed.req(req::SetEngineSettings{{"/nowhere", 0, ""}});
+    REQUIRE(std::get<res::Error>(bad).message.find("not a virtual") != std::string::npos);
+    const auto ok = ed.req(req::SetEngineSettings{{"/home/u/venv", 250, "pylsp"}});
+    REQUIRE(std::get<res::EngineSettings>(ok).settings ==
+            EngineSettings{"/home/u/venv", 250, "pylsp"});
+    REQUIRE(std::get<res::EngineSettings>(ok).restart);
+    // the log says who came and who changed what
+    REQUIRE(std::ranges::any_of(lines, [](const std::string &l) {
+        return l.find("joined as editor") != std::string::npos;
+    }));
+    REQUIRE(std::ranges::any_of(lines, [](const std::string &l) {
+        return l.find("settings changed") != std::string::npos;
+    }));
 }

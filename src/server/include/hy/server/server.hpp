@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -41,6 +42,8 @@ struct ServerConfig
     std::size_t max_message = std::size_t{64} << 20;
     /// Fall behind by this many bytes of control messages and the client is disconnected.
     std::size_t control_limit = std::size_t{256} << 20;
+    /// Lines for the engine's log: connections refused (empty: none).
+    std::function<void(const std::string &)> log{};
 };
 
 /// How often subscription values and logs are flushed to clients.

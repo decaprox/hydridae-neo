@@ -417,6 +417,15 @@ HY_FIELDS(req::LspSend)
 {
     io(ar, v.body);
 }
+HY_FIELDS(EngineSettings)
+{
+    io(ar, v.python_venv), io(ar, v.python_timeout_ms), io(ar, v.lsp_command);
+}
+HY_FIELDS(req::GetEngineSettings) {}
+HY_FIELDS(req::SetEngineSettings)
+{
+    io(ar, v.settings);
+}
 HY_FIELDS(LspMessage)
 {
     io(ar, v.body);
@@ -477,6 +486,11 @@ HY_FIELDS(res::Place)
 HY_FIELDS(res::Places)
 {
     io(ar, v.root), io(ar, v.places);
+}
+HY_FIELDS(res::EngineSettings)
+{
+    io(ar, v.settings), io(ar, v.file), io(ar, v.python), io(ar, v.venv), io(ar, v.venv_from),
+        io(ar, v.lsp), io(ar, v.restart), io(ar, v.notes);
 }
 HY_FIELDS(DocInfo)
 {
@@ -1073,6 +1087,7 @@ bool needs_editor(const Request &r) noexcept
         std::holds_alternative<req::Copy>(r) || std::holds_alternative<req::ListFiles>(r) ||
         std::holds_alternative<req::ListChoices>(r) || std::holds_alternative<req::ReadPatch>(r) ||
         std::holds_alternative<req::ListDir>(r) || std::holds_alternative<req::ListPlaces>(r) ||
+        std::holds_alternative<req::GetEngineSettings>(r) ||
         std::holds_alternative<req::TakeLock>(r) || std::holds_alternative<req::WidgetInput>(r));
 }
 

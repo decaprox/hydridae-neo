@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -29,6 +30,18 @@ struct HubConfig
     bool viewers_control = false;
     /// Language servers for the editors' completion (X-34); none: `LspSend` is refused.
     std::optional<LspConfig> lsp{};
+    /// The engine's own settings (X-35): `get` says them and what runs, `set` checks and saves
+    /// new ones. None: `GetEngineSettings` and `SetEngineSettings` are refused.
+    struct Settings
+    {
+        std::function<protocol::res::EngineSettings()> get;
+        std::function<std::expected<protocol::res::EngineSettings, std::string>(
+            const protocol::EngineSettings &)>
+            set;
+    };
+    std::optional<Settings> settings{};
+    /// Lines for the engine's log (clients that come and go; empty: none). Any thread.
+    std::function<void(const std::string &)> log{};
 };
 
 /// Where the messages for one client go. Called on the engine thread: it must not block.
@@ -44,6 +57,8 @@ public:
     /// Re-reads the node types from the engine (after a library reload) and tells the clients.
     void refresh_types(Engine &e);
     const HubConfig &config() const noexcept { return config_; }
+    /// The language servers (X-34); null when the engine runs none.
+    LspHost *lsp() noexcept { return lsp_.get(); }
     /// Sets the current document path (relative to root), e.g. after `hyd serve patch.hyp`.
     void set_path(std::optional<std::string> path) { path_ = std::move(path); }
 

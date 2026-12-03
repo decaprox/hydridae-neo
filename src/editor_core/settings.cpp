@@ -81,6 +81,12 @@ Settings Settings::load(const fs::path &path)
             for (const auto &b : j["recent_dirs"])
                 if (b.is_string())
                     s.recent_dirs.push_back(b);
+        if (j.contains("window") && j["window"].is_string())
+            s.window = j["window"];
+        if (j.contains("lsp_command") && j["lsp_command"].is_string())
+            s.lsp_command = j["lsp_command"];
+        if (j.contains("engine_completion") && j["engine_completion"].is_boolean())
+            s.engine_completion = j["engine_completion"];
     } catch (...) {
         return Settings{};
     }
@@ -119,6 +125,12 @@ bool Settings::save(const fs::path &path) const
         j["bookmarks"] = bookmarks;
     if (!recent_dirs.empty())
         j["recent_dirs"] = recent_dirs;
+    if (!window.empty())
+        j["window"] = window;
+    if (!lsp_command.empty())
+        j["lsp_command"] = lsp_command;
+    if (!engine_completion)
+        j["engine_completion"] = false;
     std::error_code ec;
     if (path.has_parent_path())
         fs::create_directories(path.parent_path(), ec);

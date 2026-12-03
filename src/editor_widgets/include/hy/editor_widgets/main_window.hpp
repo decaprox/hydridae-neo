@@ -93,6 +93,13 @@ public:
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
+    /// File → Settings…: the editor's and the engine's settings (a modal dialog).
+    void open_settings();
+    /// The editor's settings from the Settings dialog: the theme, the scale, the completion, at
+    /// once; the name from the next connection. Saved.
+    void apply_settings(const editor::Settings &s);
+    /// The language server client of the `py` code (created on the first connection).
+    PythonLsp *lsp() noexcept { return lsp_; }
     PaletteView *palette() noexcept { return palette_; }
     /// The full log (the "Log window"; hidden until View → Log window).
     QPlainTextEdit *console() noexcept { return console_; }
@@ -116,6 +123,9 @@ public:
     CrumbBar *crumb_bar() noexcept { return shell_->crumb_bar(); }
     MenuHeader *menu_header() noexcept { return header_; }
     QMenu *main_menu() noexcept { return main_menu_; }
+
+protected:
+    void closeEvent(QCloseEvent *e) override;
 
 private:
     void build_menus();

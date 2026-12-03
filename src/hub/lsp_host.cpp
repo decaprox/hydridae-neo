@@ -49,6 +49,8 @@ std::string find_program(const std::string &name)
     return {};
 }
 
+} // namespace
+
 std::vector<std::string> split_command(const std::string &line)
 {
     std::vector<std::string> out;
@@ -67,6 +69,53 @@ std::vector<std::string> split_command(const std::string &line)
     if (!cur.empty())
         out.push_back(cur);
     return out;
+}
+
+namespace {
+
+/// A command line for the log: our jedi server's script is long, it shows as `-c <jedi server>`.
+std::string show(const std::vector<std::string> &cmd)
+{
+    std::string out;
+    for (std::size_t i = 0; i < cmd.size(); ++i) {
+        if (!out.empty())
+            out += ' ';
+        out += (i > 0 && cmd[i - 1] == "-c" && cmd[i].size() > 40) ? "<jedi server>" : cmd[i];
+    }
+    return out;
+}
+
+bool is_jedi_server(const std::vector<std::string> &cmd)
+{
+    return cmd.size() == 3 && cmd[1] == "-c" && cmd[2] == protocol::jedi_server;
+}
+
+/// Runs a program with these arguments and environment; its exit code (-1: it did not run).
+int run_quietly(const std::string &prog, std::vector<std::string> args,
+                std::vector<std::string> env)
+{
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    std::vector<char *> argv{const_cast<char *>(prog.c_str())};
+    for (std::string &a : args)
+        argv.push_back(a.data());
+    argv.push_back(nullptr);
+    std::vector<char *> envp;
+    for (std::string &e : env)
+        envp.push_back(e.data());
+    envp.push_back(nullptr);
+    pid_t p = -1;
+    const int rc = posix_spawn(&p, prog.c_str(), &fa, nullptr, argv.data(), envp.data());
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0)
+        return -1;
+    int status = 0;
+    if (::waitpid(p, &status, 0) < 0)
+        return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 std::string frame(const std::string &body)
@@ -88,7 +137,7 @@ void write_all(int fd, const std::string &data)
 } // namespace
 
 LspConfig default_lsp_config(const std::string &venv, const std::string &venv_packages,
-                             std::string sdk)
+                             std::string sdk, const std::string &command)
 {
     LspConfig c;
     c.sdk = std::move(sdk);
@@ -96,7 +145,9 @@ LspConfig default_lsp_config(const std::string &venv, const std::string &venv_pa
         c.pythonpath.push_back(venv_packages);
     const std::string script = protocol::jedi_server;
     if (const char *own = std::getenv("HY_PYTHON_LSP"); own && *own)
-        c.candidates.push_back(split_command(own));
+        c.own = split_command(own);
+    else
+        c.own = split_command(command);
     if (!venv.empty()) {
         c.candidates.push_back({venv + "/bin/pylsp"});
         c.candidates.push_back({venv + "/bin/python", "-c", script});
@@ -109,6 +160,8 @@ LspConfig default_lsp_config(const std::string &venv, const std::string &venv_pa
 
 struct LspHost::Session
 {
+    std::uint64_t client = 0;
+    std::function<void(const std::string &)> log;
     std::mutex m;
     std::vector<std::vector<std::string>> candidates; // those left to try
     std::vector<std::string> env;                     // NAME=value for the servers
@@ -127,8 +180,10 @@ struct LspHost::Session
             std::vector<std::string> cmd = candidates.front();
             candidates.erase(candidates.begin());
             const std::string prog = find_program(cmd.at(0));
-            if (prog.empty())
+            if (prog.empty()) {
+                say("not found: " + show(cmd));
                 continue;
+            }
             int to[2], back[2];
             if (::pipe2(to, O_CLOEXEC) != 0)
                 return false;
@@ -158,8 +213,10 @@ struct LspHost::Session
             if (rc != 0) {
                 ::close(to[1]);
                 ::close(back[0]);
+                say("cannot start " + show(cmd) + ": " + std::strerror(rc));
                 continue;
             }
+            say("started " + show(cmd) + " (" + prog + ", pid " + std::to_string(p) + ")");
             std::lock_guard l(m);
             pid = p;
             in = to[1];
@@ -174,8 +231,10 @@ struct LspHost::Session
     void read_loop()
     {
         int from = -1;
-        if (!spawn_next(from))
+        if (!spawn_next(from)) {
+            say("no language server could start: completion stays in the editor");
             return;
+        }
         std::string buf;
         char tmp[8192];
         while (!stop) {
@@ -183,15 +242,27 @@ struct LspHost::Session
             if (k <= 0) { // the server ended
                 ::close(from);
                 int status = 0;
+                pid_t was = -1;
                 {
                     std::lock_guard l(m);
                     ::close(in);
                     in = -1;
                     ::waitpid(pid, &status, 0);
-                    pid = -1;
+                    was = std::exchange(pid, -1);
                 }
-                if (stop || answered || !spawn_next(from))
+                if (stop)
+                    return;
+                say("server pid " + std::to_string(was) + " ended (" +
+                    (WIFEXITED(status)     ? "exit " + std::to_string(WEXITSTATUS(status))
+                     : WIFSIGNALED(status) ? "signal " + std::to_string(WTERMSIG(status))
+                                           : std::string("?")) +
+                    (answered ? ")" : ") before it answered: the next one"));
+                if (answered)
                     return; // a server that had answered is not replaced
+                if (!spawn_next(from)) {
+                    say("no language server could start: completion stays in the editor");
+                    return;
+                }
                 buf.clear();
                 continue;
             }
@@ -219,11 +290,19 @@ struct LspHost::Session
                     break;
                 std::lock_guard l(m);
                 out.push_back(buf.substr(head + 4, length));
+                if (!answered)
+                    say("the server answers");
                 answered = true;
                 replay.clear();
                 buf.erase(0, head + 4 + length);
             }
         }
+    }
+
+    void say(const std::string &text) const
+    {
+        if (log)
+            log("lsp: client " + std::to_string(client) + ": " + text);
     }
 
     ~Session()
@@ -248,12 +327,101 @@ LspHost::LspHost(LspConfig config)
 
 LspHost::~LspHost() = default;
 
+std::vector<std::vector<std::string>> LspHost::tries() const
+{
+    std::vector<std::vector<std::string>> all;
+    if (!config_.own.empty())
+        all.push_back(config_.own);
+    all.insert(all.end(), config_.candidates.begin(), config_.candidates.end());
+    return all;
+}
+
 bool LspHost::available() const
 {
-    for (const auto &c : config_.candidates)
+    for (const auto &c : tries())
         if (!c.empty() && !find_program(c[0]).empty())
             return true;
     return false;
+}
+
+bool LspHost::usable(const std::vector<std::string> &cmd)
+{
+    if (cmd.empty())
+        return false;
+    const std::string prog = find_program(cmd[0]);
+    if (prog.empty())
+        return false;
+    if (!is_jedi_server(cmd))
+        return true;
+    if (const auto it = jedi_.find(prog); it != jedi_.end())
+        return it->second;
+    std::vector<std::string> env;
+    std::string pp;
+    for (const std::string &p : config_.pythonpath)
+        pp += (pp.empty() ? "" : ":") + p;
+    for (char **e = environ; e && *e; ++e)
+        if (std::strncmp(*e, "PYTHONPATH=", 11) != 0)
+            env.emplace_back(*e);
+        else if ((*e)[11])
+            pp += (pp.empty() ? "" : ":") + std::string(*e + 11);
+    if (!pp.empty())
+        env.push_back("PYTHONPATH=" + pp);
+    const bool ok = run_quietly(prog, {"-c", "import jedi"}, std::move(env)) == 0;
+    jedi_[prog] = ok;
+    return ok;
+}
+
+std::vector<std::string> LspHost::describe()
+{
+    std::vector<std::string> lines;
+    if (!config_.pythonpath.empty()) {
+        std::string pp;
+        for (const std::string &p : config_.pythonpath)
+            pp += (pp.empty() ? "" : ":") + p;
+        lines.push_back("lsp: PYTHONPATH of the servers starts with " + pp);
+    }
+    bool first = true;
+    for (const auto &cmd : tries()) {
+        if (cmd.empty())
+            continue;
+        const std::string prog = find_program(cmd[0]);
+        std::string line = "lsp: " + show(cmd) + ": ";
+        if (prog.empty()) {
+            line += "not found";
+        } else if (is_jedi_server(cmd)) {
+            const bool jedi = usable(cmd);
+            line += prog + (jedi ? ", jedi found" : ", no jedi (pip install jedi)");
+            if (jedi && first) {
+                line += " <- used";
+                first = false;
+            }
+        } else {
+            line += prog;
+            if (first) {
+                line += " <- used";
+                first = false;
+            }
+        }
+        lines.push_back(std::move(line));
+    }
+    if (first)
+        lines.push_back("lsp: no language server here: the editors complete with their own");
+    return lines;
+}
+
+std::string LspHost::chosen()
+{
+    for (const auto &cmd : tries())
+        if (usable(cmd))
+            return show(cmd);
+    return {};
+}
+
+void LspHost::set_command(const std::string &line)
+{
+    if (const char *own = std::getenv("HY_PYTHON_LSP"); own && *own)
+        return; // the variable wins
+    config_.own = split_command(line);
 }
 
 void LspHost::send(std::uint64_t client, std::string body)
@@ -269,7 +437,9 @@ void LspHost::send(std::uint64_t client, std::string body)
             sdk_dir_ = dir.string();
         }
         s = std::make_unique<Session>();
-        s->candidates = config_.candidates;
+        s->client = client;
+        s->log = config_.log;
+        s->candidates = tries();
         std::string pp;
         for (const std::string &p : config_.pythonpath)
             pp += (pp.empty() ? "" : ":") + p;
@@ -309,7 +479,10 @@ std::vector<std::pair<std::uint64_t, std::string>> LspHost::take()
 
 void LspHost::drop(std::uint64_t client)
 {
-    sessions_.erase(client);
+    if (const auto it = sessions_.find(client); it != sessions_.end()) {
+        it->second->say("the client left: its server stops");
+        sessions_.erase(it);
+    }
 }
 
 } // namespace hy::hub

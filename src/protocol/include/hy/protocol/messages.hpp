@@ -26,6 +26,19 @@ inline constexpr std::uint16_t default_port = 7477;
 using ReqId = std::uint64_t;
 using SubId = std::uint32_t;
 
+/// X-35: the engine's own settings, kept by `hyd` in `$XDG_CONFIG_HOME/hydridae/hyd.json` and
+/// changed from the editor. A flag or a variable given to `hyd` wins over them.
+struct EngineSettings
+{
+    /// The venv for the packages of the Python nodes (empty: none); used from the next start.
+    std::string python_venv;
+    /// Interrupt a synchronous Python call after this many milliseconds (0: never).
+    std::uint32_t python_timeout_ms = 0;
+    /// The language server for the editors' completion, a command line (empty: the usual ones).
+    std::string lsp_command;
+    friend bool operator==(const EngineSettings &, const EngineSettings &) = default;
+};
+
 enum class Role : std::uint8_t {
     Editor, // holds the edit lock
     Viewer, // read-only
@@ -216,17 +229,27 @@ struct ListPlaces
 {
     friend bool operator==(const ListPlaces &, const ListPlaces &) = default;
 };
+// anyone. X-35: the engine's settings and what it runs with (`res::EngineSettings`).
+struct GetEngineSettings
+{
+    friend bool operator==(const GetEngineSettings &, const GetEngineSettings &) = default;
+};
+// editor. X-35: new settings, saved by the engine; the answer is `res::EngineSettings`.
+struct SetEngineSettings
+{
+    EngineSettings settings;
+    friend bool operator==(const SetEngineSettings &, const SetEngineSettings &) = default;
+};
 
 } // namespace req
 
 /// The wire variant number is the position here.
-using Request =
-    std::variant<req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect,
-                 req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
-                 req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
-                 req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
-                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
-                 req::ListDir, req::ListPlaces, req::LspSend>;
+using Request = std::variant<
+    req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect, req::Disconnect,
+    req::Reorder, req::SetAttr, req::SetPanel, req::Paste, req::Encapsulate, req::Undo, req::Redo,
+    req::New, req::Open, req::EnterSub, req::ExitSub, req::Save, req::SendValue, req::WidgetInput,
+    req::Copy, req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
+    req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings, req::SetEngineSettings>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -329,6 +352,20 @@ struct Places
     std::vector<Place> places;
     friend bool operator==(const Places &, const Places &) = default;
 };
+/// The answer to `GetEngineSettings` and `SetEngineSettings` (X-35): the settings as saved, and
+/// what the engine runs with now.
+struct EngineSettings
+{
+    protocol::EngineSettings settings;
+    std::string file;      // where they are kept, on the engine's machine
+    std::string python;    // the version of the Python built in ("": built without Python)
+    std::string venv;      // the venv in use now ("": none)
+    std::string venv_from; // where that came from: "--python-venv", "HYDRIDAE_VENV", "settings"…
+    std::string lsp;       // the language server that would start now ("": none found)
+    bool restart = false;  // the saved settings differ from what runs until `hyd` restarts
+    std::vector<std::string> notes; // why, and what else the user should know
+    friend bool operator==(const EngineSettings &, const EngineSettings &) = default;
+};
 /// The answer to `ReadPatch` (X-31).
 struct PatchText
 {
@@ -346,8 +383,9 @@ struct Choices
 
 } // namespace res
 
-using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
-                              res::Files, res::Choices, res::PatchText, res::Dir, res::Places>;
+using Response =
+    std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment, res::Files,
+                 res::Choices, res::PatchText, res::Dir, res::Places, res::EngineSettings>;
 
 // ------------------------------------------------------------------ engine -> client
 

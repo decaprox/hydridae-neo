@@ -20,7 +20,10 @@
 #include <QTableWidget>
 
 #include "hy/client/session.hpp"
+#include "hy/editor_core/settings.hpp"
 
+class QCheckBox;
+class QSpinBox;
 class QVBoxLayout;
 
 namespace hy::editor_widgets {
@@ -154,6 +157,56 @@ private:
     QKeySequenceEdit *edit_;
     QLabel *problem_;
     QPushButton *ok_;
+};
+
+/// File → Settings…: the editor's own settings (kept in editor.json on this machine) and the
+/// engine's (X-35: kept by `hyd` on its machine, asked for when the dialog opens). OK takes the
+/// editor's; the engine's go to the engine with OK or with their own button, when this client
+/// holds the edit lock.
+class SettingsDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    /// `session`: null when not connected (the engine's page says so). `lsp_server`: what the
+    /// editor completes with now, for its page.
+    SettingsDialog(const editor::Settings &settings, client::Session *session,
+                   const QString &lsp_server, QWidget *parent = nullptr);
+    /// The editor's settings as edited (the others as they were given).
+    editor::Settings settings() const;
+    /// The engine's answer may have arrived: shows it (call while the dialog is open).
+    void refresh();
+    /// Sends the engine's settings as edited (when they changed and this client may).
+    void send_engine();
+    /// Whether the engine's fields differ from what it said.
+    bool engine_dirty() const;
+
+    // for the tests
+    QLineEdit *name_edit() noexcept { return name_; }
+    QComboBox *theme_box() noexcept { return theme_; }
+    QComboBox *scale_box() noexcept { return scale_; }
+    QLineEdit *lsp_edit() noexcept { return lsp_; }
+    QCheckBox *engine_completion_box() noexcept { return engine_completion_; }
+    QLineEdit *venv_edit() noexcept { return venv_; }
+    QSpinBox *timeout_box() noexcept { return timeout_; }
+    QLineEdit *engine_lsp_edit() noexcept { return engine_lsp_; }
+    QPushButton *engine_button() noexcept { return engine_apply_; }
+    QString engine_info() const { return engine_info_->text(); }
+
+private:
+    void fill_engine(const protocol::res::EngineSettings &s);
+    void update_engine_state();
+
+    editor::Settings settings_;
+    client::Session *session_;
+    QLineEdit *name_, *lsp_, *venv_, *engine_lsp_;
+    QComboBox *theme_, *scale_;
+    QCheckBox *engine_completion_;
+    QSpinBox *timeout_;
+    QLabel *engine_info_, *engine_state_;
+    QPushButton *engine_apply_;
+    std::optional<protocol::res::EngineSettings> shown_; // the engine's answer in the fields
+    std::optional<std::string> error_shown_;
+    bool sent_ = false;
 };
 
 } // namespace hy::editor_widgets

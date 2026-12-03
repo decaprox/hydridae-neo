@@ -349,6 +349,9 @@ void Hub::join(Engine &e, std::uint64_t id, Hello hello, Sink sink)
     c.role = role;
     c.sink = std::move(sink);
     c.last = std::move(snap);
+    if (config_.log)
+        config_.log("client " + std::to_string(id) + " '" + c.name + "' joined as " +
+                    (role == Role::Editor ? "editor" : "viewer"));
     clients_.emplace(id, std::move(c));
     broadcast_lock();
 }
@@ -358,6 +361,8 @@ void Hub::leave(Engine &e, std::uint64_t id)
     if (lsp_)
         lsp_->drop(id); // its language server goes with it
     if (const auto it = clients_.find(id); it != clients_.end()) {
+        if (config_.log)
+            config_.log("client " + std::to_string(id) + " '" + it->second.name + "' left");
         for (const auto &[sid, sub] : it->second.subs) {
             e.untap(sub.tap);
             taps_.erase(sub.tap);
@@ -870,6 +875,21 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return list_dir(r.dir);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
+            } else if constexpr (std::same_as<T, req::GetEngineSettings>) {
+                if (!config_.settings || !config_.settings->get)
+                    return std::unexpected(std::string("this engine has no settings"));
+                return config_.settings->get();
+            } else if constexpr (std::same_as<T, req::SetEngineSettings>) {
+                if (!config_.settings || !config_.settings->set)
+                    return std::unexpected(std::string("this engine has no settings"));
+                auto done = config_.settings->set(r.settings);
+                if (!done)
+                    return std::unexpected(done.error());
+                if (lsp_) // the next language server started is the one asked for
+                    lsp_->set_command(r.settings.lsp_command);
+                if (config_.log)
+                    config_.log("settings changed by client " + std::to_string(client));
+                return *std::move(done);
             } else if constexpr (std::same_as<T, req::LspSend>) {
                 if (!lsp_ || !lsp_->available())
                     return std::unexpected(std::string("no language server on the engine"));
