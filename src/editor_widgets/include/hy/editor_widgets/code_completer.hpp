@@ -1,6 +1,7 @@
 // The completion list of a code field (`py` nodes): asks the language server (`PythonLsp`) after
-// a `.`, after two letters of a name and on Ctrl+Space; Enter or Tab takes the entry, Esc closes
-// the list.
+// a `.`, after two letters of a name and on Ctrl+Space. Tab puts in the first candidate (asking
+// first when the list is not open; at the start of a line or after a space it indents); the
+// arrows choose in the list and Enter puts in the chosen one; Esc closes the list.
 #pragma once
 
 #include <QCompleter>
@@ -30,6 +31,10 @@ private:
     QString word_before_cursor() const;
     void show(QList<CompletionItem> items);
     void insert(const QString &label);
+    /// Puts in the first candidate of the open list (false: there is none).
+    bool take_first();
+    /// Puts in the entry chosen in the open list (the first when none is).
+    bool take_current();
 
     QPlainTextEdit *edit_;
     PythonLsp *lsp_;
@@ -37,7 +42,8 @@ private:
     QStringListModel *model_;
     QTimer timer_; // a pause in typing before asking
     QList<CompletionItem> items_;
-    int asked_at_ = -1; // the cursor position of the request in flight
+    int asked_at_ = -1;       // the cursor position of the request in flight
+    bool take_first_ = false; // Tab asked: the answer goes in, not into a list
 };
 
 } // namespace hy::editor_widgets

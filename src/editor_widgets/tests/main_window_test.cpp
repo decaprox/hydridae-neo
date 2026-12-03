@@ -28,6 +28,7 @@
 #include <QWindow>
 #include <QtTest/QtTest>
 
+#include "hy/editor_widgets/code_completer.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_widgets/patch_preview.hpp"
@@ -445,6 +446,44 @@ private Q_SLOTS:
         const QStringList node = ask(QStringLiteral("hydridae.No"), 0, 11);
         QVERIFY2(node.contains(QStringLiteral("Node")), qPrintable(node.join(' ')));
         QVERIFY(!lsp.server().isEmpty());
+    }
+
+    // Tab puts in the first candidate; the arrows choose in the list and Enter puts in the chosen
+    // one; at the start of a line Tab indents
+    void tab_completes_with_the_first_candidate_and_enter_with_the_chosen_one()
+    {
+        PythonLsp lsp;
+        QPlainTextEdit edit;
+        auto *cc = new CodeCompleter(&edit, &lsp);
+        edit.show();
+        edit.activateWindow();
+        edit.setFocus();
+        if (!QTest::qWaitForWindowActive(&edit))
+            QSKIP("no active window here");
+        edit.setPlainText("import math\nmath.sq");
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Tab);
+        if (!QTest::qWaitFor([&] { return edit.toPlainText().endsWith("sqrt"); }, 15000)) {
+            if (!lsp.available())
+                QSKIP("no language server");
+            QFAIL(qPrintable(edit.toPlainText()));
+        }
+        QVERIFY(!cc->completer()->popup()->isVisible());
+        // the list: the second entry with the arrow, Enter
+        edit.setPlainText("import math\nmath.");
+        edit.moveCursor(QTextCursor::End);
+        cc->ask();
+        QTRY_VERIFY_WITH_TIMEOUT(cc->completer()->popup()->isVisible(), 15000);
+        QAbstractItemView *list = cc->completer()->popup();
+        const QString second = list->model()->index(1, 0).data().toString();
+        QTest::keyClick(list, Qt::Key_Down);
+        QTest::keyClick(list, Qt::Key_Return);
+        QTRY_COMPARE(edit.toPlainText(), QStringLiteral("import math\nmath.") + second);
+        // the start of a line: an indent, nothing asked
+        edit.setPlainText("def f():\n");
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Tab);
+        QCOMPARE(edit.toPlainText(), QString("def f():\n\t"));
     }
 
     void a_double_click_edits_the_code_large_and_a_click_outside_puts_it_back()
