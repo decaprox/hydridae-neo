@@ -1,6 +1,6 @@
 # M10-02 Проверка cv2 под CPython 3.14
 
-Статус: todo · Этап: M10 (можно сделать заранее) · После: —
+Статус: done (2026-12-03) · Этап: M10 (можно сделать заранее) · После: —
 Jira: [HYD-27](https://decaprox.atlassian.net/browse/HYD-27)
 
 **Цель.** Известно, ставится ли `opencv-python-headless` под CPython 3.14 (и free-threaded) на x86_64 и aarch64.
