@@ -1569,6 +1569,34 @@ private Q_SLOTS:
         QVERIFY(!v->widgets_list()->note_button()->isEnabled());
     }
 
+    void a_note_made_on_the_panel_shows_in_the_patch()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("metro 100", {40, 40});
+        w->poll();
+        w->editor()->view.offset = {-3000, -2000}; // the user looks far from the origin
+        click_pill(*w, ModePill::Part::Panel);
+        w->poll();
+        QTest::mouseClick(w->widgets_list()->note_button(), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT((w->poll(), w->panel_view()->note_editor() != nullptr), 3000);
+        QTest::keyClicks(w->panel_view()->note_editor(), "panel note");
+        QTest::keyClick(w->panel_view()->note_editor(), Qt::Key_Escape);
+        for (int i = 0; i < 4; ++i)
+            w->poll();
+        click_pill(*w, ModePill::Part::Patch);
+        w->poll();
+        const protocol::NodeView *note = nullptr;
+        for (const auto &m : w->session()->snapshot.nodes)
+            if (m.ty == "note")
+                note = &m;
+        QVERIFY(note != nullptr);
+        // it lies where the patch view shows it, though the view was moved away from the origin
+        const Rect r = node_rect(*note, w->editor()->view);
+        QVERIFY(r.x >= 0 && r.y >= 0 && r.x + 20 < static_cast<float>(w->view()->width()) &&
+                r.y + 20 < static_cast<float>(w->view()->height()));
+    }
+
     void the_inspector_of_a_note_has_text_tone_and_panel_and_no_ports()
     {
         auto w = window();

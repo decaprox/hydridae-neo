@@ -434,6 +434,14 @@ void PanelCanvas::poll()
     }
 }
 
+Vec2 PanelCanvas::note_place_in_patch() const
+{
+    // where the patch view shows it when the user goes back there: near the top left corner of
+    // what it shows now (a note lies under the other objects, so it may cover some of them)
+    const Vec2 p = ed_->view.to_patch({60, 60});
+    return {std::round(p.x / 10) * 10, std::round(p.y / 10) * 10};
+}
+
 bool PanelCanvas::new_note_at(Vec2 screen)
 {
     if (!arrange || !ed_->session().can_edit() || !ed_->session().snapshot.scope.empty())
@@ -442,17 +450,10 @@ bool PanelCanvas::new_note_at(Vec2 screen)
     const Vec2 p = to_panel(screen);
     const float x = std::max(0.0f, std::round(p.x / panel_grid) * panel_grid);
     const float y = std::max(0.0f, std::round(p.y / panel_grid) * panel_grid);
-    // the node is made in the patch under everything else
-    float px = 0, py = 0;
-    bool any = false;
-    for (const NodeView &n : ed_->session().snapshot.nodes) {
-        px = any ? std::min(px, n.pos[0]) : n.pos[0];
-        py = any ? std::max(py, n.pos[1] + 60) : n.pos[1] + 60;
-        any = true;
-    }
+    const Vec2 at = note_place_in_patch();
     client::Pending pending{
         client::Pending::Kind::NoteOnPanel, {note_width, note_line_height}, {x, y}};
-    ed_->session().request(protocol::req::CreateNode{"note", {px, any ? py : 0.0f}}, pending);
+    ed_->session().request(protocol::req::CreateNode{"note", {at.x, at.y}}, pending);
     fit_requests.clear(); // the new note is measured when the user is done writing
     return true;
 }
@@ -462,16 +463,10 @@ bool PanelCanvas::new_note_free()
     if (!ed_->session().can_edit() || !ed_->session().snapshot.scope.empty())
         return false;
     const PanelPlacement spot = ed_->session().next_free_spot({note_width, note_line_height});
-    float px = 0, py = 0;
-    bool any = false;
-    for (const NodeView &n : ed_->session().snapshot.nodes) {
-        px = any ? std::min(px, n.pos[0]) : n.pos[0];
-        py = any ? std::max(py, n.pos[1] + 60) : n.pos[1] + 60;
-        any = true;
-    }
+    const Vec2 at = note_place_in_patch();
     client::Pending pending{
         client::Pending::Kind::NoteOnPanel, {note_width, note_line_height}, spot.pos};
-    ed_->session().request(protocol::req::CreateNode{"note", {px, any ? py : 0.0f}}, pending);
+    ed_->session().request(protocol::req::CreateNode{"note", {at.x, at.y}}, pending);
     return true;
 }
 

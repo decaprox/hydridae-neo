@@ -148,6 +148,8 @@ public:
 
 private:
     const protocol::NodeView *hit(Vec2 pos) const;
+    /// The place in the patch of a note made on the panel: where the patch view shows it.
+    Vec2 note_place_in_patch() const;
     /// The objects a Move drag carries: the selected group, or the one that was grabbed.
     std::vector<const protocol::NodeView *> moving_nodes() const;
     /// The offset of a Move drag in panel units, snapped (see `Canvas::snapped_offset`).
