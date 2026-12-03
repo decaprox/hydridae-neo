@@ -1,7 +1,7 @@
-# hy::io_ble: BLE scan and ow18b nodes.
-# An empty target for now (card M0-02): the code comes with the module's own cards.
+# hy::io_ble: the OWON decoder and `ow18b` / `ble.scan` on Qt Bluetooth (07 §4.1).
 if(NOT HY_ENABLE_BLE)
   return()
 endif()
-hy_add_module(io_ble DEPS io_runtime QT Core Bluetooth)
+hy_add_module(io_ble SOURCES owon.cpp nodes.cpp DEPS io_runtime QT Core Bluetooth)
 hy_add_test(io_ble SOURCES tests/smoke_test.cpp LABELS devices)
+hy_add_test(io_ble NAME owon SOURCES tests/owon_test.cpp DEPS hy::nodes_std LABELS devices)
