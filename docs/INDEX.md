@@ -120,7 +120,7 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 181-220 · 4.1k · 6. `expr` и `formula`
 221-227 · 1.2k · 7. Справка и тесты
 
-### qt-rewrite/06-editor.md · 334 lines · 58.5k chars · ≈20.9k tok
+### qt-rewrite/06-editor.md · 335 lines · 59.1k chars · ≈21.1k tok
 Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
 10-39 · 2.7k · 1. Решение: Qt Widgets + собственный канвас на `QPainter`
   20-39 · 1.8k · 1.1. Слои и классы
@@ -137,9 +137,9 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 236-250 · 2.8k · 12. Меню и горячие клавиши
 251-310 · 7.9k · 13. Темы, шрифты, масштаб
   285-310 · 4.8k · 13.1. Стиль интерфейса: «чертёж / блок-схема»
-311-316 · 0.6k · 14. Подпатчи в редакторе
-317-327 · 1.6k · 15. Тесты редактора
-328-334 · 1.2k · 16. Улучшения относительно Rust
+311-317 · 1.1k · 14. Подпатчи в редакторе
+318-328 · 1.6k · 15. Тесты редактора
+329-335 · 1.2k · 16. Улучшения относительно Rust
 
 ### qt-rewrite/07-python-plugins-devices.md · 195 lines · 27.7k chars · ≈9.9k tok
 Python, плагины (C ABI), устройства, камеры и CV
@@ -310,4 +310,4 @@ OWON OW18B (BLE мультиметр)
 2727-2770 · time: delay@2731 metro@2752
 2771-3114 · ui: bar@2775 button@2787 chart@2805 display@2817 gauge@2829 histogram@2841 knob@2853 led@2872 logic@2884 menu@2896 message@2915 note@2935 number@2943 plot@2962 radio@2974 scope@2993 slider@3005 table@3024 textedit@3036 textlog@3054 toggle@3066 video@3086 xy@3104
 
-total: 28 files · 411.8k chars · ≈147k tok
+total: 28 files · 412.4k chars · ≈147k tok

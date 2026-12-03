@@ -706,6 +706,10 @@ void PatchView::mouseDoubleClickEvent(QMouseEvent *e)
 {
     if (e->button() != Qt::LeftButton)
         return;
+    if (ed_->session().can_edit() && !ed_->locked())
+        if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
+            i && ed_->nodes()[*i].ty == "p")
+            Q_EMIT entering_subpatch(); // the parent can still be pictured
     canvas_.press(v2(e->position()), Button::Left, mods_of(e->modifiers()), true);
     refresh();
 }

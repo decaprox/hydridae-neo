@@ -142,6 +142,8 @@ private:
     void show_connect_page(const QString &error);
     void apply_theme();
     void open_code_overlay();
+    void picture_parent();
+    void update_inset();
     void update_crumbs();
     void apply_scale();
     /// Gives Settings::lock_key to the Run mode command and the views.

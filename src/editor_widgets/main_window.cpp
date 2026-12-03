@@ -48,6 +48,10 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
         for (int k = 0; k < up && editor_; ++k)
             editor_->close_subpatch();
     });
+    connect(shell_, &Shell::backdrop_clicked, this, [this] {
+        if (editor_)
+            editor_->close_subpatch(); // a click outside the subpatch: back to its parent
+    });
     connect(shell_->mode_pill(), &ModePill::patch_clicked, this,
             [this] { set_mode(ModePill::Mode::Patch); });
     connect(shell_->mode_pill(), &ModePill::panel_clicked, this,
@@ -184,6 +188,7 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     session_ = std::make_unique<client::Session>(*transport_, addr);
     editor_ = std::make_unique<Editor>(*session_);
     view_ = new PatchView(*editor_, stack_);
+    connect(view_, &PatchView::entering_subpatch, this, [this] { picture_parent(); });
     apply_theme();
     stack_->addWidget(view_);
     panel_canvas_ = std::make_unique<PanelCanvas>(*editor_);
@@ -471,6 +476,13 @@ void MainWindow::disconnect()
     editor_.reset();
     session_.reset();
     transport_.reset();
+}
+
+void MainWindow::picture_parent()
+{
+    // the parent patch behind an open subpatch; a deeper one keeps the picture of the top
+    if (view_ && !shell_->inset())
+        shell_->set_backdrop(view_->grab());
 }
 
 void MainWindow::open_code_overlay()
@@ -994,6 +1006,7 @@ void MainWindow::trigger(const QString &id)
     } else if (id == QStringLiteral("edit.encapsulate")) {
         e.encapsulate_selection();
     } else if (id == QStringLiteral("edit.open_sub")) {
+        picture_parent();
         e.open_subpatch();
     } else if (id == QStringLiteral("edit.close_sub")) {
         e.close_subpatch();
@@ -1053,6 +1066,13 @@ void MainWindow::update_crumbs()
         return;
     shown_scope_ = scope;
     shell_->set_crumbs(scope.empty() ? QStringList() : crumbs());
+}
+
+void MainWindow::update_inset()
+{
+    // an open subpatch is a frame over its parent (06 §10); the panel and Present are whole
+    shell_->set_inset(session_ && view_ && mode_ == ModePill::Mode::Patch && !presenting_ &&
+                      !session_->snapshot.scope.empty());
 }
 
 // ------------------------------------------------------------------ polling
@@ -1116,6 +1136,7 @@ void MainWindow::poll()
     }
     update_console();
     update_crumbs();
+    update_inset();
     update_status();
     update_menus();
 }

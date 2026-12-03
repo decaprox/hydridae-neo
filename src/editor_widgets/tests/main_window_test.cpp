@@ -798,6 +798,46 @@ private Q_SLOTS:
         QVERIFY(!bar->isVisible());
     }
 
+    // a double click on `p`: the subpatch in a frame over its parent, the palette and the inspector
+    // over both; a click outside the frame goes back
+    void a_subpatch_opens_in_a_frame_over_its_parent()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("p inner", {300, 200});
+        w->poll();
+        const auto &n = w->session()->snapshot.nodes[0];
+        const Rect r = node_rect(n, w->editor()->view);
+        const QPoint at(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        w->view()->setFocus();
+        QTest::mouseDClick(w->view(), Qt::LeftButton, {}, at);
+        for (int i = 0; i < 3; ++i)
+            w->poll();
+        QCOMPARE(w->session()->snapshot.scope.size(), std::size_t{1});
+        QVERIFY(w->shell()->inset());
+        const QRect frame(w->view()->mapTo(w->shell(), QPoint(0, 0)), w->view()->size());
+        QVERIFY(frame.width() < w->shell()->width() && frame.height() < w->shell()->height());
+        QVERIFY(frame.x() > 0 && frame.y() > 0);
+        // the floating windows stay over it and work: the palette adds into the subpatch
+        QVERIFY(w->palette_window()->isVisible());
+        QVERIFY(w->inspector_window()->isVisible() || w->inspector_window()->shown());
+        w->editor()->add_object("print inside", {10, 10});
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].ty), QString("print"));
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w->grab().save(dir + QStringLiteral("/subpatch-inset.png"));
+        // a click outside the frame (not on a floating window): back to the parent, whole
+        const QPoint outside(frame.center().x(), frame.bottom() + 6);
+        QVERIFY(outside.y() < w->shell()->height());
+        QTest::mouseClick(w->shell(), Qt::LeftButton, {}, outside);
+        for (int i = 0; i < 3; ++i)
+            w->poll();
+        QVERIFY(w->session()->snapshot.scope.empty());
+        QVERIFY(!w->shell()->inset());
+        QCOMPARE(w->view()->size(), w->shell()->size());
+    }
+
     void scale_and_layout_actions()
     {
         auto w = window();

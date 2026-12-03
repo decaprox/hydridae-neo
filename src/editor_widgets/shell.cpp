@@ -636,9 +636,57 @@ void Shell::resizeEvent(QResizeEvent *)
         w->host_resized(); // the windows are kept inside the new size
 }
 
+QRect Shell::inset_rect() const
+{
+    const int w = std::max(320, width() * 3 / 4), h = std::max(240, height() * 3 / 4);
+    const int cw = std::min(w, width()), ch = std::min(h, height());
+    return QRect((width() - cw) / 2, (height() - ch) / 2 + height() / 40, cw, ch);
+}
+
+void Shell::set_inset(bool on)
+{
+    if (inset_ == on)
+        return;
+    inset_ = on;
+    if (!on)
+        backdrop_ = {};
+    layout_children();
+    update();
+}
+
+void Shell::paintEvent(QPaintEvent *)
+{
+    if (!inset_)
+        return;
+    QPainter p(this);
+    const auto qc = [](editor::Rgba c) { return QColor(c.r, c.g, c.b, c.a); };
+    if (!backdrop_.isNull())
+        p.drawPixmap(rect(), backdrop_);
+    else
+        p.fillRect(rect(), qc(look_.bg));
+    QColor dim = qc(look_.bg);
+    dim.setAlpha(170); // the parent shows through, darker
+    p.fillRect(rect(), dim);
+    // the frame: a table, heavy rules above and below (M13-03)
+    const QRect r = inset_rect();
+    p.setPen(QPen(qc(look_.rule), 2));
+    p.drawLine(r.topLeft() + QPoint(0, -1), r.topRight() + QPoint(0, -1));
+    p.drawLine(r.bottomLeft() + QPoint(0, 2), r.bottomRight() + QPoint(0, 2));
+}
+
+void Shell::mousePressEvent(QMouseEvent *e)
+{
+    if (inset_ && !inset_rect().contains(e->position().toPoint())) {
+        e->accept();
+        Q_EMIT backdrop_clicked();
+        return;
+    }
+    QWidget::mousePressEvent(e);
+}
+
 void Shell::layout_children()
 {
-    stack_->setGeometry(rect());
+    stack_->setGeometry(inset_ ? inset_rect() : rect());
     const auto px = [this](int v) { return static_cast<int>(v * scale_ + 0.5); };
     button_->move(px(8), px(8));
     crumbs_->adjustSize();

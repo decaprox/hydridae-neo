@@ -10,6 +10,8 @@
 // `docs/work/M13-assets` (D1, D2, N1, N6).
 #pragma once
 
+#include <QPixmap>
+
 #include <vector>
 
 #include <QLabel>
@@ -219,16 +221,35 @@ public:
     void raise_window(FloatingWindow *w);
     /// Every window back to its default place, open or closed as by default, unfolded, not pinned.
     void reset_layout();
+    /// An open subpatch (06 §10): the patch view in a frame without a title, not full screen, over
+    /// `backdrop` (the parent patch as it was) dimmed; the floating windows stay over it. A press
+    /// on the backdrop says `backdrop_clicked`.
+    void set_inset(bool on);
+    bool inset() const noexcept { return inset_; }
+    void set_backdrop(const QPixmap &backdrop)
+    {
+        backdrop_ = backdrop;
+        update();
+    }
+    /// Where the patch view goes while inset.
+    QRect inset_rect() const;
+
+Q_SIGNALS:
+    void backdrop_clicked();
 
 protected:
     void resizeEvent(QResizeEvent *) override;
     bool eventFilter(QObject *o, QEvent *e) override;
+    void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
 
 private:
     void apply_visibility();
     void layout_children();
     void restack();
     QStackedWidget *stack_;
+    bool inset_ = false;
+    QPixmap backdrop_;
     MenuButton *button_;
     ModePill *pill_;
     CrumbBar *crumbs_;

@@ -56,6 +56,10 @@ public:
     const QString &ghost_type() const noexcept { return ghost_type_; }
     QPointF ghost_pos() const noexcept { return ghost_pos_; }
 
+Q_SIGNALS:
+    /// A double click is about to open a subpatch: the view still shows its parent.
+    void entering_subpatch();
+
 protected:
     bool event(QEvent *) override;
     bool eventFilter(QObject *, QEvent *) override;
