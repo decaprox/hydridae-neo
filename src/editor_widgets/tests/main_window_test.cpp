@@ -813,6 +813,26 @@ private Q_SLOTS:
 
     // a double click on `p`: the subpatch in a frame over its parent, the palette and the inspector
     // over both; a click outside the frame goes back
+    // the grid of `ui` icons is as tall as its rows: the last row is not under the next header
+    void the_palette_grid_shows_its_last_row()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->poll();
+        QApplication::processEvents();
+        PaletteView *pal = w->palette();
+        QListWidgetItem *any = pal->item(QStringLiteral("button"));
+        QVERIFY(any != nullptr);
+        QListWidget *grid = any->listWidget();
+        QVERIFY(grid->count() > 4);
+        const QRect last = grid->visualItemRect(grid->item(grid->count() - 1));
+        QVERIFY(grid->viewport()->rect().contains(last));
+        QWidget *next = pal->header(QStringLiteral("flow"));
+        QVERIFY(next != nullptr);
+        QVERIFY(next->mapTo(pal, QPoint(0, 0)).y() >=
+                grid->mapTo(pal, QPoint(0, last.bottom())).y());
+    }
+
     void a_subpatch_opens_in_a_frame_over_its_parent()
     {
         auto w = window();
