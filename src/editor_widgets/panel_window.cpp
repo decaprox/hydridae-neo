@@ -476,7 +476,8 @@ void PanelView::contextMenuEvent(QContextMenuEvent *e)
 
 void PanelView::mousePressEvent(QMouseEvent *e)
 {
-    if (note_) // a click anywhere else is "done"
+    setFocus(); // Esc and the arrows come here
+    if (note_)  // a click anywhere else is "done"
         close_note_editor(true);
     if (number_) { // a click elsewhere: the value stays as it was
         QLineEdit *dying = number_.release();
@@ -487,6 +488,44 @@ void PanelView::mousePressEvent(QMouseEvent *e)
     pc_->press(v2(e->position()), e->button() == Qt::LeftButton, false,
                e->modifiers().testFlag(Qt::ShiftModifier));
     refresh();
+}
+
+void PanelView::keyPressEvent(QKeyEvent *e)
+{
+    const bool shift = e->modifiers().testFlag(Qt::ShiftModifier);
+    switch (e->key()) {
+    case Qt::Key_Escape: // nothing selected
+        if (pc_->selected || !ed_->selection.empty()) {
+            pc_->selected.reset();
+            ed_->clear_selection();
+            update();
+            return;
+        }
+        break;
+    case Qt::Key_Left:
+    case Qt::Key_Right:
+    case Qt::Key_Up:
+    case Qt::Key_Down: { // Arrange: the selected widgets move by a unit, by ten with Shift
+        if (!pc_->arrange || !ed_->session().can_edit())
+            break;
+        const float step = shift ? 10.0f : 1.0f;
+        const float dx = e->key() == Qt::Key_Left ? -step : e->key() == Qt::Key_Right ? step : 0;
+        const float dy = e->key() == Qt::Key_Up ? -step : e->key() == Qt::Key_Down ? step : 0;
+        std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> moves;
+        for (const NodeView *n : pc_->selected_nodes())
+            if (n->panel)
+                moves.emplace_back(n->id, PanelPlacement{{std::max(0.0f, n->panel->pos[0] + dx),
+                                                          std::max(0.0f, n->panel->pos[1] + dy)},
+                                                         n->panel->size});
+        if (moves.empty())
+            break;
+        ed_->session().set_panels(std::move(moves));
+        return;
+    }
+    default:
+        break;
+    }
+    QWidget::keyPressEvent(e);
 }
 
 void PanelView::mouseDoubleClickEvent(QMouseEvent *e)

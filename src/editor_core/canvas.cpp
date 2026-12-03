@@ -644,6 +644,10 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
             drag = {};
             return true;
         }
+        if (!ed_->selection.empty() || ed_->selected_connection) { // Esc: nothing selected
+            ed_->clear_selection();
+            return true;
+        }
         return false;
     default:
         return false;

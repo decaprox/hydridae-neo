@@ -348,7 +348,8 @@ void MainWindow::apply_lock()
     const bool panel = mode_ == ModePill::Mode::Panel;
     const bool lock = locked();
     palette_window_->set_available(!panel && !lock);
-    widgets_window_->set_available(panel); // its On panel works without Arrange (§11)
+    // the Widgets list only while the panel is edited (Arrange; owner, 2026-12-03)
+    widgets_window_->set_available(panel && !lock && session_ && session_->can_edit());
     inspector_window_->set_available(!lock);
 }
 

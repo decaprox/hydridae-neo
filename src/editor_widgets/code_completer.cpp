@@ -40,6 +40,39 @@ CodeCompleter::CodeCompleter(QPlainTextEdit *edit, PythonLsp *lsp)
     completer_->popup()->installEventFilter(this);
 }
 
+bool CodeCompleter::wanted_here() const
+{
+    const QTextCursor c = edit_->textCursor();
+    const QString line = c.block().text().left(c.positionInBlock());
+    // a comment, or inside a string (an odd number of quotes of one kind before the cursor)
+    bool in_single = false, in_double = false;
+    for (const QChar ch : line) {
+        if (ch == QLatin1Char('#') && !in_single && !in_double)
+            return false;
+        if (ch == QLatin1Char('\'') && !in_double)
+            in_single = !in_single;
+        else if (ch == QLatin1Char('"') && !in_single)
+            in_double = !in_double;
+    }
+    if (in_single || in_double)
+        return false;
+    // the name after `def` or `class` is being made up, not looked up
+    const QString before = line.left(line.size() - word_before_cursor().size()).trimmed();
+    return !(before.endsWith(QStringLiteral("def")) || before.endsWith(QStringLiteral("class")));
+}
+
+void CodeCompleter::set_look(const editor::Look &l)
+{
+    const auto c = [](editor::Rgba x) { return QColor(x.r, x.g, x.b).name(); };
+    completer_->popup()->setStyleSheet(
+        QStringLiteral("QListView { background: %1; color: %2; border: none; "
+                       "border-top: 2px solid %3; border-bottom: 2px solid %3; outline: none; }"
+                       "QListView::item { padding: 2px 6px; }"
+                       "QListView::item:selected { background: %4; color: %2; "
+                       "border-left: 2px solid %5; }")
+            .arg(c(l.panel), c(l.text), c(l.rule), c(l.hover), c(l.selection)));
+}
+
 bool CodeCompleter::take_current()
 {
     const QModelIndex i = completer_->popup()->currentIndex();
@@ -78,6 +111,8 @@ void CodeCompleter::ask()
         return;
     const QTextCursor c = edit_->textCursor();
     asked_at_ = c.position();
+    // where the word being completed begins: an answer is good while the cursor is in that word
+    word_start_ = asked_at_ - static_cast<int>(word_before_cursor().size());
     QPointer<CodeCompleter> self(this);
     lsp_->complete(edit_->toPlainText(), c.blockNumber(), c.positionInBlock(),
                    [self](QList<CompletionItem> items) {
@@ -89,8 +124,11 @@ void CodeCompleter::ask()
 void CodeCompleter::show(QList<CompletionItem> items)
 {
     const bool first = std::exchange(take_first_, false);
-    // the cursor moved on while the server thought: the list is for another place
-    if (edit_->textCursor().position() < asked_at_ || !edit_->hasFocus()) {
+    // the cursor left the word while the server thought (typed on past a space, went back):
+    // the list is for another place and is dropped
+    const QTextCursor c = edit_->textCursor();
+    if (c.position() < asked_at_ || !edit_->hasFocus() ||
+        c.position() - static_cast<int>(word_before_cursor().size()) != word_start_) {
         completer_->popup()->hide();
         return;
     }
@@ -186,19 +224,25 @@ bool CodeCompleter::eventFilter(QObject *o, QEvent *e)
         if (text.isEmpty())
             return;
         const QString word = word_before_cursor();
+        const bool open = completer_->popup()->isVisible();
+        if (open) { // the open list follows what is typed at once
+            if (word.isEmpty() && text != QStringLiteral(".")) {
+                completer_->popup()->hide();
+            } else {
+                completer_->setCompletionPrefix(word);
+                if (completer_->completionCount() == 0)
+                    completer_->popup()->hide();
+                else
+                    completer_->popup()->setCurrentIndex(
+                        completer_->completionModel()->index(0, 0));
+            }
+        }
+        if (!wanted_here())
+            return; // a name being defined, a comment, a string: nothing to offer
         if (text == QStringLiteral("."))
             ask();
         else if (word.size() >= 2 && name_char(text.back()))
             timer_.start();
-        else if (completer_->popup()->isVisible()) {
-            if (word.isEmpty())
-                completer_->popup()->hide();
-            else {
-                completer_->setCompletionPrefix(word);
-                if (completer_->completionCount() == 0)
-                    completer_->popup()->hide();
-            }
-        }
     });
     return false;
 }

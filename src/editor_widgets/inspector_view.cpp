@@ -385,13 +385,6 @@ void InspectorView::build()
         summary_ = new QLabel(body_);
         summary_->setWordWrap(true);
         lay->addWidget(summary_);
-        auto *tips = new QLabel(
-            QStringLiteral("double click: new object / edit text\ndrag outlet → inlet: connect\n"
-                           "Delete: remove · Ctrl+C/V/D: copy, paste, duplicate\nCtrl+Z: undo · "
-                           "wheel: pan · Ctrl+wheel: zoom"),
-            body_);
-        tips->setObjectName(QStringLiteral("weak"));
-        lay->addWidget(tips);
         lay->addStretch();
         refresh();
         return;
@@ -593,7 +586,6 @@ void InspectorView::build()
             cap->setObjectName(a.set ? QStringLiteral("") : QStringLiteral("weak"));
             QWidget *w = field_for(grid, a.text, a.hint, a.options, offered(std::to_string(i)),
                                    [this, id, i](const QString &t) { apply_arg(id, i, t); });
-            field_edit(w)->setToolTip(QStringLiteral("Enter applies, Esc puts it back"));
             gl->addWidget(cap, row, 0);
             gl->addWidget(w, row, 1);
             ++row;
@@ -611,9 +603,6 @@ void InspectorView::build()
             QWidget *w = field_for(
                 grid, a.text, a.hint.empty() ? "unset" : a.hint, a.options, offered("@" + a.name),
                 [this, name = a.name](const QString &t) { apply_attr(name, t.toStdString()); });
-            field_edit(w)->setToolTip(
-                QStringLiteral("@%1: Enter applies, Esc puts it back, empty removes")
-                    .arg(q(a.name)));
             gl->addWidget(cap, row, 0);
             gl->addWidget(w, row, 1);
             ++row;
@@ -660,15 +649,14 @@ void InspectorView::build()
             new PythonHighlighter(code_->document(),
                                   code_->palette().color(QPalette::Base).lightness() < 128);
             if (lsp_)
-                new CodeCompleter(code_, lsp_);
+                (new CodeCompleter(code_, lsp_))->set_look(look_);
         }
         code_->viewport()->installEventFilter(this); // a double click edits it large
-        code_->setToolTip(QStringLiteral("Double click: edit it large · Ctrl+Space completes"));
         lay->addWidget(code_);
         auto *row = new QWidget(body_);
         auto *rl = new QHBoxLayout(row);
         rl->setContentsMargins(0, 0, 0, 0);
-        apply_ = new QPushButton(QStringLiteral("Apply  Ctrl+Enter"), row);
+        apply_ = new QPushButton(QStringLiteral("Apply"), row);
         revert_ = new QPushButton(QStringLiteral("Revert"), row);
         for (auto *b : {apply_, revert_})
             b->setFixedHeight(24);

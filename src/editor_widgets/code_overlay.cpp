@@ -54,18 +54,13 @@ void CodeOverlay::open(const QString &text, int cursor, bool python, PythonLsp *
     if (python) {
         new PythonHighlighter(edit_->document(), qc(look_.bg).lightness() < 128);
         if (lsp)
-            new CodeCompleter(edit_, lsp);
+            (new CodeCompleter(edit_, lsp))->set_look(look_);
     }
     QTextCursor c = edit_->textCursor();
     c.setPosition(std::clamp(cursor, 0, static_cast<int>(text.size())));
     edit_->setTextCursor(c);
     edit_->installEventFilter(this);
     lay->addWidget(edit_, 1);
-    auto *hint = new QLabel(QStringLiteral("Ctrl+Enter applies  ·  Ctrl+Space completes  ·  Esc "
-                                           "or a click outside puts it back in the inspector"),
-                            frame_);
-    hint->setObjectName(QStringLiteral("dim"));
-    lay->addWidget(hint);
     place();
     show();
     raise();

@@ -239,16 +239,8 @@ void PatchView::paintEvent(QPaintEvent *e)
         p.drawText(g, Qt::AlignCenter, ghost_type_);
         p.setOpacity(1);
     }
-    QFont f = font();
-    f.setPointSizeF(8);
-    p.setFont(f);
-    p.setPen(qc(look_.weak));
-    if (!ed_->session().can_edit())
-        p.drawText(rect().adjusted(0, 4, -8, 0), Qt::AlignTop | Qt::AlignRight, "read-only");
-    if (ed_->locked())
-        p.drawText(rect().adjusted(8, 4, 0, 0), Qt::AlignTop | Qt::AlignLeft,
-                   QStringLiteral("locked (%1 to edit)")
-                       .arg(lock_key_.toString(QKeySequence::NativeText)));
+    // no "locked" or "read-only" text over the canvas (owner, 2026-12-03): the run button and the
+    // header of the menu say it
 }
 
 void PatchView::refresh_widgets(const std::set<NodeId> &ids)
@@ -1036,7 +1028,10 @@ bool PatchView::eventFilter(QObject *o, QEvent *e)
                 accept_suggestion();
                 return true;
             }
-            break;
+            // taken here: a QLineEdit leaves Enter to its parent after `returnPressed`, and on the
+            // canvas Enter edits the selected node (the parent of an autopatched one)
+            close_box_editor(true);
+            return true;
         case Qt::Key_Escape:
             close_box_editor(false);
             return true;

@@ -171,6 +171,31 @@ private Q_SLOTS:
         QCOMPARE(state(txt), Value::string("hello there"));
     }
 
+    // autopatch with the keys: Enter ends the new box and does not go on to edit the parent; Esc
+    // then leaves nothing selected
+    void enter_ends_an_autopatched_box_and_esc_deselects()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        QVERIFY(r.ed.add_object("metro 100", {100, 100}));
+        r.pump();
+        const NodeId parent = *r.ed.selection.begin();
+        r.view.setFocus();
+        QTest::mouseMove(&r.view, QPoint(400, 300));
+        QTest::keyClick(&r.view, Qt::Key_N);
+        r.pump();
+        QVERIFY(r.view.box_editor() != nullptr);
+        QTest::keyClicks(r.view.box_editor(), "print x");
+        QTest::keyClick(r.view.box_editor(), Qt::Key_Return);
+        for (int i = 0; i < 3; ++i)
+            r.pump();
+        QVERIFY(r.view.box_editor() == nullptr); // no editor over the parent
+        QCOMPARE(r.s.snapshot.nodes.size(), std::size_t{2});
+        QVERIFY(*r.ed.selection.begin() != parent);
+        QCOMPARE(r.s.snapshot.connections.size(), std::size_t{1});
+        QTest::keyClick(&r.view, Qt::Key_Escape);
+        QVERIFY(r.ed.selection.empty());
+    }
+
     void the_box_editor_completes_names_and_hints_attributes()
     {
         Rig r(*this, protocol::Role::Editor);

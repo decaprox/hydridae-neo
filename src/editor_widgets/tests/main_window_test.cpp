@@ -479,6 +479,13 @@ private Q_SLOTS:
         QTest::keyClick(list, Qt::Key_Down);
         QTest::keyClick(list, Qt::Key_Return);
         QTRY_COMPARE(edit.toPlainText(), QStringLiteral("import math\nmath.") + second);
+        // a name being defined, a comment: no list comes by itself
+        for (const char *typed : {"def fire", "class Kal", "x = 1  # a comm", "s = 'ran"}) {
+            edit.clear();
+            QTest::keyClicks(&edit, typed);
+            QTest::qWait(600);
+            QVERIFY2(!cc->completer()->popup()->isVisible(), typed);
+        }
         // the start of a line: an indent, nothing asked
         edit.setPlainText("def f():\n");
         edit.moveCursor(QTextCursor::End);
@@ -1085,8 +1092,11 @@ private Q_SLOTS:
         QCOMPARE(w->shell()->stack()->currentWidget(), static_cast<QWidget *>(w->panel_view()));
         QTRY_COMPARE(w->panel_view()->size(), w->shell()->size());
         QVERIFY(w->mode_pill()->mode() == ModePill::Mode::Panel);
-        // Widgets instead of Palette, at x = 8, y = 42, 220 wide; the inspector stays
+        // Widgets instead of Palette, at x = 8, y = 42, 220 wide, while the panel is edited
+        // (Arrange); the inspector stays
         QVERIFY(!w->palette_window()->isVisible());
+        QVERIFY(!w->widgets_window()->isVisible()); // the panel starts locked
+        w->trigger("view.run_mode");
         QVERIFY(w->widgets_window()->isVisible());
         QCOMPARE(w->widgets_window()->pos(), QPoint(8, 42));
         QCOMPARE(w->widgets_window()->width(), 220);
@@ -1189,17 +1199,17 @@ private Q_SLOTS:
         w->trigger("view.run_mode");
         QVERIFY(pal->isVisible());
         QVERIFY(ins->isVisible());
-        // the panel starts locked: no Inspector until Arrange; Widgets stays (On panel works
-        // without Arrange)
+        // the panel starts locked: no Inspector and no Widgets until Arrange (owner, 2026-12-03)
         click_pill(*w, ModePill::Part::Panel);
-        QVERIFY(widgets->isVisible());
+        QVERIFY(!widgets->isVisible());
         QVERIFY(!ins->isVisible());
         w->trigger("view.run_mode");
         QVERIFY(w->panel_canvas()->arrange);
         QVERIFY(ins->isVisible());
+        QVERIFY(widgets->isVisible());
         QVERIFY(!pal->isVisible()); // the patch's palette belongs to the patch mode
         w->trigger("view.run_mode");
-        QVERIFY(widgets->isVisible());
+        QVERIFY(!widgets->isVisible());
         QVERIFY(!ins->isVisible());
         // a window closed by hand stays closed after unlocking
         click_pill(*w, ModePill::Part::Patch);
@@ -1392,7 +1402,7 @@ private Q_SLOTS:
         QVERIFY(!w->isFullScreen());
         QVERIFY(w->menu_button()->isVisible());
         QVERIFY(w->mode_pill()->isVisible());
-        QVERIFY(w->widgets_window()->isVisible());
+        QVERIFY(!w->widgets_window()->isVisible()); // locked: the Widgets list is away
         // and F11 again; leaving the mode leaves present
         QTest::keyClick(w.get(), Qt::Key_F11);
         QVERIFY(w->presenting());

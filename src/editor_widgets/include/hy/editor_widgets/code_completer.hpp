@@ -10,6 +10,7 @@
 #include <QStringListModel>
 #include <QTimer>
 
+#include "hy/editor_core/look.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 
 namespace hy::editor_widgets {
@@ -23,6 +24,8 @@ public:
     QCompleter *completer() noexcept { return completer_; }
     /// Asks now (what Ctrl+Space does).
     void ask();
+    /// The list in the colours of the theme.
+    void set_look(const editor::Look &look);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -35,6 +38,9 @@ private:
     bool take_first();
     /// Puts in the entry chosen in the open list (the first when none is).
     bool take_current();
+    /// Whether to offer names here unasked: not in a comment or a string, not for the name after
+    /// `def` or `class`.
+    bool wanted_here() const;
 
     QPlainTextEdit *edit_;
     PythonLsp *lsp_;
@@ -43,6 +49,7 @@ private:
     QTimer timer_; // a pause in typing before asking
     QList<CompletionItem> items_;
     int asked_at_ = -1;       // the cursor position of the request in flight
+    int word_start_ = -1;     // where the word it completes begins
     bool take_first_ = false; // Tab asked: the answer goes in, not into a list
 };
 
