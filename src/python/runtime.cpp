@@ -1,5 +1,7 @@
 #include "hy/python/runtime.hpp"
 
+#include <fstream>
+
 #include <mutex>
 
 // LeakSanitizer (sanitizer builds): the embedded CPython is never finalized (07 §1.1), so what
@@ -21,6 +23,39 @@ namespace {
 
 std::once_flag once;
 std::optional<std::string> init_error;
+std::optional<std::filesystem::path> the_venv;
+
+std::filesystem::path site_packages_of(const std::filesystem::path &venv)
+{
+    return venv / "lib" /
+           ("python" + std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION)) /
+           "site-packages";
+}
+
+/// Puts the venv's site-packages first (its .pth files too), and without the system's packages
+/// when the venv does not include them.
+constexpr const char *use_venv = R"py(
+import os, site, sys
+def _hy_use_venv(venv, packages):
+    system = False
+    try:
+        with open(os.path.join(venv, "pyvenv.cfg")) as f:
+            for line in f:
+                key, _, value = line.partition("=")
+                if key.strip() == "include-system-site-packages":
+                    system = value.strip().lower() == "true"
+    except OSError:
+        pass
+    if not system:
+        sys.path[:] = [p for p in sys.path
+                       if not (("site-packages" in p or "dist-packages" in p)
+                               and not p.startswith(venv))]
+    before = list(sys.path)
+    site.addsitedir(packages)
+    added = [p for p in sys.path if p not in before]
+    sys.path[:] = added + [p for p in sys.path if p not in added]
+    sys.prefix = sys.exec_prefix = venv
+)py";
 Sdk *the_sdk = nullptr; // never destroyed: the interpreter is never finalized
 
 void load()
@@ -28,6 +63,12 @@ void load()
     py::initialize_interpreter(true);
     {
         try {
+            if (the_venv) {
+                py::object builtins = py::module_::import("builtins");
+                py::dict scope;
+                builtins.attr("exec")(use_venv, scope);
+                scope["_hy_use_venv"](the_venv->string(), site_packages_of(*the_venv).string());
+            }
             py::module_ types = py::module_::import("types");
             py::module_ module = types.attr("ModuleType")("hydridae");
             py::object builtins = py::module_::import("builtins");
@@ -72,6 +113,52 @@ std::expected<void, std::string> init()
     if (init_error)
         return std::unexpected(*init_error);
     return {};
+}
+
+std::expected<void, std::string> set_venv(const std::filesystem::path &dir)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path venv = fs::weakly_canonical(fs::absolute(dir, ec), ec);
+    const fs::path cfg = venv / "pyvenv.cfg";
+    if (!fs::exists(cfg, ec))
+        return std::unexpected(dir.string() + ": not a virtual environment (no pyvenv.cfg)");
+    // made with the same Python (major.minor) as the one built in
+    const std::string want =
+        std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+    std::ifstream in(cfg);
+    for (std::string line; std::getline(in, line);) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        const auto trim = [](std::string &t) {
+            t.erase(0, t.find_first_not_of(" \t"));
+            t.erase(t.find_last_not_of(" \t\r") + 1);
+        };
+        trim(key);
+        trim(value);
+        if ((key == "version" || key == "version_info") && !value.starts_with(want + ".") &&
+            value != want)
+            return std::unexpected(dir.string() + ": made with Python " + value +
+                                   ", the engine has " + want);
+    }
+    if (!fs::is_directory(site_packages_of(venv), ec))
+        return std::unexpected(dir.string() + ": no " + site_packages_of(venv).string());
+    the_venv = venv;
+    return {};
+}
+
+std::optional<std::filesystem::path> venv()
+{
+    return the_venv;
+}
+
+std::optional<std::filesystem::path> venv_site_packages()
+{
+    if (!the_venv)
+        return std::nullopt;
+    return site_packages_of(*the_venv);
 }
 
 const Sdk &sdk()

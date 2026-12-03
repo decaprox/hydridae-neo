@@ -15,6 +15,8 @@
   Пересборка `hy::python` обязательна после правки SDK.
 - Работа с интерпретатором — только под `py::gil_scoped_acquire`. На сборках с GIL синхронный вызов Python делит время с планировщиком (джиттер); на free-threaded CPython воркеры идут параллельно без изменения модели.
 
+- **venv для пакетов узлов** (владелец, 2026-12-03): `hyd --python-venv DIR`, иначе `HYDRIDAE_VENV`, иначе активированный `VIRTUAL_ENV`. Перед запуском интерпретатора venv проверяется: есть `pyvenv.cfg`, `version` в нём совпадает с встроенным Python по major.minor, есть `lib/pythonX.Y/site-packages` (иначе с флагом — ошибка и выход с кодом 2, из переменной — предупреждение, venv не используется). При запуске его `site-packages` (с `.pth`) встаёт первым в `sys.path`, `sys.prefix` — venv; venv без `--system-site-packages` убирает из пути системные `site-packages`/`dist-packages` (в том числе пользовательские). Пакеты ставятся его `pip`: `python3 -m venv DIR; DIR/bin/pip install …`.
+
 ### 1.2. Контракт «движок ⇄ SDK» (функции модуля `hydridae`, которые вызывает C++)
 
 | Функция SDK | Вызов из C++ | Результат |

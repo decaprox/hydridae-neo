@@ -23,6 +23,7 @@
 #endif
 #include "trace.hpp"
 #ifdef HYD_WITH_PYTHON
+#include "hy/python/runtime.hpp"
 #include "hy/python/watchdog.hpp"
 #endif
 #ifdef HYD_WITH_IO_RUNTIME
@@ -71,6 +72,8 @@ constexpr const char *usage =
     "HYDRIDAE_PLUGINS,\n"
     "               separated by `:`). Native code, unsandboxed: load only your own\n"
     "  --python-timeout MS  Interrupt a synchronous Python call after MS milliseconds (0: off)\n"
+    "  --python-venv DIR    Packages for Python nodes from this venv (also HYDRIDAE_VENV,\n"
+    "               VIRTUAL_ENV); made with the same Python as the one built in\n"
     "  -h, --help   Print help\n"
     "  -V, --version\n";
 
@@ -81,6 +84,7 @@ struct Args
     std::vector<fs::path> libs;
     std::vector<fs::path> plugins;
     std::optional<std::string> python_timeout;
+    std::optional<std::string> python_venv;
     std::optional<std::string> duration, until, script, wall_base, category, out, patches, listen,
         root, token;
     bool viewers_control = false;
@@ -130,6 +134,8 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
                 a.plugins.emplace_back(*v);
         } else if (arg == "--python-timeout") {
             err = take(a.python_timeout);
+        } else if (arg == "--python-venv") {
+            err = take(a.python_venv);
         } else if (arg == "--duration") {
             err = take(a.duration);
         } else if (arg == "--until") {
@@ -576,6 +582,27 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "warning: built without Python support: --python-timeout is ignored\n");
 #endif
+    }
+    // the venv of the Python nodes: the flag, else HYDRIDAE_VENV, else an activated venv
+    {
+        std::optional<std::string> venv = args->python_venv;
+        const bool asked = venv.has_value();
+        for (const char *var : {"HYDRIDAE_VENV", "VIRTUAL_ENV"})
+            if (const char *v = std::getenv(var); !venv && v && *v)
+                venv = v;
+        if (venv) {
+#ifdef HYD_WITH_PYTHON
+            if (auto ok = hy::python::set_venv(*venv); !ok) {
+                std::fprintf(stderr, "%s: %s\n", asked ? "error" : "warning", ok.error().c_str());
+                if (asked)
+                    return 2;
+            }
+#else
+            if (asked)
+                std::fprintf(stderr,
+                             "warning: built without Python support: --python-venv is ignored\n");
+#endif
+        }
     }
     std::expected<bool, std::string> result = std::unexpected("");
     if (args->command == "run")

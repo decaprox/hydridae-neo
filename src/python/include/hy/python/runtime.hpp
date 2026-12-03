@@ -6,6 +6,7 @@
 #pragma once
 
 #include <expected>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -22,6 +23,16 @@ namespace py = pybind11;
 /// Starts CPython and loads the SDK from the copy built into the binary. Idempotent and
 /// thread-safe; the result of the first call is kept.
 std::expected<void, std::string> init();
+
+/// A virtual environment for the packages of the nodes (07 §1.1; owner, 2026-12-03): before
+/// `init`. Its `site-packages` comes first on `sys.path`; a venv made without
+/// `--system-site-packages` leaves the system's packages out. Refused (and not used) when it is
+/// not a venv or was made with another Python than the one built in (major.minor).
+std::expected<void, std::string> set_venv(const std::filesystem::path &dir);
+/// The venv in use, if any.
+std::optional<std::filesystem::path> venv();
+/// Its `site-packages` directory (what a language server for this engine adds to its path).
+std::optional<std::filesystem::path> venv_site_packages();
 
 /// The SDK objects C++ uses. Valid after a successful init(); use under the GIL.
 struct HY_PYTHON_HIDDEN Sdk
