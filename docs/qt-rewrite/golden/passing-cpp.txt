@@ -100,3 +100,4 @@ help/lab.ema
 help/lab.sine
 help/lab.stats
 help/py
+help/video

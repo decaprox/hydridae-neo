@@ -30,6 +30,10 @@
 #include "hy/io_modbus/nodes.hpp"
 #define HYD_DEVICE_MODBUS 1
 #endif
+#if __has_include("hy/cv/nodes.hpp")
+#include "hy/cv/nodes.hpp"
+#define HYD_DEVICE_CV 1
+#endif
 #if __has_include("hy/io_gpio/nodes.hpp")
 #include "hy/io_gpio/nodes.hpp"
 #define HYD_DEVICE_GPIO 1
@@ -63,6 +67,9 @@ void register_devices([[maybe_unused]] Registry &registry)
 #ifdef HYD_DEVICE_GPIO
     io_gpio::register_nodes(registry);
 #endif
+#ifdef HYD_DEVICE_CV
+    cv::register_nodes(registry);
+#endif
 }
 
 std::vector<std::string> device_modules()
@@ -91,6 +98,9 @@ std::vector<std::string> device_modules()
 #endif
 #ifdef HYD_DEVICE_GPIO
     out.emplace_back("gpio");
+#endif
+#ifdef HYD_DEVICE_CV
+    out.emplace_back("cv");
 #endif
     return out;
 }
