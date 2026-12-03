@@ -207,7 +207,8 @@ TEST_CASE("run mode locks the canvas but not copying or navigating", "[menu]")
     const auto edit = menu_items(Menu::Edit, s);
     REQUIRE_FALSE(find(edit, "edit.cut").enabled);
     REQUIRE_FALSE(find(edit, "edit.paste").enabled);
-    REQUIRE_FALSE(find(edit, "edit.new_object").enabled);
+    REQUIRE(
+        std::ranges::none_of(edit, [](const auto &it) { return it.id.starts_with("edit.new_"); }));
     REQUIRE_FALSE(find(edit, "edit.select_all").enabled);
     REQUIRE_FALSE(find(edit, "edit.copy").enabled);
     const auto view = menu_items(Menu::View, s);

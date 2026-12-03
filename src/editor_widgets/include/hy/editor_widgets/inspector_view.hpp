@@ -63,6 +63,9 @@ public:
     QPushButton *show_in_patch_button() const noexcept { return show_in_patch_; }
     void set_panel_mode(bool on);
     QPushButton *earlier_button() const noexcept { return earlier_; }
+    /// The field of argument `i` in the arguments section (nullptr when there is none). Where the
+    /// type offers choices it is the line edit of a combo box (`parentWidget()`).
+    QLineEdit *arg_field(std::size_t i) const;
     /// The field of attribute `name` in the attributes section (nullptr when it has none).
     QLineEdit *attr_field(const std::string &name) const;
     /// The row that adds an attribute: its name and its value (Enter in either adds it).
@@ -81,7 +84,9 @@ private:
     void build();
     void apply_text();
     void apply_code();
-    void apply_attr(const std::string &name, const std::string &shown, QLineEdit *field);
+    void apply_attr(const std::string &name, const std::string &text);
+    void apply_arg(NodeId id, std::size_t index, const QString &text);
+    std::vector<ParamChoices> choices_of(const std::string &type) const;
     void add_attr();
 
     editor::Editor *ed_;
@@ -103,7 +108,10 @@ private:
     QPushButton *apply_ = nullptr, *revert_ = nullptr, *earlier_ = nullptr, *later_ = nullptr;
     std::vector<std::pair<std::string, QLineEdit *>> attr_fields_;
     QLineEdit *new_attr_name_ = nullptr, *new_attr_value_ = nullptr;
+    std::vector<QLineEdit *> arg_fields_;
     std::map<std::string, Value> shown_attrs_;
+    std::vector<Value> shown_args_;
+    std::vector<ParamChoices> shown_choices_;
     std::vector<QLineEdit *> sends_;
     std::vector<QLabel *> values_;
     std::vector<PortRef> watched_;

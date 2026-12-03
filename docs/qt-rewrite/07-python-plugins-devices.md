@@ -96,7 +96,7 @@ HY_EXPORT_PLUGIN("mine", "0.1.0", (Double, "mine.double", "mine", "Doubles a num
 3. **Статус**: `ctx.set_status("connected")`, `listening on :9000`… (виден в редакторе и окне Devices) и/или отдельный выход (`connected`/`disconnected`/`error`); ошибки — `ctx.error`; переподключение — внутри узла (интервал по умолчанию 2 с).
 4. Операции на машине разработчика ничего не открывают сами: тесты не трогают реальные устройства и камеры (раздел 7).
 5. Пароли — только из окружения (`HYD_MQTT_PASSWORD`).
-6. Узлы устройств регистрируются в категориях: `device` (ble, gpio, modbus, ow18b, scpi, serial, sigrok), `midi`, `osc`, `net`, `cv` — именно эти категории читает окно Devices.
+6. Узлы устройств регистрируются в категориях: `device` (ble, gpio, modbus, ow18b, scpi, serial, sigrok), `midi`, `net` (в том числе `osc.*`, с 2026-12-03 — владелец), `cv` — именно эти категории читает окно Devices.
 
 ## 4. Устройства
 

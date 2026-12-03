@@ -211,3 +211,21 @@ TEST_CASE("camera on videotestsrc", "[cv][camera]")
     e.send(PortRef{c, 0}, Value::symbol("stop"));
     REQUIRE(*e.node_status(c) == "stopped");
 }
+
+TEST_CASE("camera: the sources it offers (X-30)", "[cv]")
+{
+    Registry r;
+    cv::register_nodes(r);
+    const auto params = r.choices("camera");
+    REQUIRE(params.size() == 2);
+    REQUIRE(params[0].param == "@source");
+    const auto &src = params[0].items;
+    REQUIRE(src.size() >= 2);
+    REQUIRE(src.front().value == "test");
+    REQUIRE(src.back().value == "libcamera");
+    for (std::size_t i = 1; i + 1 < src.size(); ++i) // whatever V4L2 capture devices there are
+        REQUIRE(src[i].value.starts_with("/dev/video"));
+    REQUIRE(params[1].param == "@pattern");
+    REQUIRE(r.choices("cv.gray").empty());
+    REQUIRE(r.choices("nonsense").empty());
+}

@@ -100,7 +100,7 @@ private Q_SLOTS:
         auto w = window(protocol::Role::Viewer);
         QVERIFY(!w->session()->can_edit());
         QVERIFY(!w->action("file.save")->isEnabled());
-        QVERIFY(!w->action("edit.new_object")->isEnabled());
+        QVERIFY(!w->action("edit.cut")->isEnabled());
         QVERIFY(w->action("file.quit")->isEnabled());
         // the read-only role shows in the header of the menu, with the way to take the lock
         QVERIFY(w->menu_header()->role().startsWith("read-only"));
@@ -363,6 +363,57 @@ private Q_SLOTS:
         QVERIFY(in->attr_field("max") != nullptr);
         QVERIFY(!in->attr_field("max")->isEnabled());
         QVERIFY(!in->new_attr_name()->isEnabled());
+    }
+
+    void the_inspector_edits_arguments_with_choices_enter_applies_esc_puts_back()
+    {
+        // the ports a type offers (X-30): a stand-in for what midiin gets from RtMidi
+        engine.registry().add_choices("metro", "0", [] {
+            return std::vector<Choice>{{"250", "a quarter second"}, {"1000", {}}};
+        });
+        auto w = window();
+        w->editor()->add_object("metro 100", {0, 0});
+        w->poll();
+        w->poll(); // the answer to ListChoices
+        InspectorView *in = w->inspector();
+        in->refresh();
+        const auto node = [&] { return w->session()->snapshot.nodes[0]; };
+        QLineEdit *f = in->arg_field(0);
+        QVERIFY(f != nullptr);
+        QCOMPARE(f->text(), QString("100"));
+        // Esc puts back what was there; nothing is sent
+        f->setFocus();
+        f->setText("500");
+        QTest::keyClick(f, Qt::Key_Escape);
+        QCOMPARE(f->text(), QString("100"));
+        w->poll();
+        QCOMPARE(QString::fromStdString(node().text), QString("metro 100"));
+        // Enter applies: the box is rewritten
+        f->setText("500");
+        QTest::keyClick(f, Qt::Key_Return);
+        w->poll();
+        QCOMPARE(QString::fromStdString(node().text), QString("metro 500"));
+        // the list offers what the engine found; choosing applies
+        in->refresh();
+        auto *box = qobject_cast<QComboBox *>(in->arg_field(0)->parentWidget());
+        QVERIFY(box != nullptr);
+        QCOMPARE(box->count(), 2);
+        QCOMPARE(box->itemText(0), QString("a quarter second"));
+        box->setCurrentIndex(0);
+        Q_EMIT box->activated(0);
+        w->poll();
+        QCOMPARE(QString::fromStdString(node().text), QString("metro 250"));
+        // leaving a field without Enter puts it back too
+        in->refresh();
+        QLineEdit *g = in->attr_field("autostart");
+        QVERIFY(g != nullptr);
+        g->setText("1");
+        QFocusEvent out(QEvent::FocusOut, Qt::MouseFocusReason);
+        QApplication::sendEvent(g, &out);
+        QCOMPARE(g->text(), QString());
+        w->poll();
+        QVERIFY(!node().attrs.contains("autostart"));
+        engine.registry().add_choices("metro", "0", [] { return std::vector<Choice>{}; });
     }
 
     void the_inspector_edits_code_of_a_formula()
@@ -757,8 +808,13 @@ private Q_SLOTS:
     void m_b_t_c_create_a_message_a_bang_a_toggle_and_a_note()
     {
         auto w = window();
+        // the keys of the canvas (the Edit menu has no "New …" items any more)
+        const auto press = [&](Qt::Key k) {
+            w->view()->setFocus();
+            QTest::keyClick(w->view(), k);
+        };
         // `m`: a box editor with "message " in it, the cursor at the end
-        w->trigger("edit.new_message");
+        press(Qt::Key_M);
         QTRY_VERIFY(w->view()->box_editor() != nullptr);
         QCOMPARE(w->view()->box_editor()->text(), QString("message "));
         QCOMPARE(w->view()->box_editor()->cursorPosition(), 8);
@@ -769,8 +825,8 @@ private Q_SLOTS:
                  QString("message hello 42"));
         QVERIFY(*w->session()->snapshot.nodes.back().widget == "message");
         // b, t, c: the objects at once
-        for (const char *id : {"edit.new_button", "edit.new_toggle", "edit.new_note"})
-            w->trigger(id);
+        for (const Qt::Key k : {Qt::Key_B, Qt::Key_T, Qt::Key_C})
+            press(k);
         w->poll();
         const auto &nodes = w->session()->snapshot.nodes;
         QCOMPARE(nodes.size(), std::size_t{4});
@@ -778,9 +834,8 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(nodes[2].ty), QString("toggle"));
         QCOMPARE(QString::fromStdString(nodes[3].ty), QString("note"));
         // i f s d l: the number boxes, a slider, a dial, an LED
-        for (const char *id :
-             {"edit.new_int", "edit.new_float", "edit.new_slider", "edit.new_dial", "edit.new_led"})
-            w->trigger(id);
+        for (const Qt::Key k : {Qt::Key_I, Qt::Key_F, Qt::Key_S, Qt::Key_D, Qt::Key_L})
+            press(k);
         w->poll();
         QCOMPARE(nodes.size(), std::size_t{9});
         QCOMPARE(QString::fromStdString(nodes[4].ty), QString("number"));
@@ -2106,6 +2161,12 @@ private Q_SLOTS:
     {
         QTest::mouseClick(fw, Qt::LeftButton, {}, fw->part_rect(part).center());
     }
+    /// A double click on the title bar: folds the window, or unfolds it.
+    static void fold(FloatingWindow *fw)
+    {
+        QTest::mouseDClick(fw, Qt::LeftButton, {},
+                           fw->part_rect(FloatingWindow::Part::Title).center());
+    }
 
     void palette_and_inspector_float_where_the_mock_up_puts_them()
     {
@@ -2119,13 +2180,15 @@ private Q_SLOTS:
         QCOMPARE(ins->width(), 280);
         QCOMPARE(ins->y(), 8);
         QCOMPARE(ins->x(), w->shell()->width() - 288);
-        // the title bar is 24 px; the buttons are 20 x 20, pin - fold - close from the left
+        // the title bar is 24 px; the buttons are 20 x 20, pin - close from the left; there is no
+        // fold button (a double click on the title folds)
         QCOMPARE(pal->title_height(), 24);
         const QRect pin = pal->part_rect(FloatingWindow::Part::Pin);
-        const QRect fold = pal->part_rect(FloatingWindow::Part::Collapse);
         const QRect close = pal->part_rect(FloatingWindow::Part::Close);
         QCOMPARE(pin.size(), QSize(20, 20));
-        QVERIFY(pin.right() < fold.left() && fold.right() < close.left());
+        QVERIFY(pal->part_rect(FloatingWindow::Part::Collapse).isEmpty());
+        QVERIFY(pin.right() < close.left());
+        QVERIFY(pal->part_rect(FloatingWindow::Part::Title).right() < pin.left());
         QCOMPARE(close.right() + 1 + 4, pal->width()); // 4 px from the edge
         QCOMPARE(pal->caption(), QString());
         // a palette window is 460 px tall in a window of 700; the inspector shows what is selected
@@ -2185,12 +2248,12 @@ private Q_SLOTS:
         QTRY_VERIFY(w->shell()->width() > 600);
         FloatingWindow *pal = w->palette_window();
         QVERIFY(!pal->collapsed());
-        click_part(pal, FloatingWindow::Part::Collapse);
+        fold(pal);
         QVERIFY(pal->collapsed());
         QCOMPARE(pal->height(), 24 + 2); // the title bar and the frame
         QVERIFY(!pal->content()->isVisible());
         QVERIFY(w->settings().layout.at("palette").collapsed);
-        click_part(pal, FloatingWindow::Part::Collapse);
+        fold(pal);
         QVERIFY(!pal->collapsed());
         QCOMPARE(pal->height(), 460);
         QVERIFY(pal->content()->isVisible());
@@ -2512,7 +2575,7 @@ private Q_SLOTS:
         w->editor()->clear_selection();
         w->poll();
         QVERIFY(win->collapsed());
-        click_part(win, FloatingWindow::Part::Collapse); // the user unfolds it
+        fold(win); // the user unfolds it
         QVERIFY(!win->collapsed());
         QVERIFY(w->inspector()->summary() != nullptr); // the document is what it shows
     }

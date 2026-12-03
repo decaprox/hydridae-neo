@@ -183,6 +183,13 @@ struct TakeLock
 {
     friend bool operator==(const TakeLock &, const TakeLock &) = default;
 };
+// anyone. X-30, an extension of protocol v5 (like SetPanels, X-27): only sent to an engine of this
+// repository. What the parameters of a node type can be now (ports, devices): `res::Choices`.
+struct ListChoices
+{
+    std::string type;
+    friend bool operator==(const ListChoices &, const ListChoices &) = default;
+};
 
 } // namespace req
 
@@ -192,7 +199,7 @@ using Request =
                  req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
                  req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
-                 req::ListFiles, req::TakeLock, req::SetPanels>;
+                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -261,11 +268,18 @@ struct Files
     std::vector<FileEntry> entries;
     friend bool operator==(const Files &, const Files &) = default;
 };
+/// The answer to `ListChoices` (X-30).
+struct Choices
+{
+    std::string type;
+    std::vector<ParamChoices> params;
+    friend bool operator==(const Choices &, const Choices &) = default;
+};
 
 } // namespace res
 
-using Response =
-    std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment, res::Files>;
+using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
+                              res::Files, res::Choices>;
 
 // ------------------------------------------------------------------ engine -> client
 

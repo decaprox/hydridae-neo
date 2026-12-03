@@ -172,8 +172,17 @@ public:
     /// Every name and alias, sorted (autocompletion).
     std::vector<std::string_view> names() const;
 
+    /// What a parameter of a type can be, listed when a client asks (the ports and devices present
+    /// now). `param`: "0" for the first argument, "@source" for an attribute. Called on the
+    /// scheduler thread: it must be quick.
+    using ChoicesFn = std::function<std::vector<Choice>()>;
+    void add_choices(std::string type, std::string param, ChoicesFn list);
+    /// The choices of every parameter of `type` (by name or alias) that has them.
+    std::vector<ParamChoices> choices(std::string_view type) const;
+
 private:
     std::map<std::string, std::shared_ptr<const NodeFactory>, std::less<>> by_name_;
+    std::map<std::string, std::vector<std::pair<std::string, ChoicesFn>>, std::less<>> choices_;
 };
 
 /// Calls `f()`; an exception becomes the node's error (T7) and the engine keeps running. Returns

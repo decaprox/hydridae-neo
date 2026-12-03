@@ -254,6 +254,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         TakeLock{},
         SetPanels{{{NodeId{1}, PanelPlacement{{1, 2}, {3, 4}}}, {NodeId{2}, std::nullopt}}},
         SetPanels{},
+        ListChoices{"midiin"},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -267,7 +268,11 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         res::Pasted{{NodeId{1}, NodeId{2}}},
         res::Fragment{"{}"},
         res::Files{".", {{"a", false}, {"d", true}}},
+        res::Choices{
+            "serial",
+            {{"0", {{"/dev/ttyUSB0", "/dev/ttyUSB0 — CP2102"}, {"/dev/ttyS0", ""}}}, {"1", {}}}},
     };
+    REQUIRE(responses.size() == std::variant_size_v<Response>);
     for (const auto &r : responses) {
         const ServerMsg m = Reply{1, r};
         REQUIRE(decode_server(encode(m)).value() == m);
@@ -276,6 +281,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
     REQUIRE(needs_editor(Save{}));
     REQUIRE_FALSE(needs_editor(Copy{}));
     REQUIRE_FALSE(needs_editor(ListFiles{}));
+    REQUIRE_FALSE(needs_editor(ListChoices{}));
     REQUIRE_FALSE(needs_editor(TakeLock{}));
     REQUIRE_FALSE(needs_editor(WidgetInput{}));
 }
@@ -420,8 +426,11 @@ TEST_CASE("every prefix of every vector and random bytes fail cleanly", "[proto]
 TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other requests hold",
           "[proto]")
 {
-    // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23
-    REQUIRE(std::variant_size_v<Request> == 24);
+    // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
+    // ListChoices 24 (X-30)
+    REQUIRE(std::variant_size_v<Request> == 25);
+    REQUIRE(encode(ClientMsg{ClientRequest{1, req::ListChoices{"a"}}}) ==
+            std::vector<std::uint8_t>{1, 1, 24, 1, 'a'});
     const auto bytes = encode(ClientMsg{ClientRequest{1, req::SetPanels{}}});
     // ClientMsg::Request (1), the request id (1), the variant number (23), an empty list (0)
     REQUIRE(bytes == std::vector<std::uint8_t>{1, 1, 23, 0});

@@ -287,6 +287,20 @@ void register_nodes(Registry &registry)
                 p = std::move(p).outlet(n, PortType::Any, d);
             return Instance::make<MidiParse>(std::move(p));
         });
+    // the ports present now, for the inspector (X-30)
+    const auto names = [](auto ports) {
+        return [ports] {
+            std::vector<Choice> list;
+            if (const auto r = ports())
+                for (const std::string &n : *r)
+                    list.push_back({n, {}});
+            return list;
+        };
+    };
+    registry.add_choices("midiin", "0", names([] { return input_ports(); }));
+    registry.add_choices("midiin", "@port", names([] { return input_ports(); }));
+    registry.add_choices("midiout", "0", names([] { return output_ports(); }));
+    registry.add_choices("midiout", "@port", names([] { return output_ports(); }));
     registry.add(NodeDoc("midi.ports", "midi",
                          "Lists MIDI input (left) and output (right) port names on any input."),
                  [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {

@@ -853,6 +853,8 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return res::Ok{};
             } else if constexpr (std::same_as<T, req::ListFiles>) {
                 return list_files(r.dir);
+            } else if constexpr (std::same_as<T, req::ListChoices>) {
+                return res::Choices{r.type, e.registry().choices(r.type)};
             } else {
                 static_assert(std::same_as<T, req::TakeLock>);
                 if (editor_)

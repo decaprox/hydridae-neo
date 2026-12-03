@@ -9,11 +9,14 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 
 #include "hy/cv/codec.hpp"
@@ -614,8 +617,50 @@ private:
 
 } // namespace
 
+namespace {
+/// The cameras present now (X-30): the test source, every V4L2 capture device (the first node of
+/// each: the others carry metadata) with its name, libcamera.
+std::vector<Choice> camera_sources()
+{
+    std::vector<Choice> out{{"test", "test — a generated picture"}};
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<std::pair<int, Choice>> found;
+    for (const auto &d : fs::directory_iterator("/sys/class/video4linux", ec)) {
+        const std::string node = d.path().filename().string(); // video0
+        if (!node.starts_with("video"))
+            continue;
+        const auto read = [&](const char *f) {
+            std::ifstream in(d.path() / f);
+            std::string s;
+            std::getline(in, s);
+            return s;
+        };
+        if (const std::string index = read("index"); !index.empty() && index != "0")
+            continue;
+        const std::string name = read("name");
+        const int n = std::atoi(node.c_str() + 5);
+        found.emplace_back(
+            n, Choice{"/dev/" + node, "/dev/" + node + (name.empty() ? "" : " — " + name)});
+    }
+    std::ranges::sort(found, {}, &std::pair<int, Choice>::first);
+    for (auto &[n, c] : found)
+        out.push_back(std::move(c));
+    out.push_back({"libcamera", "libcamera — the first libcamera camera"});
+    return out;
+}
+} // namespace
+
 void register_nodes(Registry &r)
 {
+    r.add_choices("camera", "@source", camera_sources);
+    r.add_choices("camera", "@pattern", [] {
+        std::vector<Choice> out;
+        for (const char *p : {"ball", "smpte", "snow", "black", "white", "red", "green", "blue",
+                              "checkers-8", "circular", "zone-plate", "gradient"})
+            out.push_back({p, {}});
+        return out;
+    });
     NodeDoc cam(
         "camera", "cv",
         "Camera frames via GStreamer. @source test | /dev/videoN | rtsp://… | libcamera (or "

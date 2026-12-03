@@ -236,7 +236,7 @@ private:
 
 void register_nodes(Registry &registry)
 {
-    NodeDoc recv("osc.recv", "osc",
+    NodeDoc recv("osc.recv", "net",
                  "Receives OSC over UDP; outputs `/address args…` lists (bundles are flattened). "
                  "@bind host (default 0.0.0.0).");
     recv.args = "<port> [@bind 0.0.0.0]";
@@ -254,7 +254,7 @@ void register_nodes(Registry &registry)
                          Ports{}.outlet("message", PortType::List, "`/address args…`"),
                          std::move(host), static_cast<std::uint16_t>(port));
                  });
-    NodeDoc send("osc.send", "osc",
+    NodeDoc send("osc.send", "net",
                  "Sends `/address args…` as OSC over UDP. Right inlet: `host:port` to change the "
                  "target.");
     send.args = "<host> <port>";

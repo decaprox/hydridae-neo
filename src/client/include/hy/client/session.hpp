@@ -125,6 +125,12 @@ public:
     /// engine knows it, else one `SetPanel` each. Nothing is sent for an empty list.
     void set_panels(std::vector<std::pair<NodeId, std::optional<PanelPlacement>>> items);
 
+    /// What the parameters of node types can be (X-30), by type, as the engine last answered.
+    std::map<std::string, std::vector<ParamChoices>, std::less<>> choices;
+    /// Asks the engine for the choices of `type` (an answer lands in `choices`); nothing is sent
+    /// to an engine that does not know the request (Rust).
+    void ask_choices(const std::string &type);
+
     /// Puts a widget on the front panel, below everything that is there.
     void place_on_panel(NodeId node, std::array<float, 2> size);
     PanelPlacement next_free_spot(std::array<float, 2> size) const;

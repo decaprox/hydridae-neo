@@ -108,6 +108,69 @@ private Q_SLOTS:
         QCOMPARE(part, whole);
     }
 
+    // M6: a value typed over a number or a textedit in run mode: Enter sends it; Esc and a click
+    // elsewhere leave the value as it was
+    void typed_values_enter_sends_esc_puts_back()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        QVERIFY(r.ed.add_object("number", {40, 40}));
+        r.pump();
+        const NodeId num = *r.ed.selection.begin();
+        QVERIFY(r.ed.add_object("textedit", {40, 120}));
+        r.pump();
+        const NodeId txt = *r.ed.selection.begin();
+        r.ed.toggle_run_mode();
+        r.pump();
+        const auto centre = [&](NodeId id) {
+            const Rect b = node_rect(*r.s.snapshot.node(id), r.ed.view);
+            return QPoint(static_cast<int>(b.x + b.w / 2), static_cast<int>(b.y + b.h / 2));
+        };
+        int round = 0; // the hub sends widget states at most 30 times a second: time moves on
+        const auto state = [&](NodeId id) -> Value {
+            r.s.poll();
+            hub.on_events(engine.drain_events());
+            const auto at = hub::Hub::Clock::now() + std::chrono::seconds(10 + ++round);
+            hub.flush(engine, at);
+            r.s.poll();
+            const Value *v = r.s.widget_state(id, at);
+            return v ? *v : Value::bang();
+        };
+        // the number: a double click opens the field; Esc closes it and sends nothing
+        QTest::mouseDClick(&r.view, Qt::LeftButton, {}, centre(num));
+        r.pump();
+        QVERIFY(r.view.number_editor() != nullptr);
+        r.view.number_editor()->setText("42");
+        QTest::keyClick(r.view.number_editor(), Qt::Key_Escape);
+        r.pump();
+        QVERIFY(r.view.number_editor() == nullptr);
+        QVERIFY(state(num) != Value::from(42.0));
+        // Enter sends it
+        QTest::mouseDClick(&r.view, Qt::LeftButton, {}, centre(num));
+        r.pump();
+        QVERIFY(r.view.number_editor() != nullptr);
+        r.view.number_editor()->setText("42");
+        QTest::keyClick(r.view.number_editor(), Qt::Key_Return);
+        r.pump();
+        QVERIFY(r.view.number_editor() == nullptr);
+        QCOMPARE(state(num), Value::from(42.0));
+        // a click elsewhere: nothing sent
+        QTest::mouseDClick(&r.view, Qt::LeftButton, {}, centre(num));
+        r.pump();
+        r.view.number_editor()->setText("7");
+        QTest::mouseClick(&r.view, Qt::LeftButton, {}, QPoint(600, 450));
+        r.pump();
+        QVERIFY(r.view.number_editor() == nullptr);
+        QCOMPARE(state(num), Value::from(42.0));
+        // the textedit: one click, a string
+        QTest::mouseClick(&r.view, Qt::LeftButton, {}, centre(txt));
+        r.pump();
+        QVERIFY(r.view.number_editor() != nullptr);
+        r.view.number_editor()->setText("hello there");
+        QTest::keyClick(r.view.number_editor(), Qt::Key_Return);
+        r.pump();
+        QCOMPARE(state(txt), Value::string("hello there"));
+    }
+
     void the_box_editor_completes_names_and_hints_attributes()
     {
         Rig r(*this, protocol::Role::Editor);

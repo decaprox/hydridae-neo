@@ -11,7 +11,7 @@ hy_add_module(editor_widgets
           include/hy/editor_widgets/python_highlighter.hpp
           include/hy/editor_widgets/widgets_draw.hpp
           include/hy/editor_widgets/panel_window.hpp
-          include/hy/editor_widgets/icons.hpp include/hy/editor_widgets/style.hpp include/hy/editor_widgets/note_editor.hpp include/hy/editor_widgets/palette_view.hpp include/hy/editor_widgets/shell.hpp include/hy/editor_widgets/floating_window.hpp include/hy/editor_widgets/widgets_list.hpp include/hy/editor_widgets/note_bar.hpp include/hy/editor_widgets/align_bar.hpp include/hy/editor_widgets/layout_aids.hpp include/hy/editor_widgets/drawing.hpp
+          include/hy/editor_widgets/icons.hpp include/hy/editor_widgets/style.hpp include/hy/editor_widgets/note_editor.hpp include/hy/editor_widgets/palette_view.hpp include/hy/editor_widgets/shell.hpp include/hy/editor_widgets/floating_window.hpp include/hy/editor_widgets/widgets_list.hpp include/hy/editor_widgets/note_bar.hpp include/hy/editor_widgets/align_bar.hpp include/hy/editor_widgets/layout_aids.hpp include/hy/editor_widgets/drawing.hpp include/hy/editor_widgets/typed_field.hpp
           include/hy/editor_widgets/dialogs.hpp
   DEPS editor_core client_qt QT Core Gui Widgets)
 set_target_properties(hy_editor_widgets PROPERTIES AUTOMOC ON)

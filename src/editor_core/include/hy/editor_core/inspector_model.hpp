@@ -22,7 +22,38 @@ struct AttrRow
     std::string text; // the value as it is edited (round-trips through `attr_value`); "" unset
     std::string hint; // the documented default ("" none)
     bool set = false;
+    std::vector<std::string> options; // documented alternatives (`@framing line|slip|cobs|raw`)
 };
+
+/// One argument row of the inspector: the arguments the type's syntax names (`<path>`,
+/// `[baud=115200]`, `[h|v|both]`) and those the node has beyond them.
+struct ArgRow
+{
+    std::string name; // from the syntax ("path", "baud"); "arg 3" when it names none
+    std::string text; // as edited ("" when the node does not have it)
+    std::string hint; // the documented default, or "required"
+    bool set = false;
+    std::vector<std::string> options;
+};
+
+/// The arguments the syntax of a type names, in order: name, default, alternatives, required.
+struct DocArg
+{
+    std::string name, dflt;
+    std::vector<std::string> options;
+    bool required = false;
+    bool variadic = false; // `[args…]`: any number from here on
+};
+std::vector<DocArg> doc_args(const NodeDoc &doc);
+
+/// The argument rows of a node (none for the code nodes: their arguments are the code).
+std::vector<ArgRow> arg_rows(const protocol::NodeView &n, const NodeDoc *doc);
+
+/// The box text of `n` with argument `index` set to what `text` says (empty: removed, only the
+/// last one can be). A gap before it is filled with the documented defaults; nullopt when it
+/// cannot be (no default) or the text would not change.
+std::optional<std::string> text_with_arg(const protocol::NodeView &n, const NodeDoc *doc,
+                                         std::size_t index, const std::string &text);
 
 /// The attributes the type documents, in the order of the doc, with their defaults.
 std::vector<std::pair<std::string, std::string>> doc_attrs(const NodeDoc &doc);

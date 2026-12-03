@@ -240,12 +240,12 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click, bool shift)
                 n->id};
         return;
     }
-    if (!n || !n->widget || !mouse_driven(*n->widget) || !ed_->session().can_operate())
-        return;
-    if (double_click && *n->widget == "number") {
-        number_edit = n->id;
+    if (n && n->widget && typed_widget(*n->widget, double_click) && ed_->session().can_operate()) {
+        number_edit = n->id; // the view opens a field over it
         return;
     }
+    if (!n || !n->widget || !mouse_driven(*n->widget) || !ed_->session().can_operate())
+        return;
     const Value *state = ed_->session().widget_state(n->id);
     gesture_.emplace(*n->widget, rect_of(*n), zoom, n->attrs, n->args.size(),
                      state ? *state : Value::bang(), pos);
@@ -321,10 +321,11 @@ void PanelCanvas::commit_number_edit(const std::string &text)
     const auto id = std::exchange(number_edit, std::nullopt);
     if (!id)
         return;
-    char *end = nullptr;
-    const double v = std::strtod(text.c_str(), &end);
-    if (end != text.c_str() && *end == '\0')
-        ed_->session().widget_input(*id, Value::from(v));
+    const NodeView *n = ed_->session().snapshot.node(*id);
+    if (!n || !n->widget)
+        return;
+    if (const auto v = typed_value(*n->widget, text))
+        ed_->session().widget_input(*id, *v);
 }
 
 bool PanelCanvas::put_on_panel(NodeId id)

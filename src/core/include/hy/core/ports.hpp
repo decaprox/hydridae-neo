@@ -93,6 +93,24 @@ struct Ports
     friend bool operator==(const Ports &, const Ports &) = default;
 };
 
+/// One value a parameter of a node can take, offered to the user (a MIDI port, a serial device, a
+/// camera): what goes into the patch and how it is shown.
+struct Choice
+{
+    std::string value;
+    std::string label; // empty: the value
+    friend bool operator==(const Choice &, const Choice &) = default;
+};
+
+/// The choices for one parameter of a node type: `param` is the index of an argument ("0") or
+/// `@` and the name of an attribute ("@source").
+struct ParamChoices
+{
+    std::string param;
+    std::vector<Choice> items;
+    friend bool operator==(const ParamChoices &, const ParamChoices &) = default;
+};
+
 /// Static documentation of a node type.
 struct NodeDoc
 {

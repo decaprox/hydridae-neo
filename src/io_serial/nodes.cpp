@@ -305,6 +305,25 @@ std::string replace_all(std::string s, std::string_view from, std::string_view t
 
 void register_nodes(Registry &registry)
 {
+    // the ports present now, with what they are, for the inspector (X-30)
+    registry.add_choices("serial", "0", [] {
+        std::vector<Choice> out;
+        for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts()) {
+            std::string label = p.systemLocation().toStdString();
+            const QString what = !p.description().isEmpty() ? p.description() : p.manufacturer();
+            if (!what.isEmpty())
+                label += " — " + what.toStdString();
+            out.push_back({p.systemLocation().toStdString(), std::move(label)});
+        }
+        return out;
+    });
+    registry.add_choices("serial", "1", [] {
+        std::vector<Choice> out;
+        for (const char *b : {"9600", "19200", "38400", "57600", "115200", "230400", "460800",
+                              "921600", "1000000", "2000000"})
+            out.push_back({b, {}});
+        return out;
+    });
     NodeDoc serial("serial", "device",
                    "Serial port. Input: text (a line, @eol appended), bytes, or a list of byte "
                    "values. Output: lines as strings (@framing line, default) or frames as bytes "

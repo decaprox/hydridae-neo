@@ -223,12 +223,12 @@ bool Canvas::begin_widget_gesture(Vec2 pos, bool double_click)
     if (!i)
         return false;
     const NodeView &n = nodes[*i];
-    if (!n.widget || !mouse_driven(*n.widget))
-        return false;
-    if (double_click && *n.widget == "number") {
-        number_edit = n.id;
+    if (n.widget && typed_widget(*n.widget, double_click)) {
+        number_edit = n.id; // the view opens a field over it
         return true;
     }
+    if (!n.widget || !mouse_driven(*n.widget))
+        return false;
     const Value *state = ed_->session().widget_state(n.id);
     gesture_.emplace(*n.widget, node_rect(n, ed_->view), ed_->view.zoom, n.attrs, n.args.size(),
                      state ? *state : Value::bang(), pos);
@@ -250,10 +250,11 @@ void Canvas::commit_number_edit(const std::string &text)
     const auto id = std::exchange(number_edit, std::nullopt);
     if (!id)
         return;
-    char *end = nullptr;
-    const double v = std::strtod(text.c_str(), &end);
-    if (end != text.c_str() && *end == '\0')
-        ed_->session().widget_input(*id, Value::from(v));
+    const NodeView *n = ed_->session().snapshot.node(*id);
+    if (!n || !n->widget)
+        return;
+    if (const auto v = typed_value(*n->widget, text))
+        ed_->session().widget_input(*id, *v);
 }
 
 void Canvas::move(Vec2 pos)

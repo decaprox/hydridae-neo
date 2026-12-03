@@ -400,6 +400,18 @@ HY_FIELDS(req::ListFiles)
     io(ar, v.dir);
 }
 HY_FIELDS(req::TakeLock) {}
+HY_FIELDS(req::ListChoices)
+{
+    io(ar, v.type);
+}
+HY_FIELDS(Choice)
+{
+    io(ar, v.value), io(ar, v.label);
+}
+HY_FIELDS(ParamChoices)
+{
+    io(ar, v.param), io(ar, v.items);
+}
 HY_FIELDS(FileEntry)
 {
     io(ar, v.name), io(ar, v.is_dir);
@@ -424,6 +436,10 @@ HY_FIELDS(res::Fragment)
 HY_FIELDS(res::Files)
 {
     io(ar, v.dir), io(ar, v.entries);
+}
+HY_FIELDS(res::Choices)
+{
+    io(ar, v.type), io(ar, v.params);
 }
 HY_FIELDS(DocInfo)
 {
@@ -1017,6 +1033,7 @@ std::expected<T, DecodeError> dec(std::span<const std::uint8_t> bytes)
 bool needs_editor(const Request &r) noexcept
 {
     return !(std::holds_alternative<req::Copy>(r) || std::holds_alternative<req::ListFiles>(r) ||
+             std::holds_alternative<req::ListChoices>(r) ||
              std::holds_alternative<req::TakeLock>(r) ||
              std::holds_alternative<req::WidgetInput>(r));
 }

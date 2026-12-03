@@ -69,6 +69,12 @@ void Session::set_panels(std::vector<std::pair<NodeId, std::optional<PanelPlacem
     req(req::SetPanels{std::move(items)});
 }
 
+void Session::ask_choices(const std::string &type)
+{
+    if (supports_panel_batch()) // the same test: only engines of this repository know it
+        req(req::ListChoices{type});
+}
+
 void Session::place_on_panel(NodeId node, std::array<float, 2> size)
 {
     const PanelPlacement place = next_free_spot(size);
@@ -214,6 +220,8 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
             clipboard = std::move(f->json);
     } else if (auto *fs = std::get_if<res::Files>(&result)) {
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};
+    } else if (auto *ch = std::get_if<res::Choices>(&result)) {
+        choices.insert_or_assign(std::move(ch->type), std::move(ch->params));
     }
 }
 

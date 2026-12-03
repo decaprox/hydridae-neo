@@ -1,5 +1,6 @@
 // A floating window over the canvas (06-editor §2; M12-03): a child widget of the shell with a
-// title bar (a grip to drag it, the title, a caption, and the buttons pin / fold / close), drawn as
+// title bar (a grip to drag it, the title, a caption, and the buttons pin / close; a double click
+// on it folds the window), drawn as
 // a table (a heavy rule on top and at the bottom, no sides, M13-03) with a corner to resize it. It
 // is a child widget, not a `QDockWidget` and not a `Qt::Tool` window: on Wayland the application
 // does not control the position of such windows. It stays inside the main window, rises on a click,
@@ -90,6 +91,7 @@ Q_SIGNALS:
 protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *e) override;
+    void mouseDoubleClickEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
     void leaveEvent(QEvent *) override;

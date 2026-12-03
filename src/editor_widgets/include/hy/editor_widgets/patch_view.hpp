@@ -78,11 +78,15 @@ public:
     void refresh_widgets(const std::set<NodeId> &ids);
     /// How many times the grid was drawn (it is cached between frames; for the tests).
     int grid_draws() const noexcept { return grid_draws_; }
+    /// The field over a `number` or `textedit` while its value is typed (nullptr otherwise).
+    QLineEdit *number_editor() const noexcept { return number_.get(); }
 
 private:
     bool video_flush_armed_ = false; // a flush of held-back `video` messages is scheduled
     void open_box_editor();
     void open_note_editor();
+    void open_number_editor();
+    void close_number_editor();
     void close_note_editor(bool accept);
     void update_suggestions();
     void accept_suggestion();
@@ -104,6 +108,7 @@ private:
     AlignBar *align_bar_ = nullptr;
     std::unique_ptr<QLineEdit> box_;
     std::unique_ptr<NoteEditor> note_;
+    std::unique_ptr<QLineEdit> number_; // the field over a `number`/`textedit` (run mode)
     QListWidget *sugg_ = nullptr;
     QLabel *sig_ = nullptr;
     editor::BoxHint hint_;

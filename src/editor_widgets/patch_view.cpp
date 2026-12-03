@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/patch_view.hpp"
+#include "hy/editor_widgets/typed_field.hpp"
 
 #include "hy/editor_widgets/align_bar.hpp"
 #include "hy/editor_widgets/drawing.hpp"
@@ -162,7 +163,50 @@ void PatchView::refresh()
     update_align_bar();
     if (canvas_.note_edit && !note_)
         open_note_editor();
+    if (canvas_.number_edit && !number_)
+        open_number_editor();
     update();
+}
+
+void PatchView::open_number_editor()
+{
+    const NodeView *n = ed_->session().snapshot.node(*canvas_.number_edit);
+    if (!n || !n->widget) {
+        canvas_.number_edit.reset();
+        return;
+    }
+    const Rect r = node_rect(*n, ed_->view);
+    auto *f = new TypedField(this);
+    number_.reset(f);
+    f->setObjectName(QStringLiteral("boxeditor"));
+    f->setText(QString::fromStdString(typed_text(*n->widget, ed_->session().widget_state(n->id))));
+    f->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y),
+                   std::max(static_cast<int>(r.w), 60), std::max(static_cast<int>(r.h), 22));
+    f->show();
+    f->setFocus();
+    f->selectAll();
+    f->on_done = [this](bool accept) {
+        QLineEdit *dying = number_.release(); // not deleted inside its own event
+        const std::string text = dying->text().toStdString();
+        dying->hide();
+        dying->deleteLater();
+        if (accept)
+            canvas_.commit_number_edit(text);
+        else
+            canvas_.number_edit.reset(); // Esc or a click elsewhere: the value stays as it was
+        setFocus();
+        refresh();
+    };
+}
+
+void PatchView::close_number_editor()
+{
+    if (!number_)
+        return;
+    QLineEdit *dying = number_.release();
+    dying->hide();
+    dying->deleteLater();
+    canvas_.number_edit.reset();
 }
 
 // ------------------------------------------------------------------ painting
@@ -645,6 +689,7 @@ bool PatchView::event(QEvent *e)
 
 void PatchView::mousePressEvent(QMouseEvent *e)
 {
+    close_number_editor(); // a click elsewhere: the value stays as it was
     if (box_)
         close_box_editor(true);
     if (note_)

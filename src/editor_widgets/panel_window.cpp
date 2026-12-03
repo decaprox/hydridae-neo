@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/panel_window.hpp"
+#include "hy/editor_widgets/typed_field.hpp"
 
 #include <cmath>
 
@@ -513,7 +514,7 @@ void PanelView::mousePressEvent(QMouseEvent *e)
 {
     if (note_) // a click anywhere else is "done"
         close_note_editor(true);
-    if (number_) {
+    if (number_) { // a click elsewhere: the value stays as it was
         QLineEdit *dying = number_.release();
         dying->hide();
         dying->deleteLater();
@@ -545,26 +546,31 @@ void PanelView::mouseReleaseEvent(QMouseEvent *e)
 void PanelView::open_number_editor()
 {
     const NodeView *n = ed_->session().snapshot.node(*pc_->number_edit);
-    if (!n || !n->panel)
+    if (!n || !n->panel || !n->widget) {
+        pc_->number_edit.reset();
         return;
+    }
     const Rect r = pc_->rect_of(*n);
-    number_ = std::make_unique<QLineEdit>(this);
-    number_->setObjectName(QStringLiteral("boxeditor"));
-    const Value *st = ed_->session().widget_state(n->id);
-    number_->setText(st ? QString::fromStdString(to_string(*st)) : QString());
-    number_->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
-                         static_cast<int>(r.h));
-    number_->show();
-    number_->setFocus();
-    number_->selectAll();
-    connect(number_.get(), &QLineEdit::returnPressed, this, [this] {
-        const std::string text = number_->text().toStdString();
-        QLineEdit *dying = number_.release(); // not deleted inside its own signal
+    auto *f = new TypedField(this);
+    number_.reset(f);
+    f->setObjectName(QStringLiteral("boxeditor"));
+    f->setText(QString::fromStdString(typed_text(*n->widget, ed_->session().widget_state(n->id))));
+    f->setGeometry(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
+                   static_cast<int>(r.h));
+    f->show();
+    f->setFocus();
+    f->selectAll();
+    f->on_done = [this](bool accept) {
+        QLineEdit *dying = number_.release(); // not deleted inside its own event
+        const std::string text = dying->text().toStdString();
         dying->hide();
         dying->deleteLater();
-        pc_->commit_number_edit(text);
+        if (accept)
+            pc_->commit_number_edit(text);
+        else
+            pc_->number_edit.reset(); // Esc or a click elsewhere: the value stays as it was
         update();
-    });
+    };
 }
 
 // ------------------------------------------------------------------ PanelWindow

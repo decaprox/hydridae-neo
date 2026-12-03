@@ -50,4 +50,29 @@ std::vector<std::string_view> Registry::names() const
     return v;
 }
 
+void Registry::add_choices(std::string type, std::string param, ChoicesFn list)
+{
+    auto &v = choices_[std::move(type)];
+    std::erase_if(v, [&](const auto &p) { return p.first == param; });
+    v.emplace_back(std::move(param), std::move(list));
+}
+
+std::vector<ParamChoices> Registry::choices(std::string_view type) const
+{
+    std::vector<ParamChoices> out;
+    const auto f = get(type);
+    const auto it = choices_.find(f ? std::string_view(f->doc().name) : type);
+    if (it == choices_.end())
+        return out;
+    for (const auto &[param, fn] : it->second) {
+        ParamChoices pc{param, {}};
+        try {
+            pc.items = fn();
+        } catch (...) { // a device library that throws lists nothing
+        }
+        out.push_back(std::move(pc));
+    }
+    return out;
+}
+
 } // namespace hy

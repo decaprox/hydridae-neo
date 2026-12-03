@@ -63,6 +63,56 @@ protected:
     }
 };
 
+/// A field of one value (the box text, an argument, an attribute): Enter applies what it says,
+/// Esc puts back what was there, and so does leaving it without Enter.
+class ValueField : public QLineEdit
+{
+public:
+    ValueField(const QString &shown, QWidget *parent)
+        : QLineEdit(shown, parent)
+        , shown_(shown)
+    {}
+    std::function<void(const QString &)> on_commit;
+    void commit()
+    {
+        if (on_commit && text() != shown_)
+            on_commit(text());
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+            commit();
+            return;
+        }
+        if (e->key() == Qt::Key_Escape) {
+            setText(shown_);
+            selectAll();
+            return;
+        }
+        QLineEdit::keyPressEvent(e);
+    }
+    void focusOutEvent(QFocusEvent *e) override
+    {
+        // a popup of its own combo box takes the focus for a moment: that is not leaving it
+        if (e->reason() != Qt::PopupFocusReason)
+            setText(shown_);
+        QLineEdit::focusOutEvent(e);
+    }
+
+private:
+    QString shown_;
+};
+
+/// How a choice goes into a field: a value with spaces as a string in quotes.
+QString choice_text(const std::string &v)
+{
+    if (v.find_first_of(" \t\"") != std::string::npos)
+        return QStringLiteral("\"%1\"").arg(QString::fromStdString(v));
+    return QString::fromStdString(v);
+}
+
 QColor qc(editor::Rgba c)
 {
     return QColor(c.r, c.g, c.b, c.a);
@@ -234,6 +284,7 @@ void InspectorView::build()
     apply_ = revert_ = earlier_ = later_ = nullptr;
     summary_ = nullptr;
     attr_fields_.clear();
+    arg_fields_.clear();
     new_attr_name_ = new_attr_value_ = nullptr;
     shown_attrs_.clear();
     sends_.clear();
@@ -241,6 +292,7 @@ void InspectorView::build()
     watched_.clear();
 
     const auto &snap = ed_->session().snapshot;
+    const bool new_selection = shown_selection_ != ed_->selection;
     shown_selection_ = ed_->selection;
     shown_connection_ = ed_->selected_connection;
     shown_text_.clear();
@@ -334,6 +386,8 @@ void InspectorView::build()
 
     has_target_ = true;
     caption_ = q(n->ty);
+    if (new_selection) // what its ports and devices can be now (X-30); the answer rebuilds this
+        ed_->session().ask_choices(n->ty);
     shown_text_ = n->text;
     shown_ports_ = n->ports.inlets.size() + n->ports.outlets.size();
     const NodeDoc *d = ed_->session().doc_for(n->ty);
@@ -382,7 +436,9 @@ void InspectorView::build()
                 id, "tone", Value::symbol(tone_->currentText().toStdString())});
         });
     } else {
-        text_ = new QLineEdit(q(n->text), body_);
+        auto *tf = new ValueField(q(n->text), body_);
+        tf->on_commit = [this](const QString &) { apply_text(); };
+        text_ = tf;
         text_->setFont(value_font());
         text_->setEnabled(edit);
         text_->setFixedHeight(24);
@@ -439,38 +495,107 @@ void InspectorView::build()
                     [this, id] { Q_EMIT show_in_patch(id); });
         }
     }
-    if (text_)
-        connect(text_, &QLineEdit::returnPressed, this, [this] { apply_text(); });
 
-    // every attribute: those the type documents (empty: its default, shown dim) and those set on
-    // the node; a field is applied with Enter or when it loses the focus, emptied it removes the
-    // attribute; the last row adds a new one
+    // the arguments and every attribute, one field each: those the type documents (empty: its
+    // default, shown dim) and those the node has. Enter applies, Esc puts back what was there; an
+    // emptied attribute is removed. Where the type offers choices (alternatives in its syntax, or
+    // the ports and devices the engine finds now, X-30) the field drops a list down. The last row
+    // adds an attribute.
     shown_attrs_ = n->attrs;
-    lay->addWidget(section(body_, QStringLiteral("attributes")));
-    {
+    shown_args_ = n->args;
+    const std::vector<ParamChoices> *found = nullptr;
+    if (const auto it = ed_->session().choices.find(n->ty); it != ed_->session().choices.end())
+        found = &it->second;
+    shown_choices_ = found ? *found : std::vector<ParamChoices>{};
+    const auto offered = [&](const std::string &param) -> const std::vector<Choice> * {
+        if (found)
+            for (const ParamChoices &pc : *found)
+                if (pc.param == param)
+                    return &pc.items;
+        return nullptr;
+    };
+    const NodeId id = n->id;
+    // a field, or an editable list when there are choices; `apply` gets the text to apply
+    const auto field_for = [&](QWidget *parent, const std::string &text, const std::string &hint,
+                               const std::vector<std::string> &options,
+                               const std::vector<Choice> *choices,
+                               std::function<void(const QString &)> apply) -> QWidget * {
+        auto *f = new ValueField(q(text), parent);
+        f->setFont(value_font());
+        f->setPlaceholderText(q(hint));
+        f->on_commit = std::move(apply);
+        if (options.empty() && (!choices || choices->empty())) {
+            f->setFixedHeight(24);
+            f->setEnabled(edit);
+            return f;
+        }
+        auto *box = new QComboBox(parent);
+        box->setEditable(true);
+        box->setInsertPolicy(QComboBox::NoInsert);
+        box->setLineEdit(f);
+        box->setFixedHeight(24);
+        box->setEnabled(edit);
+        if (choices)
+            for (const Choice &c : *choices)
+                box->addItem(q(c.label.empty() ? c.value : c.label), choice_text(c.value));
+        for (const std::string &o : options)
+            box->addItem(q(o), q(o));
+        box->setCurrentIndex(-1);
+        f->setText(q(text)); // the list did not choose: what the node has
+        connect(box, &QComboBox::activated, f, [box, f](int i) {
+            f->setText(box->itemData(i).toString());
+            f->commit();
+        });
+        return box;
+    };
+    const auto field_edit = [](QWidget *w) {
+        auto *box = qobject_cast<QComboBox *>(w);
+        return box ? box->lineEdit() : static_cast<QLineEdit *>(w);
+    };
+    const auto rows_grid = [&]() {
         auto *grid = new QWidget(body_);
         auto *gl = new QGridLayout(grid);
         gl->setContentsMargins(0, 0, 0, 0);
         gl->setHorizontalSpacing(6);
         gl->setVerticalSpacing(4);
         gl->setColumnStretch(1, 1);
+        return std::pair{grid, gl};
+    };
+    if (const auto args = arg_rows(*n, d); !args.empty()) {
+        lay->addWidget(section(body_, QStringLiteral("arguments")));
+        auto [grid, gl] = rows_grid();
+        int row = 0;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const ArgRow &a = args[i];
+            auto *cap = mono(grid, q(a.name));
+            cap->setObjectName(a.set ? QStringLiteral("") : QStringLiteral("weak"));
+            QWidget *w = field_for(grid, a.text, a.hint, a.options, offered(std::to_string(i)),
+                                   [this, id, i](const QString &t) { apply_arg(id, i, t); });
+            field_edit(w)->setToolTip(QStringLiteral("Enter applies, Esc puts it back"));
+            gl->addWidget(cap, row, 0);
+            gl->addWidget(w, row, 1);
+            ++row;
+            arg_fields_.push_back(field_edit(w));
+        }
+        lay->addWidget(grid);
+    }
+    lay->addWidget(section(body_, QStringLiteral("attributes")));
+    {
+        auto [grid, gl] = rows_grid();
         int row = 0;
         for (const AttrRow &a : attr_rows(*n, d)) {
             auto *cap = mono(grid, QStringLiteral("@") + q(a.name));
             cap->setObjectName(a.set ? QStringLiteral("") : QStringLiteral("weak"));
-            auto *field = new QLineEdit(q(a.text), grid);
-            field->setFont(value_font());
-            field->setFixedHeight(24);
-            field->setEnabled(edit);
-            field->setPlaceholderText(a.hint.empty() ? QStringLiteral("unset") : q(a.hint));
-            field->setToolTip(QStringLiteral("@%1: Enter applies, empty removes").arg(q(a.name)));
+            QWidget *w = field_for(
+                grid, a.text, a.hint.empty() ? "unset" : a.hint, a.options, offered("@" + a.name),
+                [this, name = a.name](const QString &t) { apply_attr(name, t.toStdString()); });
+            field_edit(w)->setToolTip(
+                QStringLiteral("@%1: Enter applies, Esc puts it back, empty removes")
+                    .arg(q(a.name)));
             gl->addWidget(cap, row, 0);
-            gl->addWidget(field, row, 1);
+            gl->addWidget(w, row, 1);
             ++row;
-            attr_fields_.emplace_back(a.name, field);
-            connect(
-                field, &QLineEdit::editingFinished, this,
-                [this, name = a.name, shown = a.text, field] { apply_attr(name, shown, field); });
+            attr_fields_.emplace_back(a.name, field_edit(w));
         }
         new_attr_name_ = new QLineEdit(grid);
         new_attr_name_->setPlaceholderText(QStringLiteral("@name"));
@@ -561,7 +686,6 @@ void InspectorView::build()
         rl->addWidget(send);
         lay->addWidget(row);
         sends_.push_back(field);
-        const NodeId id = n->id;
         auto go = [this, id, i, field] {
             ed_->session().req(protocol::req::SendValue{PortRef{id, static_cast<std::uint16_t>(i)},
                                                         parse_value(field->text().toStdString())});
@@ -638,19 +762,38 @@ QLineEdit *InspectorView::attr_field(const std::string &name) const
     return nullptr;
 }
 
-void InspectorView::apply_attr(const std::string &name, const std::string &shown, QLineEdit *field)
+void InspectorView::apply_attr(const std::string &name, const std::string &text)
 {
     if (ed_->selection.size() != 1 || !ed_->free())
         return;
-    const std::string text = field->text().toStdString();
-    if (text == shown)
-        return; // nothing changed (or the focus just left the field)
     const NodeId id = *ed_->selection.begin();
     const auto v = attr_value(text);
     const NodeView *n = ed_->session().snapshot.node(id);
     if (!v && (!n || !n->attrs.contains(name)))
         return; // emptied a field that was not set
     ed_->session().req(protocol::req::SetAttr{id, name, v});
+}
+
+void InspectorView::apply_arg(NodeId id, std::size_t index, const QString &text)
+{
+    if (!ed_->free())
+        return;
+    const NodeView *n = ed_->session().snapshot.node(id);
+    if (!n)
+        return;
+    if (const auto t = text_with_arg(*n, ed_->session().doc_for(n->ty), index, text.toStdString()))
+        ed_->set_text(id, *t);
+}
+
+std::vector<ParamChoices> InspectorView::choices_of(const std::string &type) const
+{
+    const auto it = ed_->session().choices.find(type);
+    return it == ed_->session().choices.end() ? std::vector<ParamChoices>{} : it->second;
+}
+
+QLineEdit *InspectorView::arg_field(std::size_t i) const
+{
+    return i < arg_fields_.size() ? arg_fields_[i] : nullptr;
 }
 
 void InspectorView::add_attr()

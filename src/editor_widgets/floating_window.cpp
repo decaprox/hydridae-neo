@@ -237,11 +237,11 @@ QRect FloatingWindow::part_rect(Part part) const
     case Part::Close:
         return close;
     case Part::Collapse:
-        return close.translated(-px(22), 0);
+        return {}; // no button: a double click on the title folds the window
     case Part::Pin:
-        return close.translated(-px(44), 0);
+        return close.translated(-px(22), 0);
     case Part::Title:
-        return QRect(0, 0, close.x() - px(44), title_height());
+        return QRect(0, 0, close.x() - px(22), title_height());
     case Part::Resize:
         return QRect(width() - px(14), height() - px(14), px(14), px(14));
     case Part::None:
@@ -252,7 +252,7 @@ QRect FloatingWindow::part_rect(Part part) const
 
 FloatingWindow::Part FloatingWindow::part_at(const QPoint &p) const
 {
-    for (const Part part : {Part::Pin, Part::Collapse, Part::Close})
+    for (const Part part : {Part::Pin, Part::Close})
         if (part_rect(part).contains(p))
             return part;
     if (!collapsed_ && part_rect(Part::Resize).contains(p))
@@ -313,9 +313,9 @@ void FloatingWindow::paintEvent(QPaintEvent *)
             p.drawText(QRect(cx, 0, room, th), Qt::AlignVCenter | Qt::AlignLeft,
                        QFontMetrics(mono).elidedText(caption_, Qt::ElideRight, room));
     }
-    // the buttons: pin, fold, close
+    // the buttons: pin, close (a double click on the title folds the window)
     p.setRenderHint(QPainter::Antialiasing, true);
-    for (const Part part : {Part::Pin, Part::Collapse, Part::Close}) {
+    for (const Part part : {Part::Pin, Part::Close}) {
         const QRect r = part_rect(part);
         if (hover_ == part)
             p.fillRect(r, qc(look_.hover));
@@ -335,13 +335,6 @@ void FloatingWindow::paintEvent(QPaintEvent *)
             p.drawRect(QRectF(-2 * u, -4 * u, 4 * u, 5 * u));
             p.drawLine(QPointF(0, 1 * u), QPointF(0, 6 * u));
             p.restore();
-            break;
-        }
-        case Part::Collapse: { // a chevron: up folds the window, down unfolds it
-            const double d = collapsed_ ? -1 : 1;
-            p.drawPolyline(QPolygonF({{c.x() - 4 * u, c.y() + 2 * u * d},
-                                      {c.x(), c.y() - 2 * u * d},
-                                      {c.x() + 4 * u, c.y() + 2 * u * d}}));
             break;
         }
         case Part::Close:
@@ -364,6 +357,16 @@ void FloatingWindow::paintEvent(QPaintEvent *)
 }
 
 // ------------------------------------------------------------------ the mouse
+
+void FloatingWindow::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    e->accept();
+    if (e->button() == Qt::LeftButton && part_at(e->position().toPoint()) == Part::Title) {
+        drag_ = Drag::None;
+        set_collapsed(!collapsed_);
+        Q_EMIT changed();
+    }
+}
 
 void FloatingWindow::mousePressEvent(QMouseEvent *e)
 {

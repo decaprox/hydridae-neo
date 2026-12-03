@@ -88,6 +88,32 @@ Rgba widget_color(const Attrs &attrs, Rgba dflt)
     return dflt;
 }
 
+bool typed_widget(std::string_view kind, bool double_click) noexcept
+{
+    return (kind == "number" && double_click) || kind == "textedit";
+}
+
+std::string typed_text(std::string_view kind, const Value *state)
+{
+    if (!state || *state == Value::bang())
+        return {};
+    if (kind == "textedit")
+        if (const auto *s = state->get_if<StringPtr>())
+            return std::string(**s);
+    return to_string(*state);
+}
+
+std::optional<Value> typed_value(std::string_view kind, const std::string &text)
+{
+    if (kind == "textedit")
+        return Value::string(text);
+    char *end = nullptr;
+    const double v = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0')
+        return std::nullopt;
+    return Value::from(v);
+}
+
 bool mouse_driven(std::string_view k) noexcept
 {
     return k == "button" || k == "message" || k == "toggle" || k == "number" || k == "slider" ||

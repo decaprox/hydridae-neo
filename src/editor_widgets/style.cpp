@@ -21,7 +21,8 @@ QString c(Rgba x)
         .arg(x.a / 255.0, 0, 'f', 3);
 }
 
-/// Fusion, with the check box drawn as a frame and a tick in the colours of the theme.
+/// Fusion, with the check box drawn as a frame and a tick in the colours of the theme, and dialog
+/// buttons without icons.
 class AppStyle : public QProxyStyle
 {
 public:
@@ -58,6 +59,13 @@ public:
                                        {a.x() + 9.5 * s, a.y() + 3.5 * s}}));
         }
         p->restore();
+    }
+    int styleHint(StyleHint h, const QStyleOption *opt, const QWidget *w,
+                  QStyleHintReturn *r) const override
+    {
+        if (h == SH_DialogButtonBox_ButtonsHaveIcons)
+            return 0; // OK, Cancel… are words only
+        return QProxyStyle::styleHint(h, opt, w, r);
     }
     int pixelMetric(PixelMetric m, const QStyleOption *opt, const QWidget *w) const override
     {

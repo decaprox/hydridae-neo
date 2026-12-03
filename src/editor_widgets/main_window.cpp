@@ -50,6 +50,14 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
             [this] { set_mode(ModePill::Mode::Patch); });
     connect(shell_->mode_pill(), &ModePill::panel_clicked, this,
             [this] { set_mode(ModePill::Mode::Panel); });
+    // Ctrl+Tab: the patch and the panel, back and forth (in the detached panel window too)
+    auto *tab = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab), this);
+    tab->setContext(Qt::ApplicationShortcut);
+    connect(tab, &QShortcut::activated, this, [this] {
+        if (session_ && view_)
+            set_mode(mode_ == ModePill::Mode::Panel ? ModePill::Mode::Patch
+                                                    : ModePill::Mode::Panel);
+    });
     // F11 in the panel mode shows only the sheet; Esc leaves (it is a shortcut only while
     // presenting)
     auto *f11 = new QShortcut(QKeySequence(Qt::Key_F11), this);
@@ -934,28 +942,6 @@ void MainWindow::trigger(const QString &id)
         e.delete_selection();
     } else if (id == QStringLiteral("edit.select_all")) {
         e.select_all();
-    } else if (id == QStringLiteral("edit.new_object")) {
-        if (view_)
-            view_->canvas().key(Key::N, {},
-                                view_->mouse_over().value_or(Vec2{
-                                    static_cast<float>(view_->width()) / 2,
-                                    static_cast<float>(view_->height()) / 2})); // under the mouse
-    } else if (id.startsWith(QStringLiteral("edit.new_")) &&
-               id != QStringLiteral("edit.new_object")) {
-        static const std::map<QString, Key> keys = {{QStringLiteral("edit.new_message"), Key::M},
-                                                    {QStringLiteral("edit.new_button"), Key::B},
-                                                    {QStringLiteral("edit.new_toggle"), Key::T},
-                                                    {QStringLiteral("edit.new_note"), Key::C},
-                                                    {QStringLiteral("edit.new_int"), Key::I},
-                                                    {QStringLiteral("edit.new_float"), Key::F},
-                                                    {QStringLiteral("edit.new_slider"), Key::S},
-                                                    {QStringLiteral("edit.new_dial"), Key::D},
-                                                    {QStringLiteral("edit.new_led"), Key::L}};
-        if (view_ && keys.contains(id))
-            view_->canvas().key(
-                keys.at(id), {},
-                view_->mouse_over().value_or(Vec2{static_cast<float>(view_->width()) / 2,
-                                                  static_cast<float>(view_->height()) / 2}));
     } else if (id == QStringLiteral("edit.edit_text")) {
         if (view_)
             view_->canvas().key(Key::Enter, {}, {});

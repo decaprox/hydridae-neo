@@ -117,3 +117,69 @@ TEST_CASE("an attribute's text round-trips; empty removes", "[inspector]")
     REQUIRE_FALSE(valid_attr_name("1x"));
     REQUIRE_FALSE(valid_attr_name("a b"));
 }
+
+TEST_CASE("argument rows come from the syntax; a changed one rewrites the box", "[inspector]")
+{
+    NodeDoc serial("serial", "device", "");
+    serial.args = R"(<path> [baud=115200] [@framing line|slip|cobs|raw] [@eol "\r\n"])";
+    const auto docs = doc_args(serial);
+    REQUIRE(docs.size() == 2);
+    REQUIRE(docs[0].name == "path");
+    REQUIRE(docs[0].required);
+    REQUIRE(docs[1].name == "baud");
+    REQUIRE(docs[1].dflt == "115200");
+
+    NodeView n;
+    n.ty = "serial";
+    n.text = "serial /dev/ttyUSB0 @framing slip";
+    n.args = {Value::symbol("/dev/ttyUSB0")};
+    n.attrs = {{"framing", Value::symbol("slip")}};
+    const auto rows = arg_rows(n, &serial);
+    REQUIRE(rows.size() == 2);
+    REQUIRE(rows[0].text == "/dev/ttyUSB0");
+    REQUIRE(rows[1].hint == "115200");
+    REQUIRE_FALSE(rows[1].set);
+    // the attribute alternatives are offered
+    const auto attrs = attr_rows(n, &serial);
+    REQUIRE(attrs[0].name == "framing");
+    REQUIRE(attrs[0].options == std::vector<std::string>{"line", "slip", "cobs", "raw"});
+
+    REQUIRE(text_with_arg(n, &serial, 0, "/dev/ttyACM0") == "serial /dev/ttyACM0 @framing slip");
+    REQUIRE(text_with_arg(n, &serial, 1, "9600") == "serial /dev/ttyUSB0 9600 @framing slip");
+    REQUIRE_FALSE(text_with_arg(n, &serial, 0, "/dev/ttyUSB0")); // unchanged
+    // a name with spaces is a string
+    REQUIRE(text_with_arg(n, &serial, 0, "\"My Port 1\"") == "serial \"My Port 1\" @framing slip");
+
+    // a gap is filled with defaults; without one it cannot be
+    NodeDoc resize("cv.resize", "cv", "");
+    resize.args = "<width> [height=0] [mode]";
+    NodeView r;
+    r.ty = "cv.resize";
+    r.text = "cv.resize 320";
+    r.args = {Value::from(std::int64_t{320})};
+    REQUIRE(text_with_arg(r, &resize, 2, "x") == "cv.resize 320 0 x");
+    // the last one can be taken away, an inner one cannot
+    r.args.push_back(Value::from(std::int64_t{240}));
+    REQUIRE(text_with_arg(r, &resize, 1, "") == "cv.resize 320");
+    REQUIRE_FALSE(text_with_arg(r, &resize, 0, ""));
+
+    // alternatives and a list
+    NodeDoc flip("cv.flip", "cv", "");
+    flip.args = "[h|v|both] [args…]";
+    const auto fd = doc_args(flip);
+    REQUIRE(fd[0].options == std::vector<std::string>{"h", "v", "both"});
+    REQUIRE(fd[1].variadic);
+    REQUIRE(fd[1].name == "args");
+    NodeView f;
+    f.ty = "cv.flip";
+    f.args = {Value::symbol("h"), Value::from(1.0), Value::from(2.0)};
+    const auto frows = arg_rows(f, &flip);
+    REQUIRE(frows.size() == 3);
+    REQUIRE(frows[0].name == "arg 1");
+    REQUIRE(frows[2].name == "args");
+    // code nodes: none
+    NodeView e;
+    e.ty = "expr";
+    e.args = {Value::symbol("x")};
+    REQUIRE(arg_rows(e, nullptr).empty());
+}

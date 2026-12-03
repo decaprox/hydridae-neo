@@ -87,6 +87,8 @@ def collect_files():
         rel = p.relative_to(DOCS)
         if p == OUT or rel.parts[0] in SKIP_DIRS:
             continue
+        if p.name.startswith(".#") or not p.is_file():
+            continue  # an editor's lock file (Emacs: .#name.md, a dangling link)
         if len(rel.parts) == 1 and rel.name in SKIP_FILES:
             continue
         files.append(rel)

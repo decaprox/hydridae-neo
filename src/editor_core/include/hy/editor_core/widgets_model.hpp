@@ -50,6 +50,15 @@ int note_heading_level(const std::string &markdown);
 /// The same text with its first line made a heading of `level` (0 = a paragraph).
 std::string note_with_heading(const std::string &markdown, int level);
 
+/// Widgets whose value is typed in a field over them: `number` (double click in run mode) and
+/// `textedit` (a click). Enter sends what `typed_value` makes of the text, Esc and a click
+/// elsewhere leave the value as it was.
+bool typed_widget(std::string_view kind, bool double_click) noexcept;
+/// The text the field starts with: the current value.
+std::string typed_text(std::string_view kind, const Value *state);
+/// The value for the text typed (nullopt: not a number for `number`).
+std::optional<Value> typed_value(std::string_view kind, const std::string &text);
+
 /// Kinds whose gestures produce values: button toggle number slider knob radio video.
 bool mouse_driven(std::string_view kind) noexcept;
 
