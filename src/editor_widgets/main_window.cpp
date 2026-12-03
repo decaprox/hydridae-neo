@@ -207,6 +207,7 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     inspector_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
     if (!lsp_)
         lsp_ = new PythonLsp(this);
+    lsp_->set_remote(session_.get()); // completion by the engine's own server when it has one
     inspector_->set_lsp(lsp_);
     connect(inspector_, &InspectorView::expand_code, this, [this] { open_code_overlay(); });
     inspector_->set_panel_mode(mode_ == ModePill::Mode::Panel);
@@ -484,6 +485,8 @@ QString MainWindow::ask_path(bool saving)
 
 void MainWindow::disconnect()
 {
+    if (lsp_)
+        lsp_->set_remote(nullptr); // the session goes
     teardown_panel();
     devices_.reset();
     if (inspector_) {
@@ -1119,6 +1122,8 @@ void MainWindow::poll()
     }
     // Repaint only what changed: the timer fires 60 times a second, and the canvas draws every
     // widget. Mouse and key events refresh the view themselves.
+    if (lsp_)
+        lsp_->poll(); // what the engine's language server said
     const bool changed = session_->revision() != seen_revision_ || session_->echo_pending();
     seen_revision_ = session_->revision();
     // only widget states (a scope at 30 frames a second): repaint those widgets, not the canvas

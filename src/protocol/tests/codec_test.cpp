@@ -258,6 +258,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         ReadPatch{"examples/hello.hyp"},
         ListDir{"examples"},
         ListPlaces{},
+        LspSend{R"({"jsonrpc":"2.0","id":1,"method":"initialize"})"},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -437,7 +438,12 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
 {
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
-    REQUIRE(std::variant_size_v<Request> == 28); // ReadPatch 25, ListDir 26, ListPlaces 27
+    REQUIRE(std::variant_size_v<Request> == 29); // ReadPatch 25 … ListPlaces 27, LspSend 28
+    // X-34: the server's side, a message of its own after Lock
+    REQUIRE(std::variant_size_v<ServerMsg> == 13);
+    const ServerMsg lsp = LspMessage{R"({"id":1,"result":[]})"};
+    REQUIRE(decode_server(encode(lsp)).value() == lsp);
+    REQUIRE(needs_editor(req::LspSend{})); // it runs a process on the engine's machine
     REQUIRE(encode(ClientMsg{ClientRequest{1, req::ListChoices{"a"}}}) ==
             std::vector<std::uint8_t>{1, 1, 24, 1, 'a'});
     const auto bytes = encode(ClientMsg{ClientRequest{1, req::SetPanels{}}});

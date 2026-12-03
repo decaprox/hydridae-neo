@@ -1,7 +1,13 @@
 // The `hy-editor` binary against the `hyd serve` binary (offscreen).
+#include "hy/client_qt/websocket_transport.hpp"
+#include "hy/editor_widgets/python_lsp.hpp"
 #include <QComboBox>
 #include <QLineEdit>
 #include <QProcess>
+#include <QStandardPaths>
+#include <filesystem>
+#include <fstream>
+#include <optional>
 
 #include "hy/editor_core/settings.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
@@ -13,6 +19,61 @@ class AppTest : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    // X-34: completion by a language server on the engine's machine, which sees the engine's venv
+    void completion_comes_from_the_engines_machine_and_venv()
+    {
+        namespace fs = std::filesystem;
+        if (QStandardPaths::findExecutable("python3").isEmpty())
+            QSKIP("no python3");
+        const fs::path venv = fs::temp_directory_path() / "hy-lsp-venv";
+        fs::remove_all(venv);
+        QVERIFY(QProcess::execute("python3", {"-m", "venv", "--without-pip",
+                                              QString::fromStdString(venv.string())}) == 0);
+        fs::path sp;
+        for (const auto &e : fs::directory_iterator(venv / "lib"))
+            sp = e.path() / "site-packages";
+        std::ofstream(sp / "hy_remote_probe.py") << "VALUE = 1\n";
+        QProcess hyd;
+        hyd.setProcessChannelMode(QProcess::MergedChannels);
+        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", "127.0.0.1:0", "--python-venv",
+                                               QString::fromStdString(venv.string())});
+        QVERIFY(hyd.waitForStarted(5000));
+        QString log;
+        quint16 port = 0;
+        for (int i = 0; i < 100 && port == 0; ++i) {
+            hyd.waitForReadyRead(100);
+            log += QString::fromLocal8Bit(hyd.readAll());
+            const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+            if (m.hasMatch())
+                port = static_cast<quint16>(m.captured(1).toUInt());
+        }
+        QVERIFY2(port != 0, qPrintable(log));
+        const QString addr = QStringLiteral("127.0.0.1:%1").arg(port);
+        hy::client_qt::WebSocketTransport t(
+            addr, hy::protocol::Hello{hy::protocol::protocol_version, "lsp-test", std::nullopt,
+                                      hy::protocol::Role::Editor});
+        hy::client::Session s(t, addr.toStdString());
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.welcomed), 5000);
+        hy::editor_widgets::PythonLsp lsp;
+        lsp.set_remote(&s);
+        std::optional<QStringList> got;
+        lsp.complete("import hy_remote_p", 0, 18,
+                     [&](QList<hy::editor_widgets::CompletionItem> items) {
+                         QStringList l;
+                         for (const auto &c : items)
+                             l << c.label;
+                         got = l;
+                     });
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), lsp.poll(), got.has_value()), 20000);
+        QVERIFY(lsp.remote());
+        if (s.lsp_refused)
+            QSKIP("no language server on this machine");
+        QVERIFY2(got->contains("hy_remote_probe"), qPrintable(got->join(' ')));
+        hyd.terminate();
+        hyd.waitForFinished(3000);
+        fs::remove_all(venv);
+    }
+
     // X-30 through a real daemon: the inspector of `camera` and `serial` offers lists
     void the_inspector_lists_ports_and_cameras_from_the_daemon()
     {

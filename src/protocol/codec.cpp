@@ -413,6 +413,14 @@ HY_FIELDS(req::ListDir)
     io(ar, v.dir);
 }
 HY_FIELDS(req::ListPlaces) {}
+HY_FIELDS(req::LspSend)
+{
+    io(ar, v.body);
+}
+HY_FIELDS(LspMessage)
+{
+    io(ar, v.body);
+}
 HY_FIELDS(Choice)
 {
     io(ar, v.value), io(ar, v.label);

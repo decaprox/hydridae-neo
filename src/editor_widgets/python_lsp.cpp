@@ -1,5 +1,7 @@
 #include "hy/editor_widgets/python_lsp.hpp"
 
+#include "hy/protocol/jedi_server.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -13,63 +15,7 @@ namespace hy::editor_widgets {
 namespace {
 
 /// A language server of our own: enough of LSP for completion, on jedi.
-constexpr const char *jedi_server = R"py(
-import sys, json
-try:
-    import jedi
-except ImportError:
-    sys.exit(3)
-docs = {}
-KINDS = {'module': 9, 'class': 7, 'instance': 6, 'function': 3, 'param': 6, 'path': 17,
-         'keyword': 14, 'property': 10, 'statement': 6}
-def read():
-    length = None
-    while True:
-        line = sys.stdin.buffer.readline()
-        if not line:
-            return None
-        line = line.strip()
-        if not line:
-            break
-        key, _, value = line.partition(b':')
-        if key.strip().lower() == b'content-length':
-            length = int(value)
-    return json.loads(sys.stdin.buffer.read(length))
-def write(message):
-    body = json.dumps(message).encode()
-    sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
-    sys.stdout.buffer.flush()
-while True:
-    m = read()
-    if m is None:
-        break
-    method, mid = m.get('method'), m.get('id')
-    if method == 'initialize':
-        write({'jsonrpc': '2.0', 'id': mid, 'result': {'capabilities': {
-            'textDocumentSync': 1, 'completionProvider': {'triggerCharacters': ['.']}}}})
-    elif method == 'textDocument/didOpen':
-        d = m['params']['textDocument']
-        docs[d['uri']] = d['text']
-    elif method == 'textDocument/didChange':
-        docs[m['params']['textDocument']['uri']] = m['params']['contentChanges'][-1]['text']
-    elif method == 'textDocument/completion':
-        p = m['params']
-        text, pos = docs.get(p['textDocument']['uri'], ''), p['position']
-        items = []
-        try:
-            for c in jedi.Script(text).complete(pos['line'] + 1, pos['character']):
-                items.append({'label': c.name, 'kind': KINDS.get(c.type, 1),
-                              'detail': c.description, 'insertText': c.name})
-        except Exception:
-            pass
-        write({'jsonrpc': '2.0', 'id': mid, 'result': items})
-    elif method == 'shutdown':
-        write({'jsonrpc': '2.0', 'id': mid, 'result': None})
-    elif method == 'exit':
-        break
-    elif mid is not None:
-        write({'jsonrpc': '2.0', 'id': mid, 'result': None})
-)py";
+using protocol::jedi_server;
 
 constexpr int initialize_id = 1;
 
@@ -134,6 +80,14 @@ QString PythonLsp::prelude()
 void PythonLsp::start()
 {
     started_ = true;
+    // the engine's own server when it has one: its Python, its venv, its packages (X-34)
+    if (remote_ && !remote_->lsp_refused && remote_->supports_panel_batch()) {
+        remote_active_ = true;
+        server_ = QStringLiteral("on the engine");
+        send_initialize();
+        next_id_ = initialize_id + 1;
+        return;
+    }
     if (!sdk_dir_.isValid()) {
         failed_ = true;
         return;
@@ -177,6 +131,11 @@ void PythonLsp::launch_next()
                   ? command[0] + QStringLiteral(" (jedi, built in)")
                   : command.join(QLatin1Char(' '));
     proc_.start(command.takeFirst(), command);
+    send_initialize();
+}
+
+void PythonLsp::send_initialize()
+{
     send(QJsonObject{
         {"jsonrpc", "2.0"},
         {"id", initialize_id},
@@ -196,7 +155,49 @@ void PythonLsp::launch_next()
 void PythonLsp::send(const QJsonObject &message)
 {
     const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
+    if (remote_active_) { // through the session, to the server on the engine's machine (X-34)
+        remote_->lsp_send(body.toStdString());
+        return;
+    }
     proc_.write("Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+}
+
+void PythonLsp::set_remote(client::Session *session)
+{
+    if (session == remote_)
+        return;
+    remote_ = session;
+    if (remote_active_) { // the engine it talked to is gone: start again on the next request
+        remote_active_ = false;
+        started_ = ready_ = failed_ = false;
+    }
+}
+
+void PythonLsp::poll()
+{
+    if (!remote_active_ || !remote_)
+        return;
+    if (remote_->lsp_refused) { // the engine runs no language server: one of our own
+        remote_active_ = false;
+        started_ = ready_ = false;
+        if (done_ || pending_)
+            start();
+        return;
+    }
+    while (!remote_->lsp_in.empty()) {
+        const QJsonDocument doc =
+            QJsonDocument::fromJson(QByteArray::fromStdString(remote_->lsp_in.front()));
+        remote_->lsp_in.pop_front();
+        if (doc.isObject())
+            on_message(doc.object());
+    }
+}
+
+QString PythonLsp::uri() const
+{
+    return remote_active_
+               ? QStringLiteral("file:///hydridae/node.py")
+               : QStringLiteral("file://") + sdk_dir_.path() + QStringLiteral("/node.py");
 }
 
 void PythonLsp::complete(const QString &code, int line, int column,
@@ -219,7 +220,7 @@ void PythonLsp::flush_pending()
     if (!pending_)
         return;
     const Pending p = *std::exchange(pending_, std::nullopt);
-    const QString uri = QStringLiteral("file://") + sdk_dir_.path() + QStringLiteral("/node.py");
+    const QString uri = this->uri();
     const QString text = prelude() + p.code;
     send(QJsonObject{
         {"jsonrpc", "2.0"},
@@ -275,13 +276,10 @@ void PythonLsp::on_message(const QJsonObject &m)
         send(QJsonObject{
             {"jsonrpc", "2.0"},
             {"method", "textDocument/didOpen"},
-            {"params",
-             QJsonObject{
-                 {"textDocument", QJsonObject{{"uri", QStringLiteral("file://") + sdk_dir_.path() +
-                                                          QStringLiteral("/node.py")},
-                                              {"languageId", "python"},
-                                              {"version", ++version_},
-                                              {"text", prelude()}}}}}});
+            {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri()},
+                                                                {"languageId", "python"},
+                                                                {"version", ++version_},
+                                                                {"text", prelude()}}}}}});
         flush_pending();
         return;
     }

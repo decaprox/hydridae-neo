@@ -43,6 +43,7 @@ struct Pending
         Files,
         OnPanel,     // select the created widget and put it on the front panel (`size`)
         NoteOnPanel, // the same at `pos`, and tell the editor to open the note for writing
+        Lsp,         // LspSend: an error means the engine runs no language server
     };
     Kind kind = Kind::Plain;
     std::array<float, 2> size{};
@@ -92,6 +93,12 @@ public:
     /// The root of the engine and its places (X-33), once asked with `ask_places`.
     std::optional<protocol::res::Places> places;
     void ask_places();
+    /// The language server on the engine's machine (X-34): `lsp_send` passes a message on (only
+    /// to an engine of this repository); what the server says lands in `lsp_in`; `lsp_refused`
+    /// once the engine has said it runs none (the editor then uses one of its own).
+    void lsp_send(std::string body);
+    std::deque<std::string> lsp_in;
+    bool lsp_refused = false;
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

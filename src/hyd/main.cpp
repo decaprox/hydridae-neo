@@ -498,7 +498,19 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     libs.py_libs = std::move(loaded.py_libs);
 #endif
     load_plugins(libs, engine, hy::hyd::plugin_paths(a.plugins));
-    hy::hub::Hub hub(hy::hub::HubConfig{root, "0.1.0", a.viewers_control}, engine);
+    hy::hub::HubConfig hub_config{root, "0.1.0", a.viewers_control, std::nullopt};
+    // language servers for the editors' completion, with the Python, venv and SDK of this engine
+    // (X-34)
+#ifdef HYD_WITH_PYTHON
+    hub_config.lsp = hy::hub::default_lsp_config(
+        hy::python::venv() ? hy::python::venv()->string() : std::string(),
+        hy::python::venv_site_packages() ? hy::python::venv_site_packages()->string()
+                                         : std::string(),
+        std::string(hy::python::sdk_source()));
+#else
+    hub_config.lsp = hy::hub::default_lsp_config();
+#endif
+    hy::hub::Hub hub(std::move(hub_config), engine);
 
     if (!a.positional.empty()) {
         const fs::path given = a.positional[0];

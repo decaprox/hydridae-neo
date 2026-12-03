@@ -83,6 +83,12 @@ void Session::ask_dir(const std::string &dir)
         request(req::ListFiles{dir}, Pending{Pending::Kind::Files});
 }
 
+void Session::lsp_send(std::string body)
+{
+    if (supports_panel_batch() && !lsp_refused)
+        request(req::LspSend{std::move(body)}, Pending{Pending::Kind::Lsp});
+}
+
 void Session::ask_places()
 {
     if (supports_panel_batch())
@@ -205,6 +211,8 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
                     snapshot.nodes, [&](const NodeView &v) { return v.id == msg.node; });
                 if (n != snapshot.nodes.end())
                     n->status = std::move(msg.status);
+            } else if constexpr (std::same_as<T, LspMessage>) {
+                lsp_in.push_back(std::move(msg.body));
             } else if constexpr (std::same_as<T, UiStates>) {
                 for (auto &[id, v] : msg.items) {
                     const auto it = ui_states.find(id);
@@ -230,6 +238,10 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     if (const auto it = pending_.find(id); it != pending_.end()) {
         pending = it->second;
         pending_.erase(it);
+    }
+    if (auto *e = std::get_if<res::Error>(&result); e && pending.kind == Pending::Kind::Lsp) {
+        lsp_refused = true; // no language server there: the editor starts one of its own
+        return;
     }
     if (auto *e = std::get_if<res::Error>(&result)) {
         log(std::nullopt, e->message, true);

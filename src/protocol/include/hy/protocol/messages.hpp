@@ -204,6 +204,13 @@ struct ListDir
     std::string dir;
     friend bool operator==(const ListDir &, const ListDir &) = default;
 };
+// editor. X-34: a message of the Language Server Protocol (its JSON body) for a language server
+// the engine runs for this client on its machine; the server's messages come as `LspMessage`.
+struct LspSend
+{
+    std::string body;
+    friend bool operator==(const LspSend &, const LspSend &) = default;
+};
 // anyone. X-33: the root of the engine and the usual places of its machine under it (`res::Places`)
 struct ListPlaces
 {
@@ -219,7 +226,7 @@ using Request =
                  req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
                  req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
-                 req::ListDir, req::ListPlaces>;
+                 req::ListDir, req::ListPlaces, req::LspSend>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -479,7 +486,15 @@ struct Lock
     friend bool operator==(const Lock &, const Lock &) = default;
 };
 
+/// X-34: a message of the language server the engine runs for this client (its JSON body); only
+/// to a client that has sent `LspSend`.
+struct LspMessage
+{
+    std::string body;
+    friend bool operator==(const LspMessage &, const LspMessage &) = default;
+};
+
 using ServerMsg = std::variant<Welcome, Rejected, Reply, Snapshot, Diff, Values, Log, NodeStatus,
-                               NodeInfo, UiStates, NodeTypes, Lock>;
+                               NodeInfo, UiStates, NodeTypes, Lock, LspMessage>;
 
 } // namespace hy::protocol

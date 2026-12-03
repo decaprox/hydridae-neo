@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "hy/engine/engine.hpp"
+#include "hy/hub/lsp_host.hpp"
 #include "hy/protocol/messages.hpp"
 
 namespace hy::hub {
@@ -26,6 +27,8 @@ struct HubConfig
     std::string engine_version;
     /// Viewers may operate widgets (buttons, sliders) without the edit lock.
     bool viewers_control = false;
+    /// Language servers for the editors' completion (X-34); none: `LspSend` is refused.
+    std::optional<LspConfig> lsp{};
 };
 
 /// Where the messages for one client go. Called on the engine thread: it must not block.
@@ -124,6 +127,7 @@ private:
     std::uint64_t session_ = 0;
     std::vector<NodeDoc> node_types_;
     std::map<std::uint64_t, Client> clients_;
+    std::unique_ptr<LspHost> lsp_; // X-34
     std::optional<std::uint64_t> editor_;
     std::uint64_t revision_ = 0;
     std::vector<Graph> undo_, redo_;

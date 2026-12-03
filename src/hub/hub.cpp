@@ -73,7 +73,10 @@ Hub::Hub(HubConfig config, const Engine &engine)
     : config_(std::move(config))
     , session_(static_cast<std::uint64_t>(std::llabs(Timestamp::now().ns_since_epoch)))
     , node_types_(docs_of(engine))
-{}
+{
+    if (config_.lsp)
+        lsp_ = std::make_unique<LspHost>(*config_.lsp);
+}
 
 void Hub::refresh_types(Engine &e)
 {
@@ -352,6 +355,8 @@ void Hub::join(Engine &e, std::uint64_t id, Hello hello, Sink sink)
 
 void Hub::leave(Engine &e, std::uint64_t id)
 {
+    if (lsp_)
+        lsp_->drop(id); // its language server goes with it
     if (const auto it = clients_.find(id); it != clients_.end()) {
         for (const auto &[sid, sub] : it->second.subs) {
             e.untap(sub.tap);
@@ -426,6 +431,10 @@ void Hub::subscribe(Engine &e, std::uint64_t client, SubId sub, PortRef outlet, 
 
 void Hub::flush(Engine &e, Clock::time_point now)
 {
+    if (lsp_) // what the language servers said, to their clients (X-34)
+        for (auto &[client, body] : lsp_->take())
+            if (const auto c = clients_.find(client); c != clients_.end())
+                c->second.sink(LspMessage{std::move(body)});
     for (auto &[tap, value] : e.take_tap_values()) {
         const auto t = taps_.find(tap);
         if (t == taps_.end())
@@ -861,6 +870,11 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return list_dir(r.dir);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
+            } else if constexpr (std::same_as<T, req::LspSend>) {
+                if (!lsp_ || !lsp_->available())
+                    return std::unexpected(std::string("no language server on the engine"));
+                lsp_->send(client, std::move(r.body));
+                return res::Ok{};
             } else {
                 static_assert(std::same_as<T, req::TakeLock>);
                 if (editor_)

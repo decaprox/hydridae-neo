@@ -20,6 +20,8 @@
 #include <QStringList>
 #include <QTemporaryDir>
 
+#include "hy/client/session.hpp"
+
 namespace hy::editor_widgets {
 
 /// The SDK text, embedded at build time from python/hydridae/__init__.py.
@@ -51,9 +53,19 @@ public:
     QString server() const { return server_; }
     /// Whether a server could be started (false after it failed).
     bool available() const noexcept { return !failed_; }
+    /// The session of an engine that may run the server on its machine (X-34; null: none). The
+    /// server there sees the engine's Python and venv; when the engine runs none, one is started
+    /// here as before.
+    void set_remote(client::Session *session);
+    /// Takes what the engine's server said (call after polling the session).
+    void poll();
+    /// Whether the server in use runs on the engine's machine.
+    bool remote() const noexcept { return remote_active_; }
 
 private:
     void start();
+    void send_initialize();
+    QString uri() const;
     void launch_next();
     void gone();
     void send(const QJsonObject &message);
@@ -62,6 +74,8 @@ private:
     void flush_pending();
 
     QProcess proc_;
+    client::Session *remote_ = nullptr;
+    bool remote_active_ = false;
     QTemporaryDir sdk_dir_;
     QString server_;
     QList<QStringList> candidates_; // the servers not tried yet
