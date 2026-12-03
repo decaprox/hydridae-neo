@@ -598,6 +598,10 @@ private Q_SLOTS:
         dlg.refresh();
         QCOMPARE(dlg.list()->count(), 2); // sub/ and a.hyp: directories first, no .txt
         QVERIFY(dlg.list()->item(0)->text().contains("sub"));
+        // the tree of folders: the root open, its folders under it; no window frame
+        QVERIFY(dlg.windowFlags().testFlag(Qt::FramelessWindowHint));
+        QCOMPARE(dlg.tree()->topLevelItem(0)->childCount(), 1);
+        QCOMPARE(dlg.tree()->topLevelItem(0)->child(0)->text(0), QString("sub"));
         // the patch under the cursor is pictured (X-31: the engine sends its text)
         dlg.list()->setCurrentRow(1);
         s.poll();

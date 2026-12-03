@@ -3,6 +3,10 @@
 
 #include "hy/editor_core/look.hpp"
 
+#include <map>
+
+#include <QTreeWidget>
+
 #include <functional>
 
 #include <QDialog>
@@ -36,20 +40,23 @@ private:
     QLabel *empty_;
 };
 
-/// Files of the engine's machine (not of this one): directories first, `..` to go up, a name field
-/// for "Save as" (`.hyp` added when no extension is given). The patch under the cursor is
-/// pictured on the right with its description (`ReadPatch`, X-31). The dialog asks the session for
-/// listings (`ListFiles`) and shows the answers; `accepted_path()` is the result.
+/// Files of the engine's machine (not of this one), under its `--root`: a window without a frame
+/// (06 §1): a title to drag it by, the path as buttons and Up, a tree of the folders (loaded as
+/// they open), the folders and patches of the current one (`..` first), and the picture of the
+/// patch under the cursor with its description (`ReadPatch`, X-31). A name field for "Save as"
+/// (`.hyp` added when no extension is given). The dialog asks the session for listings
+/// (`ListFiles`) and shows the answers; `accepted_path()` is the result.
 class FileDialog : public QDialog
 {
     Q_OBJECT
 public:
     FileDialog(client::Session &session, bool saving, QWidget *parent = nullptr);
-    /// Processes the listing the session has received, if any.
+    /// Processes what the session has received: listings, patch texts.
     void refresh();
     void go_to(const QString &dir);
     QString directory() const { return dir_; }
     QListWidget *list() noexcept { return list_; }
+    QTreeWidget *tree() noexcept { return tree_; }
     QLineEdit *name_edit() noexcept { return name_; }
     PatchPreview *preview() noexcept { return preview_; }
     QLabel *caption() noexcept { return caption_; }
@@ -59,19 +66,33 @@ public:
     void activate(QListWidgetItem *item);
     void accept_name();
 
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
+
 private:
+    void ask_listing(const QString &dir);
+    void fill_list();
+    void fill_tree(QTreeWidgetItem *item);
+    void update_crumbs();
+    QTreeWidgetItem *tree_item(const QString &dir) const;
+    void show_preview(QListWidgetItem *item);
+    void update_preview();
+
     client::Session *s_;
     bool saving_;
     QString dir_;
     QString path_;
-    void show_preview(QListWidgetItem *item);
-    void update_preview();
+    QLabel *title_;
+    QWidget *crumbs_;
+    QTreeWidget *tree_;
     QListWidget *list_;
     QLineEdit *name_;
-    QLabel *where_;
     PatchPreview *preview_;
     QLabel *caption_;
     QString preview_shown_, preview_name_;
+    std::map<QString, std::vector<protocol::FileEntry>> shown_; // what each folder showed last
+    QPoint drag_from_;
+    bool dragging_ = false;
 };
 
 /// View → Lock key…: press the key that locks and unlocks the canvas (Settings::lock_key). One

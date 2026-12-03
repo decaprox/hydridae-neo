@@ -83,6 +83,8 @@ public:
     /// The last error from a request, with its time (a transient status line).
     std::optional<std::pair<std::string, Clock::time_point>> status;
     std::optional<std::pair<std::string, std::vector<protocol::FileEntry>>> files;
+    /// Every listing received, by directory (a browser with several folders open at once).
+    std::map<std::string, std::vector<protocol::FileEntry>, std::less<>> listings;
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

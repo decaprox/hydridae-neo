@@ -9,6 +9,7 @@
 #include "hy/core/text.hpp"
 #include "hy/editor_core/geometry.hpp"
 #include "hy/editor_core/palette.hpp"
+#include "hy/editor_widgets/drawing.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
@@ -82,8 +83,6 @@ void PatchPreview::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.fillRect(rect(), qc(look_.bg));
-    p.setPen(QPen(qc(look_.rule), 1));
-    p.drawRect(rect().adjusted(0, 0, -1, -1));
     QFont small = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     small.setPixelSize(11);
     p.setFont(small);
@@ -95,13 +94,9 @@ void PatchPreview::paintEvent(QPaintEvent *)
                                       : problem_);
         return;
     }
-    // the objects as the editor lays them out, at zoom 1 from the origin
-    View v;
-    v.offset = {0, 0};
-    v.zoom = 1;
-    std::map<NodeId, std::pair<protocol::NodeView, Rect>> boxes;
-    float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
-    bool first = true;
+    // the nodes as the patch view has them; the ports a file does not say are those the
+    // connections use
+    std::map<NodeId, protocol::NodeView> views;
     for (const auto &[id, d] : patch_->graph.nodes()) {
         protocol::NodeView n;
         n.id = id;
@@ -112,59 +107,96 @@ void PatchPreview::paintEvent(QPaintEvent *)
         n.attrs = d.attrs;
         if (is_widget_kind(d.ty))
             n.widget = d.ty;
-        const Rect r = node_rect(n, v);
-        x0 = first ? r.x : std::min(x0, r.x);
-        y0 = first ? r.y : std::min(y0, r.y);
-        x1 = first ? r.x + r.w : std::max(x1, r.x + r.w);
-        y1 = first ? r.y + r.h : std::max(y1, r.y + r.h);
-        first = false;
-        boxes.emplace(id, std::pair{std::move(n), r});
+        views.emplace(id, std::move(n));
     }
-    const QRectF area = QRectF(rect()).adjusted(10, 10, -10, -10);
-    if (boxes.empty()) {
+    for (const Connection &c : patch_->graph.connections()) {
+        if (auto it = views.find(c.from.node); it != views.end())
+            while (it->second.ports.outlets.size() <= c.from.port)
+                it->second.ports.outlets.push_back({"", PortType::Any, true, ""});
+        if (auto it = views.find(c.to.node); it != views.end())
+            while (it->second.ports.inlets.size() <= c.to.port)
+                it->second.ports.inlets.push_back({"", PortType::Any, true, ""});
+    }
+    const QRectF area = QRectF(rect()).adjusted(12, 12, -12, -12);
+    if (views.empty()) {
         p.setPen(qc(look_.dim));
         p.drawText(area, Qt::AlignCenter, QStringLiteral("an empty patch"));
         return;
     }
-    const double w = std::max(1.0f, x1 - x0), h = std::max(1.0f, y1 - y0);
-    const double s = std::min({area.width() / w, area.height() / h, 1.0});
-    p.save();
-    p.translate(area.x() + (area.width() - w * s) / 2, area.y() + (area.height() - h * s) / 2);
-    p.scale(s, s);
-    p.translate(-x0, -y0);
+    // the bounds at 1:1, then a zoom that fits them (never larger than 1:1)
+    View unit;
+    unit.offset = {0, 0};
+    unit.zoom = 1;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool first = true;
+    for (const auto &[id, n] : views) {
+        const Rect r = node_rect(n, unit);
+        const float bottom = r.y + r.h + (n.widget ? 0 : 14); // room for a status line
+        x0 = first ? r.x : std::min(x0, r.x);
+        y0 = first ? r.y : std::min(y0, r.y);
+        x1 = first ? r.x + r.w : std::max(x1, r.x + r.w);
+        y1 = first ? bottom : std::max(y1, bottom);
+        first = false;
+    }
+    const float w = std::max(1.0f, x1 - x0), h = std::max(1.0f, y1 - y0);
+    View v;
+    v.zoom = std::clamp(
+        std::min(static_cast<float>(area.width()) / w, static_cast<float>(area.height()) / h),
+        0.05f, 1.0f);
+    v.offset = {static_cast<float>(area.x()) + (static_cast<float>(area.width()) - w * v.zoom) / 2 -
+                    x0 * v.zoom,
+                static_cast<float>(area.y()) +
+                    (static_cast<float>(area.height()) - h * v.zoom) / 2 - y0 * v.zoom};
+    const double z = static_cast<double>(v.zoom);
     p.setRenderHint(QPainter::Antialiasing, true);
-    // the wires: from the bottom of an outlet to the top of an inlet
-    p.setPen(QPen(qc(look_.weak), 1.0 / s));
+    // the wires: orthogonal routes with hops, as on the canvas
+    std::vector<std::vector<Vec2>> routes;
     for (const Connection &c : patch_->graph.connections()) {
-        const auto a = boxes.find(c.from.node), b = boxes.find(c.to.node);
-        if (a == boxes.end() || b == boxes.end())
+        const auto a = views.find(c.from.node), b = views.find(c.to.node);
+        if (a == views.end() || b == views.end())
             continue;
-        const Rect &ra = a->second.second, &rb = b->second.second;
-        const double ax = ra.x + std::min<double>(4 + c.from.port * 14.0, ra.w - 2);
-        const double bx = rb.x + std::min<double>(4 + c.to.port * 14.0, rb.w - 2);
-        p.drawLine(QPointF(ax, ra.y + ra.h), QPointF(bx, rb.y));
+        const Rect ra = node_rect(a->second, v), rb = node_rect(b->second, v);
+        const Vec2 pa = outlet_pos(ra, c.from.port, a->second.ports.outlets.size(), v.zoom);
+        const Vec2 pb = inlet_pos(rb, c.to.port, b->second.ports.inlets.size(), v.zoom);
+        routes.push_back(route(pa, pb, 0.5f, std::min(ra.x, rb.x), v.zoom));
     }
-    // the objects: widgets as they look (without a state), boxes with their text
-    for (const auto &[id, nr] : boxes) {
-        const auto &[n, r] = nr;
-        const QRectF qr(r.x, r.y, r.w, r.h);
-        if (n.widget && *n.widget != "note") {
-            draw_widget(p, n, qr, nullptr, look_, 1.0);
-            continue;
+    const auto hops = wire_hops(routes);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(qc(look_.port(PortType::Any)), static_cast<qreal>(line_normal)));
+    for (std::size_t i = 0; i < routes.size(); ++i)
+        p.drawPath(wire_path(routes[i], hops[i]));
+    // the objects: notes first (under the rest), widgets as they look without a state, boxes
+    // with their text and ports
+    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    mono.setPixelSize(std::max(4, static_cast<int>(font_size * v.zoom)));
+    for (const bool under : {true, false})
+        for (const auto &[id, n] : views) {
+            if (is_underlay(n) != under)
+                continue;
+            const Rect r = node_rect(n, v);
+            const QRectF qr(r.x, r.y, r.w, r.h);
+            if (n.widget) {
+                draw_widget(p, n, qr, nullptr, look_, z);
+            } else {
+                p.setBrush(qc(look_.node));
+                p.setPen(QPen(qc(look_.frame), static_cast<qreal>(line_heavy)));
+                p.drawRect(qr);
+                p.setFont(mono);
+                p.setPen(qc(look_.text));
+                p.drawText(qr.adjusted(static_cast<double>(pad_x) * z, 0, -2, 0),
+                           Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
+            }
+            p.setPen(Qt::NoPen);
+            p.setBrush(qc(look_.port(PortType::Any)));
+            const auto port = [&](Vec2 c) {
+                p.drawRect(QRectF(c.x - port_w * v.zoom / 2, c.y - port_h * v.zoom / 2,
+                                  port_w * v.zoom, port_h * v.zoom));
+            };
+            for (std::size_t i = 0; i < n.ports.inlets.size(); ++i)
+                port(inlet_pos(r, i, n.ports.inlets.size(), v.zoom));
+            for (std::size_t i = 0; i < n.ports.outlets.size(); ++i)
+                port(outlet_pos(r, i, n.ports.outlets.size(), v.zoom));
         }
-        p.setBrush(n.widget ? Qt::NoBrush : QBrush(qc(look_.node)));
-        p.setPen(QPen(qc(n.widget ? look_.dim : look_.frame), 1.0 / s));
-        p.drawRect(qr);
-        if (!n.widget) {
-            QFont f = small;
-            f.setPixelSize(12);
-            p.setFont(f);
-            p.setPen(qc(look_.text));
-            p.drawText(qr.adjusted(4, 0, -2, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                       QString::fromStdString(n.text));
-        }
-    }
-    p.restore();
 }
 
 } // namespace hy::editor_widgets

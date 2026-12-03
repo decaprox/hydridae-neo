@@ -243,6 +243,7 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
         else
             clipboard = std::move(f->json);
     } else if (auto *fs = std::get_if<res::Files>(&result)) {
+        listings.insert_or_assign(fs->dir, fs->entries);
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};
     } else if (auto *pt = std::get_if<res::PatchText>(&result)) {
         patch_texts.insert_or_assign(std::move(pt->path), std::move(pt->json));
