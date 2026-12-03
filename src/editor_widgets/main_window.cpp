@@ -1045,9 +1045,18 @@ void MainWindow::poll()
     // widget. Mouse and key events refresh the view themselves.
     const bool changed = session_->revision() != seen_revision_ || session_->echo_pending();
     seen_revision_ = session_->revision();
+    // only widget states (a scope at 30 frames a second): repaint those widgets, not the canvas
+    const bool structure =
+        session_->structure_revision() != seen_structure_ || session_->echo_pending();
+    seen_structure_ = session_->structure_revision();
+    const std::set<NodeId> widgets = session_->take_changed_widgets();
     if (changed) {
-        if (view_)
-            view_->refresh();
+        if (view_) {
+            if (structure)
+                view_->refresh();
+            else
+                view_->refresh_widgets(widgets);
+        }
         if (devices_ && devices_->isVisible())
             devices_->refresh();
         if (panel_view_ && (mode_ == ModePill::Mode::Panel || panel_))

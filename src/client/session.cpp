@@ -35,6 +35,7 @@ bool Session::echo_pending(Clock::time_point now) const
 void Session::widget_input(NodeId node, Value value, Clock::time_point now)
 {
     ++revision_;
+    changed_widgets_.insert(node);
     if (!(value == Value::bang()))
         ui_local_.insert_or_assign(node, std::pair{value, now});
     req(req::WidgetInput{node, std::move(value)});
@@ -86,6 +87,9 @@ std::optional<std::string> Session::poll(Clock::time_point now)
 {
     while (auto ev = transport_->poll()) {
         ++revision_;
+        if (const auto *m = std::get_if<ServerMsg>(&*ev);
+            !m || !(std::holds_alternative<UiStates>(*m) || std::holds_alternative<Values>(*m)))
+            ++structure_revision_;
         if (auto *closed = std::get_if<NetClosed>(&*ev))
             return closed->reason;
         if (auto reason = on_msg(std::move(std::get<ServerMsg>(*ev)), now))
@@ -162,8 +166,10 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
             } else if constexpr (std::same_as<T, UiStates>) {
                 for (auto &[id, v] : msg.items) {
                     const auto it = ui_states.find(id);
-                    if (it == ui_states.end() || !(it->second == v))
+                    if (it == ui_states.end() || !(it->second == v)) {
                         ui_changed_at_.insert_or_assign(id, now);
+                        changed_widgets_.insert(id);
+                    }
                     ui_states.insert_or_assign(id, std::move(v));
                 }
             } else {

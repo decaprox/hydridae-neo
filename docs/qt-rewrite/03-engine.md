@@ -197,7 +197,7 @@ void run_realtime(const std::atomic<bool>& stop, std::function<void(std::vector<
 3. `wait = min(peek_time − real_now (или max_idle), max_idle)`. Если `wait > spin` — ждать на `condition_variable` inbox `wait − spin`;
    при поступлении сообщения: `now = max(now, real_now)`, обработать его. Иначе `wait > 0` — активно ждать (`yield`) до дедлайна.
 4. По выходе — отдать накопленные события.
-   Значения по умолчанию: `spin = 300 мкс`, `max_idle = 50 мс` (чтобы проверять `stop`).
+   Значения по умолчанию: `spin = 50 мкс` (в Rust — 300 мкс), `max_idle = 50 мс` (чтобы проверять `stop`). На Linux поток планировщика при входе ставит себе `prctl(PR_SET_TIMERSLACK, 1)`: ожидание с таймаутом просыпается с точностью до микросекунд, а не с запасом ядра 50 мкс, поэтому короткого `spin` хватает. При 300 мкс `metro 1` держал занятым ≈ 30 % ядра одним ожиданием (замер 2026-12-03: `hyd run` 32 % → 8 %; `hy-bench metro-jitter`: среднее опоздание < 1 мкс как и было, ни одного > 500 мкс; редкие пики 150–490 мкс стали чаще).
 
 `drain_inbox` обрабатывает все сообщения очереди `InboxMsg`:
 - `Async{node, generation, msg}` → если `generation` совпал: `on_async` и каскад;

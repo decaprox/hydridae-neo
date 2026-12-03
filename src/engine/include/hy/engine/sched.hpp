@@ -134,7 +134,8 @@ public:
 
 struct RunLimits
 {
-    std::chrono::nanoseconds spin{std::chrono::microseconds(300)};
+    // 50 us (Rust: 300): the thread's timer slack is 1 ns (Linux), so sleeping is precise enough
+    std::chrono::nanoseconds spin{std::chrono::microseconds(50)};
     std::chrono::nanoseconds max_idle{std::chrono::milliseconds(50)}; // how often `stop` is checked
 };
 

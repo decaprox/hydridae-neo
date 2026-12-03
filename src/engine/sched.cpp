@@ -1,5 +1,9 @@
 #include "hy/engine/sched.hpp"
 
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+
 #include <algorithm>
 #include <thread>
 
@@ -104,6 +108,11 @@ void run_realtime(Scheduler &s, LoopHost &host, const std::atomic<bool> &stop, J
                   RunLimits limits)
 {
     using clock = std::chrono::steady_clock;
+#ifdef __linux__
+    // timed waits of this thread wake within microseconds, not the default 50 us of slack: the
+    // spin before an event can stay short (a long spin burns the CPU of a fast metro)
+    ::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
+#endif
     while (!stop.load(std::memory_order_relaxed)) {
         const Time real = s.real_now();
         while (auto e = s.pop_due(real)) {

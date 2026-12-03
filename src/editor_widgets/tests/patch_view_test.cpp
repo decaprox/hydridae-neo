@@ -69,6 +69,45 @@ private Q_SLOTS:
         QVERIFY(paper.pixelColor(51, 51).lightness() > 200);
     }
 
+    // the cost of a busy patch (a scope at 30 frames a second): the grid is drawn once and kept;
+    // a change of widget states alone repaints only those widgets
+    void the_grid_is_cached_and_widget_states_repaint_only_their_widgets()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        (void)r.view.grab();
+        const int first = r.view.grid_draws();
+        (void)r.view.grab();
+        (void)r.view.grab();
+        QCOMPARE(r.view.grid_draws(), first); // nothing it shows changed
+        r.ed.view.offset.x += 7;              // panning does change it
+        (void)r.view.grab();
+        QCOMPARE(r.view.grid_draws(), first + 1);
+        r.view.resize(700, 480);
+        (void)r.view.grab();
+        QCOMPARE(r.view.grid_draws(), first + 2);
+
+        // a widget whose state changes; only the session's widget list grows, not the structure
+        QVERIFY(r.ed.add_object("slider", {100, 100}));
+        r.pump();
+        const NodeId id = *r.ed.selection.begin();
+        const auto before = r.s.structure_revision();
+        (void)r.s.take_changed_widgets();
+        r.s.req(protocol::req::SendValue{PortRef{id, 0}, Value::from(0.75)});
+        r.s.poll();
+        engine.drain_events();
+        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(5));
+        r.s.poll();
+        QVERIFY(r.s.take_changed_widgets().contains(id));
+        QCOMPARE(r.s.structure_revision(), before + 1); // the reply to SendValue, not the state
+        // painted partly, the picture is the same as painted whole
+        r.view.refresh_widgets({id});
+        QApplication::processEvents();
+        const QImage part = r.view.grab().toImage();
+        r.view.refresh();
+        const QImage whole = r.view.grab().toImage();
+        QCOMPARE(part, whole);
+    }
+
     void the_box_editor_completes_names_and_hints_attributes()
     {
         Rig r(*this, protocol::Role::Editor);

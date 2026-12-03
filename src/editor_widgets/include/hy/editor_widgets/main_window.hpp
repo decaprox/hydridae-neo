@@ -181,6 +181,7 @@ private:
     std::size_t logged_ = 0;
     std::size_t types_seen_ = 0;
     std::uint64_t seen_revision_ = ~std::uint64_t{0};
+    std::uint64_t seen_structure_ = ~std::uint64_t{0};
 };
 
 } // namespace hy::editor_widgets

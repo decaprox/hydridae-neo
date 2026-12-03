@@ -3,6 +3,10 @@
 // translation layer.
 #pragma once
 
+#include <set>
+
+#include <QPixmap>
+
 #include <memory>
 #include <optional>
 
@@ -68,6 +72,13 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 
+public:
+    /// Only the states of these widgets changed (nothing else in the session): repaints their
+    /// rectangles, not the whole canvas.
+    void refresh_widgets(const std::set<NodeId> &ids);
+    /// How many times the grid was drawn (it is cached between frames; for the tests).
+    int grid_draws() const noexcept { return grid_draws_; }
+
 private:
     bool video_flush_armed_ = false; // a flush of held-back `video` messages is scheduled
     void open_box_editor();
@@ -78,6 +89,7 @@ private:
     void update_cursor(QPointF pos);
     void close_box_editor(bool accept);
     void draw_grid(QPainter &p);
+    void draw_grid_lines(QPainter &p);
     void draw_connections(QPainter &p);
     void draw_nodes(QPainter &p);
     void draw_aids(QPainter &p);
@@ -99,6 +111,18 @@ private:
     FlashTracker flash_;
     QString ghost_type_;
     QPointF ghost_pos_;
+    // the background (colour and grid) of the last frame: redrawn only when what it shows changes
+    QPixmap grid_cache_;
+    struct GridKey
+    {
+        QSize size;
+        qreal dpr = 0;
+        float zoom = 0, ox = 0, oy = 0;
+        editor::Rgba bg, grid, major;
+        bool operator==(const GridKey &) const = default;
+    } grid_key_;
+    int grid_draws_ = 0;
+    QRectF paint_clip_; // the area the frame being painted repaints
 };
 
 } // namespace hy::editor_widgets

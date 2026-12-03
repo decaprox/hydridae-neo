@@ -167,12 +167,12 @@ void PatchView::refresh()
 
 // ------------------------------------------------------------------ painting
 
-void PatchView::paintEvent(QPaintEvent *)
+void PatchView::paintEvent(QPaintEvent *e)
 {
     QPainter p(this);
+    paint_clip_ = QRectF(e->rect());
+    draw_grid(p); // the colour and the grid, from the cache
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), qc(look_.bg));
-    draw_grid(p);
     draw_connections(p);
     draw_nodes(p);
     update_align_bar(); // the dimensions of a group keep clear of the bar
@@ -203,7 +203,41 @@ void PatchView::paintEvent(QPaintEvent *)
                        .arg(lock_key_.toString(QKeySequence::NativeText)));
 }
 
-void PatchView::draw_grid(QPainter &p)
+void PatchView::refresh_widgets(const std::set<NodeId> &ids)
+{
+    const View &v = ed_->view;
+    for (const NodeId id : ids) {
+        const NodeView *n = ed_->session().snapshot.node(id);
+        if (!n || !n->widget)
+            continue;
+        const Rect r = node_rect(*n, v);
+        // the widget, its @label above it and a margin for antialiasing
+        const double z = static_cast<double>(v.zoom);
+        update(QRectF(r.x, r.y, r.w, r.h).adjusted(-4, -18 * z - 4, 4, 4).toAlignedRect());
+    }
+}
+
+void PatchView::draw_grid(QPainter &out)
+{
+    const View &v = ed_->view;
+    const qreal dpr = devicePixelRatioF();
+    const GridKey key{size(),     dpr,      v.zoom,     v.offset.x,
+                      v.offset.y, look_.bg, look_.grid, look_.grid_major};
+    if (grid_cache_.isNull() || !(key == grid_key_)) {
+        grid_key_ = key;
+        ++grid_draws_;
+        grid_cache_ = QPixmap((QSizeF(size()) * dpr).toSize());
+        grid_cache_.setDevicePixelRatio(dpr);
+        grid_cache_.fill(qc(look_.bg));
+        QPainter p(&grid_cache_);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        draw_grid_lines(p);
+    }
+    out.drawPixmap(paint_clip_.topLeft(), grid_cache_,
+                   QRectF(paint_clip_.topLeft() * dpr, paint_clip_.size() * dpr));
+}
+
+void PatchView::draw_grid_lines(QPainter &p)
 {
     const View &v = ed_->view;
     const float step = look_.grid_step * v.zoom;
@@ -213,8 +247,7 @@ void PatchView::draw_grid(QPainter &p)
     const float x0 = std::fmod(origin.x, step * static_cast<float>(look_.grid_major_every));
     const float y0 = std::fmod(origin.y, step * static_cast<float>(look_.grid_major_every));
     p.setBrush(Qt::NoBrush);
-    // one drawLines per pass: the grid is repainted with every change of the patch, and a call per
-    // antialiased line was most of the cost of a frame
+    // one drawLines per pass: a call per antialiased line was most of the cost of drawing it
     std::vector<QLineF> lines;
     for (int pass = 0; pass < 2; ++pass) {
         const bool major = pass == 1;
@@ -254,6 +287,17 @@ void PatchView::draw_connections(QPainter &p)
     std::size_t index = 0;
     for (const ConnLayout &l : layout) {
         const std::vector<Hop> &over = hops[index++];
+        if (!l.path.empty()) { // a wire outside the repainted area is not drawn
+            float x0 = l.path[0].x, x1 = x0, y0 = l.path[0].y, y1 = y0;
+            for (const Vec2 &q : l.path) {
+                x0 = std::min(x0, q.x);
+                x1 = std::max(x1, q.x);
+                y0 = std::min(y0, q.y);
+                y1 = std::max(y1, q.y);
+            }
+            if (!paint_clip_.intersects(QRectF(x0, y0, x1 - x0, y1 - y0).adjusted(-8, -8, 8, 8)))
+                continue;
+        }
         const NodeView *a = snap.node(l.conn->from.node);
         const PortType ty = l.conn->from.port < a->ports.outlets.size()
                                 ? a->ports.outlets[l.conn->from.port].ty
@@ -324,6 +368,14 @@ void PatchView::draw_nodes(QPainter &p)
                     r.x += shift.x * v.zoom;
                     r.y += shift.y * v.zoom;
                 }
+            }
+            const double zz = static_cast<double>(v.zoom);
+            if (!paint_clip_.intersects(
+                    QRectF(r.x, r.y, r.w, r.h).adjusted(-12, -18 * zz - 12, 12, 12))) {
+                // outside the repainted area; a button still keeps track of its flashes
+                if (n.widget && (*n.widget == "button" || *n.widget == "message"))
+                    flash_.level(n.id.v, ed_->session().widget_state(n.id));
+                continue;
             }
             const bool failing = n.error.has_value();
             if (n.widget) {

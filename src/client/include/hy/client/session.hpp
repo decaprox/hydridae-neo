@@ -7,6 +7,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -107,6 +108,12 @@ public:
     /// Grows with everything that may change what the UI shows (a message from the engine, a value
     /// entered locally): a view that sees the same number need not repaint for the session's sake.
     std::uint64_t revision() const noexcept { return revision_; }
+    /// Like `revision`, but not grown by widget states and outlet values alone (`UiStates`,
+    /// `Values`): a view whose structure revision is the same only repaints the widgets in
+    /// `take_changed_widgets`.
+    std::uint64_t structure_revision() const noexcept { return structure_revision_; }
+    /// The widgets whose engine state changed since the last call.
+    std::set<NodeId> take_changed_widgets() { return std::exchange(changed_widgets_, {}); }
     /// Whether a locally entered value is still shown instead of the engine's (it will expire).
     bool echo_pending(Clock::time_point now = Clock::now()) const;
 
@@ -143,6 +150,8 @@ private:
     void on_reply(protocol::ReqId id, protocol::Response result, Clock::time_point now);
 
     std::uint64_t revision_ = 0;
+    std::uint64_t structure_revision_ = 0;
+    std::set<NodeId> changed_widgets_;
     Transport *transport_;
     std::map<PortRef, protocol::SubId> subs_;
     std::map<protocol::SubId, PortRef> sub_ports_;
