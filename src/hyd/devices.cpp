@@ -6,6 +6,10 @@
 #include "hy/io_serial/nodes.hpp"
 #define HYD_DEVICE_SERIAL 1
 #endif
+#if __has_include("hy/io_esp32/nodes.hpp")
+#include "hy/io_esp32/nodes.hpp"
+#define HYD_DEVICE_ESP32 1
+#endif
 #if __has_include("hy/io_osc/nodes.hpp")
 #include "hy/io_osc/nodes.hpp"
 #define HYD_DEVICE_OSC 1
@@ -53,6 +57,9 @@ void register_devices([[maybe_unused]] Registry &registry)
 {
 #ifdef HYD_DEVICE_SERIAL
     io_serial::register_nodes(registry);
+#endif
+#ifdef HYD_DEVICE_ESP32
+    io_esp32::register_nodes(registry);
 #endif
 #ifdef HYD_DEVICE_OSC
     io_osc::register_nodes(registry);

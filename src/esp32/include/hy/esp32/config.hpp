@@ -1,0 +1,119 @@
+// The firmware of an `esp32` node: what each pin does and the buses with their sensors. It lives
+// in the patch as JSON (the node's hidden `code` attribute) and decides both the firmware that is
+// built and the node's ports. Qt-free.
+//
+// {"board":"esp32dev","baud":921600,
+//  "pins":[{"gpio":2,"mode":"out","name":"led"},
+//          {"gpio":34,"mode":"adc","name":"pot","rate":50,"units":"norm"}],
+//  "buses":[{"kind":"i2c","name":"i2c","sda":21,"scl":22,"freq":400000,
+//            "devices":[{"type":"bh1750","name":"light","addr":35,"rate":2}]}]}
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "hy/esp32/board.hpp"
+
+namespace hy::esp32 {
+
+enum class Pull : std::uint8_t { None, Up, Down };
+/// How an analog input reaches the patch: 0..1, the raw 12-bit count, or volts (calibrated).
+enum class Units : std::uint8_t { Norm, Raw, Volts };
+
+struct PinConfig
+{
+    int gpio = -1;
+    Mode mode = Mode::Off;
+    std::string name; // the port name; empty: "<mode><gpio>"
+    Pull pull = Pull::None;
+    bool invert = false;       // in, out
+    int debounce_ms = 5;       // in
+    double rate_hz = 50;       // adc, touch
+    Units units = Units::Norm; // adc
+    int pwm_freq = 5000;       // pwm
+    int pwm_bits = 10;         // pwm
+    double initial = 0;        // outputs: the value at boot (out 0/1, pwm/dac 0..1, servo degrees)
+    friend bool operator==(const PinConfig &, const PinConfig &) = default;
+};
+
+struct DeviceConfig
+{
+    std::string type; // a SensorType id
+    std::string name; // the prefix of its ports; empty: the type
+    int addr = -1;    // -1: the type's default
+    double rate_hz = 2;
+    friend bool operator==(const DeviceConfig &, const DeviceConfig &) = default;
+};
+
+/// A group of pins working together. Only I2C for now.
+struct BusConfig
+{
+    std::string kind = "i2c";
+    std::string name = "i2c";
+    int sda = 21, scl = 22;
+    int freq = 400000;
+    std::vector<DeviceConfig> devices;
+    friend bool operator==(const BusConfig &, const BusConfig &) = default;
+};
+
+struct Config
+{
+    std::string board = "esp32dev";
+    std::uint32_t baud = 921600;
+    std::vector<PinConfig> pins;
+    std::vector<BusConfig> buses;
+    friend bool operator==(const Config &, const Config &) = default;
+};
+
+/// An I2C sensor the firmware knows how to read.
+struct SensorType
+{
+    std::string_view id, title;
+    int addr;                                 // default address
+    std::span<const int> addrs;               // the ones it can have
+    std::span<const std::string_view> fields; // one outlet each: "lux", "temperature"…
+    std::span<const std::string_view> units;  // per field: "lx", "°C"…
+};
+std::span<const SensorType> sensor_types() noexcept;
+const SensorType *sensor_type(std::string_view id) noexcept;
+
+/// A new firmware: the on-board LED as an output.
+Config default_config();
+std::expected<Config, std::string> parse_config(std::string_view json);
+/// Canonical compact JSON (the same config gives the same text: it is hashed).
+std::string to_json(const Config &c);
+
+/// What is wrong with it: unknown board, a pin twice, a mode the pin cannot do, a reserved pin, an
+/// unknown sensor, two sensors at one address. Empty: it can be built.
+std::vector<std::string> problems(const Config &c);
+/// Softer remarks: strapping pins, ADC2 pins.
+std::vector<std::string> warnings(const Config &c);
+
+/// One value on the wire between the engine and the board; also one port of the node.
+struct Channel
+{
+    std::uint8_t id = 0;                   // the number on the wire
+    bool output = false;                   // engine -> board (an inlet)
+    std::string name;                      // the port name
+    Mode mode = Mode::Off;                 // of a pin; Off for a sensor field
+    int pin = -1;                          // index into Config::pins, or -1
+    int bus = -1, device = -1, field = -1; // a sensor field
+};
+/// Every channel in wire order: the pins in config order, then each sensor's fields.
+std::vector<Channel> channels(const Config &c);
+/// The name a pin's port gets.
+std::string port_name(const PinConfig &p);
+
+/// FNV-1a of the canonical JSON and the protocol version: the board reports the hash of its
+/// firmware, the node compares it with its own config.
+std::uint32_t config_hash(const Config &c);
+
+/// Engine values <-> raw wire values of a channel.
+std::uint32_t to_wire(const Config &c, const Channel &ch, double v);
+double from_wire(const Config &c, const Channel &ch, std::uint32_t raw);
+
+} // namespace hy::esp32

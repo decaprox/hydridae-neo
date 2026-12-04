@@ -64,6 +64,8 @@ Q_SIGNALS:
     void entering_subpatch();
     /// A click with the middle button on a `py` box: its code in the large editor.
     void code_requested(NodeId node);
+    /// A middle click on an `esp32`: its firmware designer.
+    void firmware_requested(NodeId node);
 
 protected:
     bool event(QEvent *) override;

@@ -1,6 +1,7 @@
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_core/devices.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
+#include "hy/editor_widgets/firmware_designer.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 
 #include <cmath>
@@ -199,6 +200,7 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     editor_ = std::make_unique<Editor>(*session_);
     view_ = new PatchView(*editor_, stack_);
     connect(view_, &PatchView::entering_subpatch, this, [this] { picture_parent(); });
+    connect(view_, &PatchView::firmware_requested, this, [this](NodeId id) { open_firmware(id); });
     connect(view_, &PatchView::code_requested, this, [this](NodeId) {
         // after this event: the next poll has the inspector show the node just selected
         QTimer::singleShot(0, this, [this] {
@@ -227,6 +229,8 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     lsp_->set_remote(session_.get()); // completion by the engine's own server when it has one
     inspector_->set_lsp(lsp_);
     connect(inspector_, &InspectorView::expand_code, this, [this] { open_code_overlay(); });
+    connect(inspector_, &InspectorView::open_firmware, this,
+            [this](NodeId id) { open_firmware(id); });
     inspector_->set_panel_mode(mode_ == ModePill::Mode::Panel);
     connect(inspector_, &InspectorView::show_in_patch, this, [this](NodeId id) {
         set_mode(ModePill::Mode::Patch);
@@ -545,6 +549,8 @@ void MainWindow::disconnect()
         lsp_->set_remote(nullptr); // the session goes
     teardown_panel();
     devices_.reset();
+    if (firmware_)
+        firmware_->close_back(false); // it holds the editor that goes now
     if (inspector_) {
         inspector_scroll_->takeWidget();
         delete inspector_;
@@ -606,6 +612,17 @@ void MainWindow::open_code_overlay()
     code_overlay_->editor()->setReadOnly(!editor_->free());
 }
 
+void MainWindow::open_firmware(NodeId id)
+{
+    if (!editor_ || !session_ || !session_->snapshot.node(id))
+        return;
+    if (!firmware_) {
+        firmware_ = new FirmwareDesigner(shell_);
+        firmware_->set_look(Look::of(theme()));
+    }
+    firmware_->open(*editor_, id);
+}
+
 Theme MainWindow::theme() const
 {
     if (settings_.theme == "Light")
@@ -633,6 +650,8 @@ void MainWindow::apply_theme()
         inspector_->set_look(look);
     if (code_overlay_)
         code_overlay_->set_look(look);
+    if (firmware_)
+        firmware_->set_look(look);
     if (view_)
         view_->set_theme(t);
     if (panel_view_)

@@ -182,10 +182,11 @@ void Engine::install_instance(NodeId id, Instance instance, Policy policy,
                               std::optional<std::string> error, std::string_view type)
 {
     ++next_generation_;
-    if (instance.widget)
+    if (instance.widget || instance.ui)
         ui_dirty_.insert(id);
     Slot slot;
     slot.widget = std::move(instance.widget);
+    slot.ui = instance.ui;
     slot.inputs = Inputs(instance.ports.inlets.size());
     slot.ports = std::move(instance.ports);
     slot.node = std::move(instance.node);
@@ -503,6 +504,12 @@ void Engine::set_meta(PatchMeta meta, std::optional<PanelSettings> panel)
     patch_.panel = panel;
 }
 
+bool Engine::takes_ui(NodeId id) const
+{
+    const Slot *s = slots_.find(id);
+    return s && (s->widget || s->ui);
+}
+
 const std::string *Engine::widget(NodeId id) const
 {
     const Slot *s = slots_.find(id);
@@ -558,7 +565,7 @@ std::vector<std::pair<NodeId, Value>> Engine::all_ui_states()
 {
     std::vector<NodeId> ids; // ascending: for_each walks the ids in order
     slots_.for_each([&ids](NodeId id, const Slot &slot) {
-        if (slot.widget)
+        if (slot.widget || slot.ui)
             ids.push_back(id);
     });
     std::vector<std::pair<NodeId, Value>> out;

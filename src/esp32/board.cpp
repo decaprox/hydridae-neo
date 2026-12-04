@@ -1,0 +1,164 @@
+#include "hy/esp32/board.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace hy::esp32 {
+
+namespace {
+
+constexpr std::array<std::pair<Mode, std::string_view>, 8> mode_names{{
+    {Mode::Off, "off"},
+    {Mode::In, "in"},
+    {Mode::Out, "out"},
+    {Mode::Adc, "adc"},
+    {Mode::Pwm, "pwm"},
+    {Mode::Dac, "dac"},
+    {Mode::Touch, "touch"},
+    {Mode::Servo, "servo"},
+}};
+
+// ESP32 (WROOM-32) GPIOs: ESP32 datasheet §2.2 and the IO_MUX table. GPIO 1/3 carry the link to
+// the engine (UART0), 6–11 the SPI flash: neither is offered.
+constexpr PinCaps P(int gpio, bool out, bool pull, int adc, bool dac, int touch, bool strap,
+                    std::string_view note)
+{
+    return PinCaps{gpio, true, out, pull, adc, dac, touch, strap, note};
+}
+
+constexpr std::array<PinCaps, 24> esp32_pins{{
+    P(0, true, true, 2, false, 1, true, "boot button: must be high at reset"),
+    P(2, true, true, 2, false, 2, true, "on-board LED; low at reset to flash"),
+    P(4, true, true, 2, false, 0, false, ""),
+    P(5, true, true, 0, false, -1, true, "high at reset (SDIO timing)"),
+    P(12, true, true, 2, false, 5, true, "flash voltage: keep low at reset"),
+    P(13, true, true, 2, false, 4, false, ""),
+    P(14, true, true, 2, false, 6, false, ""),
+    P(15, true, true, 2, false, 3, true, "high at reset (boot log)"),
+    P(16, true, true, 0, false, -1, false, "PSRAM on WROVER modules"),
+    P(17, true, true, 0, false, -1, false, "PSRAM on WROVER modules"),
+    P(18, true, true, 0, false, -1, false, ""),
+    P(19, true, true, 0, false, -1, false, ""),
+    P(21, true, true, 0, false, -1, false, "I2C SDA by default"),
+    P(22, true, true, 0, false, -1, false, "I2C SCL by default"),
+    P(23, true, true, 0, false, -1, false, ""),
+    P(25, true, true, 2, true, -1, false, "DAC1"),
+    P(26, true, true, 2, true, -1, false, "DAC2"),
+    P(27, true, true, 2, false, 7, false, ""),
+    P(32, true, true, 1, false, 9, false, ""),
+    P(33, true, true, 1, false, 8, false, ""),
+    P(34, false, false, 1, false, -1, false, "input only, no pull"),
+    P(35, false, false, 1, false, -1, false, "input only, no pull"),
+    P(36, false, false, 1, false, -1, false, "VP: input only, no pull"),
+    P(39, false, false, 1, false, -1, false, "VN: input only, no pull"),
+}};
+
+// DOIT ESP32 DevKit V1, 30 pins; antenna at the top, USB at the bottom.
+constexpr std::array<HeaderPin, 15> devkit_left{{
+    {-1, "EN"},
+    {36, "VP"},
+    {39, "VN"},
+    {34, "D34"},
+    {35, "D35"},
+    {32, "D32"},
+    {33, "D33"},
+    {25, "D25"},
+    {26, "D26"},
+    {27, "D27"},
+    {14, "D14"},
+    {12, "D12"},
+    {13, "D13"},
+    {-1, "GND"},
+    {-1, "VIN"},
+}};
+constexpr std::array<HeaderPin, 15> devkit_right{{
+    {23, "D23"},
+    {22, "D22"},
+    {1, "TX0"},
+    {3, "RX0"},
+    {21, "D21"},
+    {19, "D19"},
+    {18, "D18"},
+    {5, "D5"},
+    {17, "TX2"},
+    {16, "RX2"},
+    {4, "D4"},
+    {2, "D2"},
+    {15, "D15"},
+    {-1, "GND"},
+    {-1, "3V3"},
+}};
+constexpr std::array<int, 8> esp32_reserved{1, 3, 6, 7, 8, 9, 10, 11};
+
+const std::array<Board, 1> all_boards{{
+    Board{"esp32dev", "ESP32 DevKit V1 (30 pin)", esp32_pins, devkit_left, devkit_right, 21, 22,
+          esp32_reserved},
+}};
+
+} // namespace
+
+std::string_view mode_name(Mode m) noexcept
+{
+    for (const auto &[mode, name] : mode_names)
+        if (mode == m)
+            return name;
+    return "off";
+}
+
+std::optional<Mode> parse_mode(std::string_view s) noexcept
+{
+    for (const auto &[mode, name] : mode_names)
+        if (name == s)
+            return mode;
+    return std::nullopt;
+}
+
+bool is_output(Mode m) noexcept
+{
+    return m == Mode::Out || m == Mode::Pwm || m == Mode::Dac || m == Mode::Servo;
+}
+
+bool PinCaps::can(Mode m) const noexcept
+{
+    switch (m) {
+    case Mode::Off:
+        return true;
+    case Mode::In:
+        return input;
+    case Mode::Out:
+    case Mode::Pwm:
+    case Mode::Servo:
+        return output;
+    case Mode::Adc:
+        return adc != 0;
+    case Mode::Dac:
+        return dac;
+    case Mode::Touch:
+        return touch >= 0;
+    }
+    return false;
+}
+
+const PinCaps *Board::pin(int gpio) const noexcept
+{
+    const auto it = std::ranges::find(pins, gpio, &PinCaps::gpio);
+    return it == pins.end() ? nullptr : &*it;
+}
+
+std::span<const Board> boards() noexcept
+{
+    return all_boards;
+}
+
+const Board *board(std::string_view id) noexcept
+{
+    const auto it = std::ranges::find(all_boards, id, &Board::id);
+    return it == all_boards.end() ? nullptr : &*it;
+}
+
+const Board &default_board() noexcept
+{
+    return all_boards.front();
+}
+
+} // namespace hy::esp32

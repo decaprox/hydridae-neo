@@ -129,6 +129,8 @@ public:
 
     // Widgets (03 §9) ---------------------------------------------------------------------
     const std::string *widget(NodeId id) const;
+    /// A widget, or a node with Instance::ui: WidgetInput may reach it.
+    bool takes_ui(NodeId id) const;
     /// Node::on_ui as a new cascade.
     void ui_input(NodeId id, Value value);
     std::optional<Value> ui_state(NodeId id);
@@ -221,6 +223,7 @@ private:
     struct Slot
     {
         std::optional<std::string> widget;
+        bool ui = false; // Instance::ui
         std::unique_ptr<Node> node;
         Inputs inputs;
         Ports ports;

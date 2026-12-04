@@ -741,7 +741,9 @@ void PatchView::open_node(NodeId id)
     }
     const bool py = n->ty == "py";
     ed_->select_only(id);
-    if (py) {
+    if (n->ty == "esp32") {
+        Q_EMIT firmware_requested(id);
+    } else if (py) {
         Q_EMIT code_requested(id);
     } else {
         Q_EMIT entering_subpatch(); // the parent can still be pictured
@@ -765,12 +767,12 @@ void PatchView::mousePressEvent(QMouseEvent *e)
         close_note_editor(true);
     setFocus();
     middle_.reset();
-    // the middle button on code or a subpatch opens it, on a plot it resets the zoom (a click;
-    // a drag pans the canvas)
+    // the middle button on code, a subpatch or an esp32 opens it, on a plot it resets the zoom (a
+    // click; a drag pans the canvas)
     if (e->button() == Qt::MiddleButton)
         if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
             i && (ed_->nodes()[*i].ty == "py" || ed_->nodes()[*i].ty == "p" ||
-                  is_plot(ed_->nodes()[*i])))
+                  ed_->nodes()[*i].ty == "esp32" || is_plot(ed_->nodes()[*i])))
             middle_ = std::pair{ed_->nodes()[*i].id, e->position()};
     if (const NodeView *n = plot_at(e->position())) { // a plot: its menu, its pan (X-37)
         if (e->button() == Qt::RightButton) {

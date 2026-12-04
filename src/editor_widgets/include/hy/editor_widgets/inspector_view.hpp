@@ -85,6 +85,8 @@ Q_SIGNALS:
     void show_in_patch(NodeId id);
     /// A double click on the code field: edit it large (`CodeOverlay`).
     void expand_code();
+    /// "Firmware…" of an `esp32` node.
+    void open_firmware(NodeId id);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;

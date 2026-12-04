@@ -92,6 +92,9 @@ struct Instance
     Policy policy = Policy::HotCold;
     std::optional<std::string> widget; // "slider", "chart"…: the widget clients draw
     std::optional<Subpatch> subpatch;  // a graph that runs inside this node
+    /// Takes on_ui() and has a ui_state() without being drawn as a widget (a device whose own
+    /// window in the editor talks to it: `esp32`'s firmware designer).
+    bool ui = false;
 
     Instance() = default;
     Instance(std::unique_ptr<Node> n, Ports p)
@@ -114,6 +117,11 @@ struct Instance
     Instance with_widget(this Instance self, std::string_view kind)
     {
         self.widget = std::string(kind);
+        return self;
+    }
+    Instance with_ui(this Instance self)
+    {
+        self.ui = true;
         return self;
     }
     Instance with_policy(this Instance self, Policy p)

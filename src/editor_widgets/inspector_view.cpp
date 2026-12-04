@@ -642,6 +642,15 @@ void InspectorView::build()
         lay->addWidget(st);
     }
 
+    if (n->ty == "esp32") { // its config is edited in the firmware designer, not as text
+        lay->addWidget(section(body_, QStringLiteral("firmware")));
+        auto *open = new QPushButton(QStringLiteral("Firmware designer…"), body_);
+        open->setFixedHeight(24);
+        open->setToolTip(
+            QStringLiteral("Pins, sensors, flashing (also a middle click on the node)"));
+        connect(open, &QPushButton::clicked, this, [this, id] { Q_EMIT open_firmware(id); });
+        lay->addWidget(open);
+    }
     if (has_code(n->ty)) {
         lay->addWidget(section(body_, QStringLiteral("code")));
         shown_code_ = code_text(*n);

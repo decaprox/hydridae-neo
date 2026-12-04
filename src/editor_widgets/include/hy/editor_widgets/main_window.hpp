@@ -43,6 +43,7 @@ class WebSocketTransport;
 namespace hy::editor_widgets {
 
 class CodeOverlay;
+class FirmwareDesigner;
 class PythonLsp;
 
 class MainWindow : public QMainWindow
@@ -117,6 +118,9 @@ public:
     Shell *shell() noexcept { return shell_; }
     /// The code of the selected node edited large (a double click on its field), or null.
     CodeOverlay *code_overlay() noexcept { return code_overlay_; }
+    FirmwareDesigner *firmware_designer() noexcept { return firmware_; }
+    /// The firmware designer of the `esp32` node `id`.
+    void open_firmware(NodeId id);
     MenuButton *menu_button() noexcept { return shell_->menu_button(); }
     ModePill *mode_pill() noexcept { return shell_->mode_pill(); }
     LogMark *log_mark() noexcept { return shell_->log_mark(); }
@@ -171,8 +175,9 @@ private:
     QLabel *error_label_ = nullptr;
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;
-    PythonLsp *lsp_ = nullptr;            // completion of `py` code, started on the first request
-    CodeOverlay *code_overlay_ = nullptr; // the code of a node edited large
+    PythonLsp *lsp_ = nullptr;             // completion of `py` code, started on the first request
+    CodeOverlay *code_overlay_ = nullptr;  // the code of a node edited large
+    FirmwareDesigner *firmware_ = nullptr; // the firmware of an `esp32` node
     FloatingWindow *palette_window_ = nullptr, *inspector_window_ = nullptr;
     FloatingWindow *widgets_window_ = nullptr;
     WidgetsList *widgets_ = nullptr;

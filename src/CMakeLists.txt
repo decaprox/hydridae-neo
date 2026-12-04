@@ -3,18 +3,18 @@
 # calls hy_add_module() and hy_add_test(), and returns early when its feature is off. Executables
 # (hyd, hy-editor, hy-plugin-example) join in later cards.
 set(HY_MODULES
-  sys core expr engine protocol hub client nodes_std
+  sys core expr engine protocol hub client nodes_std esp32
   io_runtime server client_qt
   editor_core editor_widgets
   python plugin_api
-  io_serial io_osc io_net io_scpi io_midi io_mqtt io_ble io_modbus io_gpio io_sigrok
+  io_serial io_esp32 io_osc io_net io_scpi io_midi io_mqtt io_ble io_modbus io_gpio io_sigrok
   cv)
 
 # The modules that may link Qt (the "Qt" column of the table). All others are Qt-free:
 # hy_check_module_rules() fails the configuration if one of them reaches Qt.
 set(HY_QT_MODULES
   io_runtime server client_qt
-  io_serial io_osc io_net io_scpi io_ble
+  io_serial io_esp32 io_osc io_net io_scpi io_ble
   editor_widgets)
 
 foreach(m IN LISTS HY_MODULES)

@@ -1,0 +1,215 @@
+// The firmware designer of an `esp32` node, against a stand-in node of that type (ports from the
+// config as the real one makes them; a fixed ui_state; it records what on_ui() got).
+#include <QApplication>
+#include <QComboBox>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QtTest/QtTest>
+
+#include "hy/editor_core/geometry.hpp"
+#include "hy/editor_widgets/firmware_designer.hpp"
+#include "hy/editor_widgets/main_window.hpp"
+#include "hy/esp32/config.hpp"
+#include "hy/hub/hub.hpp"
+#include "hy/nodes_std/nodes_std.hpp"
+#include "loopback.hpp"
+
+using namespace hy;
+using namespace hy::editor;
+using namespace hy::editor_widgets;
+using namespace hy::client::testing;
+
+namespace {
+
+std::vector<std::string> ui_got; // what the stand-ins were told
+
+class FakeEsp32 final : public Node
+{
+public:
+    void on_ui(Ctx &ctx, Value v) override
+    {
+        ui_got.push_back(to_string(v));
+        flashing_ = true;
+        ctx.ui_changed();
+    }
+    std::optional<Value> ui_state() override
+    {
+        if (!flashing_)
+            return Value::dict({{Symbol::intern("phase"), Value::symbol("idle")},
+                                {Symbol::intern("board"), Value::symbol("ready")},
+                                {Symbol::intern("pio"), Value::string("/venv/bin/pio")}});
+        return Value::dict(
+            {{Symbol::intern("phase"), Value::symbol("flashing")},
+             {Symbol::intern("progress"), Value::from(std::int64_t{42})},
+             {Symbol::intern("log"), Value::string("Compiling .pio/build/hydridae/src/main.cpp.o\n"
+                                                   "Writing at 0x00010000... (42 %)\n")},
+             {Symbol::intern("board"), Value::symbol("ready")},
+             {Symbol::intern("status"), Value::string("ready")},
+             {Symbol::intern("pio"), Value::string("/venv/bin/pio")}});
+    }
+
+private:
+    bool flashing_ = false;
+};
+
+Registry registry()
+{
+    Registry r = nodes_std::make_registry();
+    r.add(NodeDoc("esp32", "device", "an ESP32 (stand-in)"),
+          [](std::span<const Value>, const Attrs &attrs) -> std::expected<Instance, std::string> {
+              esp32::Config c = esp32::default_config();
+              if (const auto it = attrs.find("code"); it != attrs.end())
+                  if (const StringPtr *s = it->second.get_if<StringPtr>(); s && *s)
+                      if (auto parsed = esp32::parse_config(**s))
+                          c = *parsed;
+              Ports p;
+              for (const auto &ch : esp32::channels(c))
+                  p = ch.output ? std::move(p).hot(ch.name, PortType::Any)
+                                : std::move(p).outlet(ch.name, PortType::Any);
+              return Instance::make<FakeEsp32>(std::move(p)).with_ui();
+          });
+    return r;
+}
+
+std::string config_of(const protocol::NodeView &n)
+{
+    const auto it = n.attrs.find("code");
+    if (it == n.attrs.end())
+        return {};
+    const StringPtr *s = it->second.get_if<StringPtr>();
+    return s && *s ? **s : std::string();
+}
+
+} // namespace
+
+class FirmwareDesignerTest : public QObject
+{
+    Q_OBJECT
+
+    Engine engine{registry(), ClockMode::Virtual};
+    hub::Hub hub{hub::HubConfig{std::filesystem::temp_directory_path(), "test", false}, engine};
+    int flushes = 0;
+
+    /// The hub sends what is due (widget states every so often), the window takes it.
+    bool pump(MainWindow &w)
+    {
+        hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(++flushes));
+        w.poll();
+        return false;
+    }
+
+    void select_and_shoot(MainWindow &w, FirmwareDesigner &d)
+    {
+        d.select_pin(34);
+        QApplication::processEvents();
+        QTest::qWait(50);
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            w.grab().save(dir + QStringLiteral("/firmware-designer.png"));
+            w.trigger("view.theme.Light");
+            QApplication::processEvents();
+            QTest::qWait(50);
+            w.grab().save(dir + QStringLiteral("/firmware-designer-light.png"));
+            w.trigger("view.theme.Dark");
+        }
+    }
+
+private Q_SLOTS:
+    void the_middle_button_opens_it_and_pins_and_sensors_become_ports()
+    {
+        auto w = std::make_unique<MainWindow>(Settings{}, false);
+        w->resize(1400, 860);
+        w->show();
+        w->attach(std::make_unique<LoopbackTransport>(hub, engine, 1, protocol::Role::Editor),
+                  "loop");
+        w->poll();
+        w->session()->req(protocol::req::New{});
+        w->poll();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->editor()->add_object("esp32 /dev/ttyUSB0", {80, 80}));
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
+        const NodeId id = w->session()->snapshot.nodes[0].id;
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{1}); // led
+
+        // the middle button opens the designer
+        const editor::Rect r = node_rect(w->session()->snapshot.nodes[0], w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->firmware_designer() && w->firmware_designer()->isVisible());
+        FirmwareDesigner *d = w->firmware_designer();
+        QCOMPARE(d->node(), id);
+        QCOMPARE(d->config().pins.size(), std::size_t{1});
+
+        // GPIO 34 on the board: picked, made an ADC input
+        const auto pad = d->board()->pad_of(34);
+        QVERIFY(pad);
+        QTest::mouseClick(d->board(), Qt::LeftButton, {}, pad->toPoint());
+        QCOMPARE(d->board()->selected(), 34);
+        QApplication::processEvents();
+        const auto button = [d](const QString &text) -> QPushButton * {
+            for (QPushButton *b : d->findChildren<QPushButton *>())
+                if (b->text() == text && b->isVisible())
+                    return b;
+            return nullptr;
+        };
+        QTRY_VERIFY(button(QStringLiteral("ADC")) != nullptr);
+        QVERIFY(!button(QStringLiteral("DAC"))->isEnabled()); // GPIO 34 has none
+        button(QStringLiteral("ADC"))->click();
+        QApplication::processEvents();
+        QCOMPARE(d->config().pins.size(), std::size_t{2});
+        QCOMPARE(d->config().pins[1].mode, esp32::Mode::Adc);
+
+        // an I2C bus with a sensor
+        QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
+        button(QStringLiteral("+ bus"))->click();
+        QApplication::processEvents();
+        QTRY_VERIFY(button(QStringLiteral("+ sensor")) != nullptr);
+        button(QStringLiteral("+ sensor"))->click();
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.size(), std::size_t{1});
+        QCOMPARE(d->config().buses[0].devices.size(), std::size_t{1});
+        QVERIFY(d->problems_label()->text().contains(QStringLiteral("1 inlet and 2 outlets")));
+
+        // nothing reached the node yet
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{0});
+
+        // Flash: the config goes to the node first (new ports), then `flash`
+        ui_got.clear();
+        QTRY_VERIFY(d->flash_button()->isEnabled() || pump(*w));
+        d->flash_button()->click();
+        QTRY_VERIFY(!ui_got.empty() || pump(*w));
+        QCOMPARE(ui_got.back(), std::string("flash"));
+        // PlatformIO's progress and output, from the node's ui_state
+        QTRY_VERIFY(d->log_view()->toPlainText().contains(QStringLiteral("Writing at")) ||
+                    pump(*w));
+        QVERIFY(!d->flash_button()->isEnabled()); // busy
+        select_and_shoot(*w, *d);
+        const protocol::NodeView *n = w->session()->snapshot.node(id);
+        QVERIFY(n);
+        QVERIFY(config_of(*n).find("\"mode\":\"adc\"") != std::string::npos);
+        QCOMPARE(n->ports.outlets.size(), std::size_t{2});
+        QCOMPARE(n->ports.outlets[1].name, std::string("bh1750.lux"));
+
+        // a change and Esc: applied, closed
+        d->edit([](esp32::Config &c) { c.pins[0].name = "lamp"; });
+        QTest::keyClick(d, Qt::Key_Escape);
+        QVERIFY(!d->isVisible());
+        w->poll();
+        QCOMPARE(w->session()->snapshot.node(id)->ports.inlets[0].name, std::string("lamp"));
+
+        // a config with a problem is not applied
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(d->isVisible());
+        QCOMPARE(d->config().pins[0].name, std::string("lamp")); // loaded from the node
+        d->edit([](esp32::Config &c) { c.pins[0].gpio = 1; });   // the link's TX
+        QVERIFY(d->problems_label()->text().contains(QStringLiteral("reserved")));
+        QVERIFY(!d->flash_button()->isEnabled());
+        QVERIFY(!d->apply());
+        d->close_back(false);
+    }
+};
+
+QTEST_MAIN(FirmwareDesignerTest)
+#include "firmware_designer_test.moc"

@@ -25,6 +25,10 @@
 #include "hy/plugin/host.hpp"
 #endif
 #include "trace.hpp"
+#if __has_include("hy/esp32/firmware.hpp")
+#include "hy/esp32/firmware.hpp" // PlatformIO for `esp32` comes from the Python venv
+#define HYD_WITH_ESP32 1
+#endif
 #ifdef HYD_WITH_PYTHON
 #include "hy/python/runtime.hpp"
 #include "hy/python/watchdog.hpp"
@@ -613,6 +617,10 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
                 return std::unexpected(g_start.file.string() + ": cannot write");
             g_start.settings = f;
             g_start.file_found = true;
+#ifdef HYD_WITH_ESP32
+            if (g_start.venv_from.empty() || g_start.venv_from == "settings")
+                hy::esp32::set_venv(f.python_venv); // PlatformIO: from the next build on
+#endif
 #ifdef HYD_WITH_PYTHON
             if (!g_start.timeout_flag) // at once, for the next call
                 hy::python::set_call_timeout(std::chrono::milliseconds(f.python_timeout_ms));
@@ -743,6 +751,9 @@ int main(int argc, char **argv)
         }
         if (venv) {
             g_start.venv_asked = *venv;
+#ifdef HYD_WITH_ESP32
+            hy::esp32::set_venv(*venv);
+#endif
 #ifdef HYD_WITH_PYTHON
             if (auto ok = hy::python::set_venv(*venv); !ok) {
                 std::fprintf(stderr, "%s: %s\n", asked ? "error" : "warning", ok.error().c_str());

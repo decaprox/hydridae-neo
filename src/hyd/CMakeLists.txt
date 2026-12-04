@@ -6,7 +6,7 @@ target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core
                       PRIVATE hy_warnings third_party::nlohmann_json)
 # Python (07 §1) and the device modules (07 §3–4): every one that is built (its HY_WITH_* is
 # on) registers its nodes.
-foreach(m python io_serial io_osc io_midi io_mqtt io_net io_scpi io_modbus io_gpio io_ble io_sigrok cv)
+foreach(m python io_serial io_esp32 io_osc io_midi io_mqtt io_net io_scpi io_modbus io_gpio io_ble io_sigrok cv)
   if(TARGET hy_${m})
     target_link_libraries(hyd_lib PUBLIC hy::${m})
   endif()

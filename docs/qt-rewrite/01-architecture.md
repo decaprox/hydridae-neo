@@ -117,12 +117,14 @@ tests/conformance/      # золотые трассы и корпус патче
 | `hy::hub` | `hy-server/hub.rs` | нет | `engine`, `protocol` | `Hub`: клиенты, замок редактора, undo/redo, области, подписки, потоки значений |
 | `hy::client` | `hy-editor/session.rs` | нет | `protocol` | `Session` (зеркало состояния), абстрактный `Transport` |
 | `hy::nodes_std` | `hy-nodes-std` | нет | `engine`, `expr`, pocketfft, libjpeg-turbo | все стандартные узлы категорий io, time, math, flow, store, array, structure, ui, bus |
+| `hy::esp32` | — | нет | `core`, nlohmann/json | прошивка узла `esp32`: карта платы, конфигурация (JSON), двоичный протокол, генератор проекта PlatformIO (07 §4.2); его модель — и для конструктора в редакторе |
 | `hy::io_runtime` | tokio | Core | `engine` | `QtIoRuntime` + вспомогательный `QtTask` |
 | `hy::server` | `hy-server/lib.rs` | Core, Network, WebSockets | `hub`, `io_runtime` | `QWebSocketServer`, очередь отправки с приоритетами |
 | `hy::client_qt` | `hy-editor/net.rs` | Core, WebSockets | `client` | `QWebSocket`-транспорт |
 | `hy::python` | `hy-python` | нет | `engine`, pybind11, CPython 3.14 | узел `py`, библиотеки `.py`, конвертеры значений |
 | `hy::plugin_api` | `hy-plugin-api` | нет | `engine`, `sys` | `hy_plugin.h` (C), загрузчик, C++ SDK (`hy/plugin_sdk.hpp`) |
 | `hy::io_serial/osc/net/scpi` | `hy-io-*` | Core, Network, SerialPort, WebSockets | `io_runtime`, `nodes_std` | узлы устройств (см. 07) |
+| `hy::io_esp32` | — | Core, SerialPort | `esp32`, `io_runtime`, `nodes_std` | узел `esp32`: порт и процесс PlatformIO в IO-потоке (07 §4.2) |
 | `hy::io_midi` | `hy-io-midi` | нет | RtMidi | |
 | `hy::io_mqtt` | `hy-io-mqtt` | нет | libmosquitto | |
 | `hy::io_ble` | `hy-io-ble` | Core, Bluetooth | `io_runtime` | BLE-сканирование, `ow18b` |

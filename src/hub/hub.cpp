@@ -753,7 +753,7 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                     return std::unexpected(done.error());
                 return res::Ok{};
             } else if constexpr (std::same_as<T, req::WidgetInput>) {
-                if (!e.widget(r.node))
+                if (!e.takes_ui(r.node))
                     return std::unexpected(id_text(r.node) + " is not a widget");
                 e.ui_input(r.node, std::move(r.value));
                 return res::Ok{};
