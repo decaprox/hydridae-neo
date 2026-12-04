@@ -101,6 +101,10 @@ void CodeOverlay::ask_doc()
     const QTextCursor c = edit_->textCursor();
     QPointer<CodeOverlay> self(this);
     QPointer<QTextBrowser> view(doc_);
+    if (on_keyword()) { // the help of `def` or `for` is not what one wants here
+        show_guide();
+        return;
+    }
     lsp_->hover(edit_->toPlainText(), c.blockNumber(), c.positionInBlock(),
                 [self, view](QString text) {
                     if (self && view && self->doc_ == view)
@@ -108,20 +112,72 @@ void CodeOverlay::ask_doc()
                 });
 }
 
+bool CodeOverlay::on_keyword() const
+{
+    if (!edit_)
+        return false;
+    QTextCursor c = edit_->textCursor();
+    c.select(QTextCursor::WordUnderCursor);
+    static const QStringList keywords = {
+        "False", "None",     "True",  "and",    "as",   "assert", "async",  "await",    "break",
+        "class", "continue", "def",   "del",    "elif", "else",   "except", "finally",  "for",
+        "from",  "global",   "if",    "import", "in",   "is",     "lambda", "nonlocal", "not",
+        "or",    "pass",     "raise", "return", "try",  "while",  "with",   "yield"};
+    return keywords.contains(c.selectedText());
+}
+
 void CodeOverlay::show_doc(const QString &text)
 {
     if (!doc_)
         return;
     if (text.isEmpty() && doc_->property("has_doc").toBool())
-        return; // the cursor left the name: the last docstring stays
-    doc_->setProperty("has_doc", !text.isEmpty());
-    if (text.isEmpty()) { // nothing to say: what the column is for, dim
-        doc_->setHtml(QStringLiteral("<p style='color:%1'>The docstring of the function or class "
-                                     "under the cursor shows here.</p>")
-                          .arg(qc(look_.dim).name()));
+        return;           // the cursor left the name: the last docstring stays
+    if (text.isEmpty()) { // nothing found yet: how Python works here
+        show_guide();
         return;
     }
+    doc_->setProperty("has_doc", true);
     doc_->setPlainText(text);
+}
+
+void CodeOverlay::show_guide()
+{
+    if (!doc_)
+        return;
+    doc_->setProperty("has_doc", false);
+    const QString dim = qc(look_.dim).name(), ink = qc(look_.text).name();
+    doc_->setHtml(
+        QStringLiteral(
+            "<div style='color:%1'>"
+            "<p><b style='color:%2'>Python in Hydridae</b></p>"
+            "<p><code style='color:%2'>def fire(x, y):</code><br>the parameters are the inlets: "
+            "the first is hot (a message there calls <code>fire</code>), the others cold (they "
+            "keep the last value)</p>"
+            "<p><code style='color:%2'>return v</code> sends <code>v</code> from outlet 0; "
+            "<code>None</code> sends nothing</p>"
+            "<p><code style='color:%2'>emit(n, v)</code> sends from outlet <code>n</code> "
+            "(<code>@out N</code>: N outlets)</p>"
+            "<p><code style='color:%2'>setup()</code> runs once at the start, "
+            "<code style='color:%2'>on_timer(token)</code> after "
+            "<code style='color:%2'>schedule(ms, token)</code></p>"
+            "<p><code style='color:%2'>state</code> a dict kept between calls; "
+            "<code style='color:%2'>args</code>, <code style='color:%2'>attrs</code> the "
+            "arguments and attributes of the node</p>"
+            "<p><code style='color:%2'>post(…)</code>, <code>print(…)</code> write to the log, "
+            "<code style='color:%2'>error(msg)</code> marks the node; "
+            "<code style='color:%2'>now()</code> the logical time in seconds, "
+            "<code style='color:%2'>inlet()</code> the inlet that fired</p>"
+            "<p><code style='color:%2'>bang</code>, <code style='color:%2'>Quantity(v, "
+            "unit)</code>, <code style='color:%2'>Waveform(samples, dt)</code> — the values of "
+            "the patch; arrays come as NumPy arrays when NumPy is there</p>"
+            "<p><code style='color:%2'>@async</code> runs the node on the Python thread, so a "
+            "slow call does not hold the patch</p>"
+            "<p>Packages come from the engine's venv (Settings → Engine). A node type of your own: "
+            "a <code>.py</code> file in a library folder, a class "
+            "<code style='color:%2'>@hydridae.node</code> over <code>hydridae.Node</code>.</p>"
+            "<p>The docstring of a function or class under the cursor shows here.</p>"
+            "</div>")
+            .arg(dim, ink));
 }
 
 void CodeOverlay::close_back()

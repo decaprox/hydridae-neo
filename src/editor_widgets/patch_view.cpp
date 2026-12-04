@@ -444,7 +444,14 @@ void PatchView::draw_nodes(QPainter &p)
                 p.setPen(
                     QPen(qc(failing ? look_.error : look_.frame), static_cast<qreal>(line_heavy)));
                 p.drawRect(qr(r));
-                if (const auto math = formula_layout(n)) {
+                if (n.ty == "py") { // the sign of Python in the middle, no text
+                    const double side = 0.6 * static_cast<double>(r.h);
+                    draw_python_sign(p,
+                                     QRectF(static_cast<double>(r.x + r.w / 2) - side / 2,
+                                            static_cast<double>(r.y + r.h / 2) - side / 2, side,
+                                            side),
+                                     qc(look_.text), qc(look_.node));
+                } else if (const auto math = formula_layout(n)) {
                     // a formula shows its lines typeset, centred in the box
                     const double z = static_cast<double>(v.zoom);
                     const double em = static_cast<double>(math_em) * z;
@@ -455,21 +462,10 @@ void PatchView::draw_nodes(QPainter &p)
                             (static_cast<double>(r.h) - static_cast<double>(math->h) * em) / 2);
                     draw_math(p, *math, at, em, qc(look_.text));
                 } else {
-                    float icon = 0;
-                    if (n.ty == "py") { // the sign of Python, then the text
-                        const double s = 12.0 * static_cast<double>(v.zoom);
-                        draw_python_sign(
-                            p,
-                            QRectF(static_cast<double>(r.x + pad_x * v.zoom),
-                                   static_cast<double>(r.y) + (static_cast<double>(r.h) - s) / 2, s,
-                                   s),
-                            qc(look_.text), qc(look_.node));
-                        icon = py_icon_w * v.zoom;
-                    }
                     p.setPen(qc(look_.text));
                     mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
                     p.setFont(mono);
-                    p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom + icon),
+                    p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom),
                                       static_cast<qreal>(r.y), static_cast<qreal>(r.w),
                                       static_cast<qreal>(r.h)),
                                Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
@@ -717,6 +713,22 @@ bool PatchView::event(QEvent *e)
     return QWidget::event(e);
 }
 
+void PatchView::open_node(NodeId id)
+{
+    const NodeView *n = ed_->session().snapshot.node(id);
+    if (!n)
+        return;
+    const bool py = n->ty == "py";
+    ed_->select_only(id);
+    if (py) {
+        Q_EMIT code_requested(id);
+    } else {
+        Q_EMIT entering_subpatch(); // the parent can still be pictured
+        ed_->open_subpatch();
+    }
+    refresh();
+}
+
 const NodeView *PatchView::plot_at(QPointF pos) const
 {
     const auto i = hit_node(ed_->nodes(), ed_->view, v2(pos));
@@ -731,6 +743,11 @@ void PatchView::mousePressEvent(QMouseEvent *e)
     if (note_)
         close_note_editor(true);
     setFocus();
+    middle_.reset();
+    if (e->button() == Qt::MiddleButton) // the middle button on code or a subpatch: open it
+        if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
+            i && (ed_->nodes()[*i].ty == "py" || ed_->nodes()[*i].ty == "p"))
+            middle_ = std::pair{ed_->nodes()[*i].id, e->position()};
     if (const NodeView *n = plot_at(e->position())) { // a plot: its menu, its pan (X-37)
         if (e->button() == Qt::RightButton) {
             plot_menu(this, e->globalPosition().toPoint(), *n, ed_->session());
@@ -804,6 +821,14 @@ void PatchView::update_cursor(QPointF pos)
 
 void PatchView::mouseReleaseEvent(QMouseEvent *e)
 {
+    if (e->button() == Qt::MiddleButton && middle_) {
+        const auto [id, at] = *std::exchange(middle_, std::nullopt);
+        if ((e->position() - at).manhattanLength() < 4) {       // a click, not a pan
+            canvas_.release(v2(e->position()), Button::Middle); // the pan that began ends
+            open_node(id);
+            return;
+        }
+    }
     if (plots_.release()) {
         update();
         return;

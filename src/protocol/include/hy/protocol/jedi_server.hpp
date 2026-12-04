@@ -62,6 +62,8 @@ while True:
         value = ''
         try:
             for d in jedi.Script(text).help(pos['line'] + 1, pos['character']):
+                if d.type == 'keyword':
+                    continue  # the editor explains Python in Hydridae instead
                 value = d.docstring()
                 if value:
                     break

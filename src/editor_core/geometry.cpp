@@ -120,8 +120,10 @@ Rect node_rect(const NodeView &n, const View &v)
         const float h = std::max(math->h * math_em + 2 * math_pad_y, node_h);
         return {top_left.x, top_left.y, w * v.zoom, h * v.zoom};
     }
-    const float icon = n.ty == "py" ? py_icon_w * v.zoom : 0.0f;
-    const float w = std::max({mono_width(n.text, font_size * v.zoom) + 2 * pad_x * v.zoom + icon,
+    if (n.ty == "py") // a square with the sign of Python
+        return {top_left.x, top_left.y, std::max(py_side, ports * port_spacing) * v.zoom,
+                py_side * v.zoom};
+    const float w = std::max({mono_width(n.text, font_size * v.zoom) + 2 * pad_x * v.zoom,
                               ports * port_spacing * v.zoom, min_node_w * v.zoom});
     return {top_left.x, top_left.y, w, node_h * v.zoom};
 }

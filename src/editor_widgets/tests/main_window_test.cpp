@@ -20,6 +20,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QTextLayout>
 #include <QTimer>
 #include <QToolBar>
@@ -1036,7 +1037,7 @@ private Q_SLOTS:
         QVERIFY(w->inspector() != nullptr);
     }
 
-    void a_py_box_has_the_sign_of_python_and_a_double_click_opens_its_code()
+    void a_py_box_is_a_square_with_the_sign_and_a_double_or_middle_click_opens_its_code()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
@@ -1044,9 +1045,8 @@ private Q_SLOTS:
         w->poll();
         const protocol::NodeView &n = w->session()->snapshot.nodes[0];
         const editor::Rect r = node_rect(n, w->editor()->view);
-        protocol::NodeView plain = n;
-        plain.ty = "px";
-        QVERIFY(r.w > node_rect(plain, w->editor()->view).w); // room for the sign
+        QCOMPARE(r.w, r.h); // a square, as a widget
+        QCOMPARE(r.h, py_side * w->editor()->view.zoom);
         QTest::mouseDClick(
             w->view(), Qt::LeftButton, {},
             QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2)));
@@ -1055,6 +1055,35 @@ private Q_SLOTS:
         QVERIFY(!w->view()->findChild<QLineEdit *>(QStringLiteral("boxeditor"))); // not the text
         QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
         QVERIFY(!w->code_overlay()->isVisible());
+        // the middle button opens it too; a drag with it only pans
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->code_overlay()->isVisible());
+        QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
+        // on a keyword the column explains Python in Hydridae
+        QTest::mouseDClick(w->view(), Qt::LeftButton, {}, mid);
+        QTRY_VERIFY(w->code_overlay()->isVisible());
+        w->code_overlay()->editor()->setPlainText("def fire(x):\n    return x");
+        w->code_overlay()->editor()->moveCursor(QTextCursor::Start);
+        w->code_overlay()->ask_doc();
+        QVERIFY(w->code_overlay()->doc_view()->toPlainText().contains("Python in Hydridae"));
+        QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
+    }
+
+    void a_middle_click_on_a_subpatch_opens_it()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("p inner", {60, 60});
+        w->poll();
+        const protocol::NodeView &n = w->session()->snapshot.nodes[0];
+        const editor::Rect r = node_rect(n, w->editor()->view);
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {},
+                          QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2)));
+        w->poll();
+        QTRY_VERIFY(w->crumbs().size() == 2); // main › inner
+        w->editor()->close_subpatch();
+        w->poll();
     }
 
     void the_language_server_says_the_docstring_under_the_cursor()

@@ -455,6 +455,69 @@ QString tick(double v)
     return QString::number(v, 'g', 4);
 }
 
+/// The ticks of an axis: round steps, and how their labels are written.
+struct AxisTicks
+{
+    std::vector<double> at;
+    double scale = 1; // the labels are the values divided by it…
+    QString prefix;   // …followed by it (k, M, G, m, µ, n)
+    int decimals = 0; // the same for every label of the axis
+};
+
+/// At most about `count` ticks from `a` to `b`, at 1, 2 or 5 × 10^n.
+AxisTicks axis_ticks(double a, double b, int count)
+{
+    AxisTicks t;
+    const double span = b - a;
+    if (!(span > 0) || !std::isfinite(span))
+        return t;
+    const double raw = span / std::max(1, count);
+    const double mag = std::pow(10.0, std::floor(std::log10(raw)));
+    double step = mag;
+    for (const double m : {1.0, 2.0, 5.0, 10.0})
+        if (m * mag >= raw) {
+            step = m * mag;
+            break;
+        }
+    for (double v = std::ceil(a / step) * step; v <= b + step * 1e-9; v += step)
+        t.at.push_back(std::fabs(v) < step * 1e-9 ? 0.0 : v);
+    // an SI prefix by the size of the numbers, then the decimals the step needs
+    const double big = std::max(std::fabs(a), std::fabs(b));
+    struct Si
+    {
+        double scale;
+        const char *prefix;
+    };
+    static constexpr Si si[] = {{1e9, "G"}, {1e6, "M"}, {1e3, "k"}};
+    for (const Si &x : si)
+        if (big >= 10 * x.scale) {
+            t.scale = x.scale;
+            t.prefix = QString::fromUtf8(x.prefix);
+            break;
+        }
+    if (t.scale == 1 && big < 0.01 && big > 0) {
+        static constexpr Si small[] = {{1e-3, "m"}, {1e-6, "\u00b5"}, {1e-9, "n"}};
+        for (const Si &x : small)
+            if (big >= x.scale) {
+                t.scale = x.scale;
+                t.prefix = QString::fromUtf8(x.prefix);
+                break;
+            }
+    }
+    t.decimals = std::clamp(static_cast<int>(-std::floor(std::log10(step / t.scale) + 1e-9)), 0, 6);
+    return t;
+}
+
+QString tick_label(double v, const AxisTicks &t)
+{
+    QString s = QString::number(v / t.scale, 'f', t.decimals);
+    if (s.startsWith(QLatin1Char('-')))
+        s.replace(0, 1, QString::fromUtf8("\u2212"));
+    if (v == 0)
+        return QStringLiteral("0");
+    return s + t.prefix;
+}
+
 // Axes with value labels, a grid, and the series; `time_axis`: the x axis counts seconds back
 // from now (a strip chart), else it shows the x range.
 void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>> &series,
@@ -483,44 +546,52 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
     const std::optional<PlotRange> chosen = c.state ? plot_range(c.n.id) : std::nullopt;
     if (chosen)
         x0 = chosen->x0, x1 = chosen->x1, y0 = chosen->y0, y1 = chosen->y1;
-    // room for the labels: wider for the numbers on the left, a line under the axis
+    // The labels take a column of a fixed width (seven characters of the monospace font) and a
+    // line under the axis: the area of the plot does not move while it is zoomed (owner,
+    // 2026-12-04). The grid follows round steps (1, 2, 5 × 10^n), every label of an axis has as
+    // many decimals as its step needs, large and small numbers get an SI prefix.
     const double fs = 10;
     QFontMetricsF fm(c.font(fs));
-    const double lw =
-        std::max(fm.horizontalAdvance(tick(y1)), fm.horizontalAdvance(tick(y0))) + 10 * c.z;
+    const double lw = fm.horizontalAdvance(QStringLiteral("-000.0k")) + 8 * c.z;
     const QRectF plot(c.r.left() + lw, c.r.top() + 8 * c.z,
-                      std::max(1.0, c.r.width() - lw - 8 * c.z),
-                      std::max(1.0, c.r.height() - 16 * c.z - fm.height()));
-    // a grid: three lines across, as many down; the frame of the axes over it
-    c.p.setPen(QPen(qc(c.look.grid_widget), thin));
-    for (int i = 1; i < 4; ++i) {
-        const double y = plot.top() + plot.height() * i / 4;
-        c.p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-        const double x = plot.left() + plot.width() * i / 4;
-        c.p.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-    }
+                      std::max(1.0, c.r.width() - lw - 10 * c.z),
+                      std::max(1.0, c.r.height() - 14 * c.z - fm.height()));
+    const double tx0 = time_axis ? x0 - latest : x0, tx1 = time_axis ? x1 - latest : x1;
+    const AxisTicks yt =
+        axis_ticks(y0, y1, std::max(2, static_cast<int>(plot.height() / (24 * c.z))));
+    const AxisTicks xt = axis_ticks(
+        tx0, tx1,
+        std::max(2,
+                 static_cast<int>(plot.width() /
+                                  (fm.horizontalAdvance(QStringLiteral("-000.0k")) + 10 * c.z))));
+    const auto px = [&](double v) { return plot.left() + (v - tx0) / (tx1 - tx0) * plot.width(); };
+    const auto py = [&](double v) { return plot.bottom() - (v - y0) / (y1 - y0) * plot.height(); };
+    c.p.setPen(QPen(qc(c.look.grid_widget), thin)); // the grid, at the ticks
+    for (const double v : yt.at)
+        c.p.drawLine(QPointF(plot.left(), py(v)), QPointF(plot.right(), py(v)));
+    for (const double v : xt.at)
+        c.p.drawLine(QPointF(px(v), plot.top()), QPointF(px(v), plot.bottom()));
     c.p.setPen(QPen(qc(c.look.frame), heavy)); // the axes
     c.p.drawLine(plot.bottomLeft(), plot.bottomRight());
     c.p.drawLine(plot.bottomLeft(), plot.topLeft());
-    // labels: y at the top, middle and bottom; x at the ends
     c.p.setFont(c.font(fs));
     c.p.setPen(qc(c.look.weak));
     const double ly = fm.height();
-    for (const double f : {0.0, 0.5, 1.0})
-        c.p.drawText(QRectF(c.r.left() + 2 * c.z, plot.bottom() - f * plot.height() - ly / 2,
-                            lw - 8 * c.z, ly),
-                     Qt::AlignRight | Qt::AlignVCenter, tick(y0 + (y1 - y0) * f));
-    const QRectF xl(plot.left(), plot.bottom() + 3 * c.z, plot.width() / 2, ly);
-    const QRectF xr(plot.center().x(), plot.bottom() + 3 * c.z, plot.width() / 2, ly);
-    const auto ago = [latest](double x) { // seconds before the newest sample
-        const double d = latest - x;
-        if (std::fabs(d) < 1e-9)
-            return QStringLiteral("0");
-        return (d > 0 ? QString::fromUtf8("\u2212") : QString()) + tick(std::fabs(d)) +
-               QStringLiteral(" s");
-    };
-    c.p.drawText(xl, Qt::AlignLeft | Qt::AlignVCenter, time_axis ? ago(x0) : tick(x0));
-    c.p.drawText(xr, Qt::AlignRight | Qt::AlignVCenter, time_axis ? ago(x1) : tick(x1));
+    for (const double v : yt.at) // a label at every line, right-aligned in its column
+        c.p.drawText(QRectF(c.r.left() + 2 * c.z, py(v) - ly / 2, lw - 6 * c.z, ly),
+                     Qt::AlignRight | Qt::AlignVCenter, tick_label(v, yt));
+    const double cell = fm.horizontalAdvance(QStringLiteral("-000.0k"));
+    for (std::size_t i = 0; i < xt.at.size(); ++i) {
+        const double v = xt.at[i];
+        QString text = tick_label(v, xt);
+        if (time_axis && i + 1 == xt.at.size())
+            text += QStringLiteral(" s"); // the unit, once, at the newest end
+        const double w = std::max(cell, fm.horizontalAdvance(text));
+        // centred under its line, pushed inside the frame at the ends
+        const double left =
+            std::clamp(px(v) - w / 2, plot.left() - lw / 2, c.r.right() - w - 2 * c.z);
+        c.p.drawText(QRectF(left, plot.bottom() + 2 * c.z, w, ly), Qt::AlignCenter, text);
+    }
     if (c.state)
         note_plot_frame(c.n.id, PlotFrame{plot, PlotRange{x0, x1, y0, y1}});
     if (chosen) { // zoomed or panned: a small mark says so (a double click follows again)

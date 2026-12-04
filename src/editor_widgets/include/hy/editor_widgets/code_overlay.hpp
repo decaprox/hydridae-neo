@@ -2,7 +2,8 @@
 // opens it over the main window, in a frame without a title, not full screen, over a dimmed
 // backdrop. A click on the backdrop or Esc folds it back into the inspector with what was typed
 // (not applied); Ctrl+Enter applies. For Python, a column on the right shows the docstring of the
-// function or class under the cursor (asked of the language server; owner, 2026-12-04).
+// function or class under the cursor (asked of the language server; owner, 2026-12-04); on a
+// keyword, or before anything was found, a short guide to Python in Hydridae instead.
 #pragma once
 
 #include <functional>
@@ -57,6 +58,8 @@ private:
     PythonLsp *lsp_ = nullptr;
     QTimer doc_timer_;
     void show_doc(const QString &text);
+    void show_guide();
+    bool on_keyword() const; // the cursor is on a keyword of Python
     editor::Look look_ = editor::Look::dark();
 };
 
