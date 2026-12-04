@@ -107,6 +107,10 @@ public:
     /// A value to an inlet that stands for an argument, and the box text with it written (X-36):
     /// to an engine of this repository one `SendAndSet`; to another only the value.
     void send_and_set(PortRef to, Value value, std::string text);
+    /// All the data of a widget (X-37, a chart's series): the answer lands in `exports` (only
+    /// to an engine of this repository; false when it is not one).
+    bool ask_export(NodeId node);
+    std::map<NodeId, protocol::res::NodeData> exports;
     void set_engine_settings(const protocol::EngineSettings &s);
     std::optional<protocol::res::EngineSettings> engine_settings;
     std::optional<std::string> engine_settings_error;

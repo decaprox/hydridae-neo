@@ -37,6 +37,8 @@ struct Rect
 // ---------------------------------------------------------------- constants (06 §4)
 inline constexpr float node_h = 20;
 inline constexpr float pad_x = 6;
+/// A `py` box carries the sign of Python before its text: this much wider (owner, 2026-12-04).
+inline constexpr float py_icon_w = 16;
 inline constexpr float port_w = 9;
 inline constexpr float port_h = 3;
 inline constexpr float port_spacing = 18;

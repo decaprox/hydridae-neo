@@ -167,6 +167,8 @@ void PatchView::refresh()
     update_align_bar();
     if (canvas_.note_edit && !note_)
         open_note_editor();
+    if (const auto id = std::exchange(canvas_.code_edit, std::nullopt))
+        Q_EMIT code_requested(*id);
     if (canvas_.number_edit && !number_)
         open_number_editor();
     update();
@@ -453,10 +455,21 @@ void PatchView::draw_nodes(QPainter &p)
                             (static_cast<double>(r.h) - static_cast<double>(math->h) * em) / 2);
                     draw_math(p, *math, at, em, qc(look_.text));
                 } else {
+                    float icon = 0;
+                    if (n.ty == "py") { // the sign of Python, then the text
+                        const double s = 12.0 * static_cast<double>(v.zoom);
+                        draw_python_sign(
+                            p,
+                            QRectF(static_cast<double>(r.x + pad_x * v.zoom),
+                                   static_cast<double>(r.y) + (static_cast<double>(r.h) - s) / 2, s,
+                                   s),
+                            qc(look_.text), qc(look_.node));
+                        icon = py_icon_w * v.zoom;
+                    }
                     p.setPen(qc(look_.text));
                     mono.setPixelSize(std::max(6, static_cast<int>(font_size * v.zoom)));
                     p.setFont(mono);
-                    p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom),
+                    p.drawText(QRectF(static_cast<qreal>(r.x + pad_x * v.zoom + icon),
                                       static_cast<qreal>(r.y), static_cast<qreal>(r.w),
                                       static_cast<qreal>(r.h)),
                                Qt::AlignVCenter | Qt::AlignLeft, QString::fromStdString(n.text));
@@ -704,6 +717,12 @@ bool PatchView::event(QEvent *e)
     return QWidget::event(e);
 }
 
+const NodeView *PatchView::plot_at(QPointF pos) const
+{
+    const auto i = hit_node(ed_->nodes(), ed_->view, v2(pos));
+    return i && is_plot(ed_->nodes()[*i]) ? &ed_->nodes()[*i] : nullptr;
+}
+
 void PatchView::mousePressEvent(QMouseEvent *e)
 {
     close_number_editor(); // a click elsewhere: the value stays as it was
@@ -712,6 +731,17 @@ void PatchView::mousePressEvent(QMouseEvent *e)
     if (note_)
         close_note_editor(true);
     setFocus();
+    if (const NodeView *n = plot_at(e->position())) { // a plot: its menu, its pan (X-37)
+        if (e->button() == Qt::RightButton) {
+            plot_menu(this, e->globalPosition().toPoint(), *n, ed_->session());
+            update();
+            return;
+        }
+        if (e->button() == Qt::LeftButton && ed_->locked()) {
+            plots_.press(n->id, e->position());
+            return;
+        }
+    }
     Button b = e->button() == Qt::LeftButton     ? Button::Left
                : e->button() == Qt::MiddleButton ? Button::Middle
                                                  : Button::Right;
@@ -723,6 +753,11 @@ void PatchView::mouseDoubleClickEvent(QMouseEvent *e)
 {
     if (e->button() != Qt::LeftButton)
         return;
+    if (const NodeView *n = plot_at(e->position()); n && ed_->locked()) {
+        set_plot_range(n->id, std::nullopt); // back to following the data
+        update();
+        return;
+    }
     if (ed_->session().can_edit() && !ed_->locked())
         if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
             i && ed_->nodes()[*i].ty == "p")
@@ -735,6 +770,10 @@ void PatchView::mouseMoveEvent(QMouseEvent *e)
 {
     cursor_ = e->position();
     cursor_seen_ = true;
+    if (plots_.move(e->position())) {
+        update();
+        return;
+    }
     canvas_.move(v2(e->position()));
     update_cursor(e->position());
     if (canvas_.video_pending())
@@ -765,6 +804,10 @@ void PatchView::update_cursor(QPointF pos)
 
 void PatchView::mouseReleaseEvent(QMouseEvent *e)
 {
+    if (plots_.release()) {
+        update();
+        return;
+    }
     Button b = e->button() == Qt::LeftButton     ? Button::Left
                : e->button() == Qt::MiddleButton ? Button::Middle
                                                  : Button::Right;
@@ -784,6 +827,12 @@ void PatchView::wheelEvent(QWheelEvent *e)
     const float up_x =
         px.isNull() ? static_cast<float>(deg.x()) / 120.0f * 40.0f : static_cast<float>(px.x());
     const Mods m = mods_of(e->modifiers());
+    if (ed_->locked()) // over a plot in run mode the wheel zooms it (X-37)
+        if (const NodeView *n = plot_at(e->position());
+            n && plots_.wheel(n->id, e->position(), up_y / 40.0f, m.ctrl, m.shift)) {
+            update();
+            return;
+        }
     // zoom in on "up"; the content follows the wheel when panning, so Canvas gets the opposite
     const Vec2 delta = m.ctrl ? Vec2{up_x, up_y} : Vec2{-up_x, -up_y};
     canvas_.wheel(v2(e->position()), delta, m);

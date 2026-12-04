@@ -1,13 +1,17 @@
 #include "hy/editor_widgets/code_overlay.hpp"
 
 #include <QFontDatabase>
+#include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
+#include <QPointer>
+#include <QTextBrowser>
 #include <QVBoxLayout>
 
 #include "hy/editor_widgets/code_completer.hpp"
 #include "hy/editor_widgets/python_highlighter.hpp"
+#include "hy/editor_widgets/python_lsp.hpp"
 
 namespace hy::editor_widgets {
 
@@ -26,6 +30,9 @@ CodeOverlay::CodeOverlay(QWidget *host)
     frame_->setObjectName(QStringLiteral("codeframe"));
     frame_->setAttribute(Qt::WA_StyledBackground, true);
     host->installEventFilter(this); // it follows the size of the window
+    doc_timer_.setSingleShot(true);
+    doc_timer_.setInterval(250);
+    connect(&doc_timer_, &QTimer::timeout, this, [this] { ask_doc(); });
     hide();
 }
 
@@ -42,9 +49,11 @@ void CodeOverlay::open(const QString &text, int cursor, bool python, PythonLsp *
 {
     delete frame_->layout();
     qDeleteAll(frame_->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
-    auto *lay = new QVBoxLayout(frame_);
+    doc_ = nullptr;
+    lsp_ = python ? lsp : nullptr;
+    auto *lay = new QHBoxLayout(frame_);
     lay->setContentsMargins(14, 10, 14, 10);
-    lay->setSpacing(6);
+    lay->setSpacing(12);
     edit_ = new QPlainTextEdit(frame_);
     QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     mono.setPixelSize(13);
@@ -60,11 +69,59 @@ void CodeOverlay::open(const QString &text, int cursor, bool python, PythonLsp *
     c.setPosition(std::clamp(cursor, 0, static_cast<int>(text.size())));
     edit_->setTextCursor(c);
     edit_->installEventFilter(this);
-    lay->addWidget(edit_, 1);
+    lay->addWidget(edit_, 3);
+    if (lsp_) { // the docstring of what is under the cursor, on the right
+        doc_ = new QTextBrowser(frame_);
+        doc_->setObjectName(QStringLiteral("codedoc"));
+        doc_->setFrameShape(QFrame::NoFrame);
+        doc_->setOpenLinks(false);
+        QFont small = mono;
+        small.setPixelSize(12);
+        doc_->setFont(small);
+        doc_->setStyleSheet(
+            QStringLiteral("#codedoc { background: %1; color: %2; border-left: 1px "
+                           "solid %3; padding-left: 8px; }")
+                .arg(qc(look_.panel).name(), qc(look_.text).name(), qc(look_.border).name()));
+        lay->addWidget(doc_, 2);
+        show_doc({});
+        connect(edit_, &QPlainTextEdit::cursorPositionChanged, this,
+                [this] { doc_timer_.start(); });
+        doc_timer_.start();
+    }
     place();
     show();
     raise();
     edit_->setFocus();
+}
+
+void CodeOverlay::ask_doc()
+{
+    if (!doc_ || !lsp_ || !edit_ || !isVisible())
+        return;
+    const QTextCursor c = edit_->textCursor();
+    QPointer<CodeOverlay> self(this);
+    QPointer<QTextBrowser> view(doc_);
+    lsp_->hover(edit_->toPlainText(), c.blockNumber(), c.positionInBlock(),
+                [self, view](QString text) {
+                    if (self && view && self->doc_ == view)
+                        self->show_doc(text);
+                });
+}
+
+void CodeOverlay::show_doc(const QString &text)
+{
+    if (!doc_)
+        return;
+    if (text.isEmpty() && doc_->property("has_doc").toBool())
+        return; // the cursor left the name: the last docstring stays
+    doc_->setProperty("has_doc", !text.isEmpty());
+    if (text.isEmpty()) { // nothing to say: what the column is for, dim
+        doc_->setHtml(QStringLiteral("<p style='color:%1'>The docstring of the function or class "
+                                     "under the cursor shows here.</p>")
+                          .arg(qc(look_.dim).name()));
+        return;
+    }
+    doc_->setPlainText(text);
 }
 
 void CodeOverlay::close_back()

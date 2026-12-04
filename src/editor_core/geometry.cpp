@@ -47,6 +47,8 @@ Vec2 widget_default_size(std::string_view kind, const std::map<std::string, Valu
         size = {30, 30};
     else if (kind == "toggle" || kind == "led")
         size = {24, 24};
+    else if (kind == "valve")
+        size = {44, 24};
     else if (kind == "number")
         size = {80, 22};
     else if (kind == "slider")
@@ -118,7 +120,8 @@ Rect node_rect(const NodeView &n, const View &v)
         const float h = std::max(math->h * math_em + 2 * math_pad_y, node_h);
         return {top_left.x, top_left.y, w * v.zoom, h * v.zoom};
     }
-    const float w = std::max({mono_width(n.text, font_size * v.zoom) + 2 * pad_x * v.zoom,
+    const float icon = n.ty == "py" ? py_icon_w * v.zoom : 0.0f;
+    const float w = std::max({mono_width(n.text, font_size * v.zoom) + 2 * pad_x * v.zoom + icon,
                               ports * port_spacing * v.zoom, min_node_w * v.zoom});
     return {top_left.x, top_left.y, w, node_h * v.zoom};
 }

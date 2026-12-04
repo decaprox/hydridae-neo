@@ -66,6 +66,9 @@ public:
     /// Widget state for clients; called outside callbacks, after Ctx::ui_changed, at most once per
     /// client frame.
     virtual std::optional<Value> ui_state() { return std::nullopt; }
+    /// All the data the widget holds, not thinned for the screen (a chart's series, for a CSV
+    /// file; X-37). Called outside callbacks.
+    virtual std::optional<Value> export_data() { return std::nullopt; }
 };
 
 /// The node of a subpatch: it has the graph's ports and does nothing itself.

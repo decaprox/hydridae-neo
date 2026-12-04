@@ -1,5 +1,5 @@
 # hy::editor_core: the Qt-free core of the editor: canvas geometry (06-editor §4-5, §7).
-hy_add_module(editor_core SOURCES geometry.cpp look.cpp settings.cpp inspector_model.cpp devices.cpp widgets_model.cpp panel_canvas.cpp layout_tools.cpp palette.cpp menu.cpp editor.cpp canvas.cpp math_layout.cpp video_view.cpp DEPS client expr EXTERNAL third_party::nlohmann_json)
+hy_add_module(editor_core SOURCES geometry.cpp look.cpp settings.cpp inspector_model.cpp devices.cpp widgets_model.cpp panel_canvas.cpp layout_tools.cpp palette.cpp menu.cpp editor.cpp canvas.cpp export_csv.cpp math_layout.cpp video_view.cpp DEPS client expr EXTERNAL third_party::nlohmann_json)
 hy_add_test(editor_core SOURCES tests/smoke_test.cpp LABELS core editor)
 hy_add_test(editor_core NAME geometry SOURCES tests/geometry_test.cpp LABELS core editor)
 hy_add_test(editor_core NAME math_layout SOURCES tests/math_layout_test.cpp LABELS core editor)
@@ -20,6 +20,7 @@ hy_add_test(editor_core NAME panel SOURCES tests/panel_test.cpp LABELS core edit
 target_link_libraries(hy_editor_core_panel PRIVATE hy::hub hy::nodes_std)
 target_include_directories(hy_editor_core_panel PRIVATE ${CMAKE_SOURCE_DIR}/src/client/tests)
 hy_add_test(editor_core NAME video SOURCES tests/video_test.cpp LABELS core editor)
+hy_add_test(editor_core NAME export_csv SOURCES tests/export_csv_test.cpp LABELS core editor)
 if(TARGET hy_editor_core_video)
   target_link_libraries(hy_editor_core_video PRIVATE hy::hub hy::nodes_std)
   target_include_directories(hy_editor_core_video PRIVATE ${CMAKE_SOURCE_DIR}/src/client/tests)

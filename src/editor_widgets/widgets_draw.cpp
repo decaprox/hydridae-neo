@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/widgets_draw.hpp"
+#include "hy/editor_widgets/plot_view.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +128,27 @@ void draw_toggle(Ctx &c)
         c.p.drawLine(in.topLeft(), in.bottomRight());
         c.p.drawLine(in.topRight(), in.bottomLeft());
     }
+}
+
+// A gate with a switch: a frame with a track and a knob; open — the knob right, the track lit,
+// a line through the gate (messages pass); closed — the knob left, the line broken.
+void draw_valve(Ctx &c)
+{
+    frame(c);
+    const bool open = c.state && c.state->is_truthy();
+    const QRectF in = c.r.adjusted(c.r.width() * 0.12, c.r.height() * 0.22, -c.r.width() * 0.12,
+                                   -c.r.height() * 0.22);
+    const double rad = in.height() / 2;
+    QColor track = c.accent();
+    track.setAlphaF(open ? 0.45f : 0.0f);
+    c.p.setRenderHint(QPainter::Antialiasing, true);
+    c.p.setBrush(open ? QBrush(track) : QBrush(Qt::NoBrush));
+    c.p.setPen(QPen(open ? c.accent() : qc(c.look.frame), normal));
+    c.p.drawRoundedRect(in, rad, rad);
+    const QPointF knob(open ? in.right() - rad : in.left() + rad, in.center().y());
+    c.p.setBrush(open ? c.accent() : qc(c.look.frame));
+    c.p.setPen(Qt::NoPen);
+    c.p.drawEllipse(knob, rad * 0.78, rad * 0.78);
 }
 
 // A Max message box: a frame with a notch cut into its right side; it lights when it fires.
@@ -456,6 +478,11 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
         y0 = 0, y1 = 1;
     if (y1 <= y0)
         y1 = y0 + 1;
+    const double latest = x1; // the newest sample: the times of a chart count back from it
+    // where the user zoomed or panned to (X-37); not in a picture of a file (no state there)
+    const std::optional<PlotRange> chosen = c.state ? plot_range(c.n.id) : std::nullopt;
+    if (chosen)
+        x0 = chosen->x0, x1 = chosen->x1, y0 = chosen->y0, y1 = chosen->y1;
     // room for the labels: wider for the numbers on the left, a line under the axis
     const double fs = 10;
     QFontMetricsF fm(c.font(fs));
@@ -485,10 +512,22 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
                      Qt::AlignRight | Qt::AlignVCenter, tick(y0 + (y1 - y0) * f));
     const QRectF xl(plot.left(), plot.bottom() + 3 * c.z, plot.width() / 2, ly);
     const QRectF xr(plot.center().x(), plot.bottom() + 3 * c.z, plot.width() / 2, ly);
-    c.p.drawText(xl, Qt::AlignLeft | Qt::AlignVCenter,
-                 time_axis ? QString::fromUtf8("\u2212") + tick(x1 - x0) + QStringLiteral(" s")
-                           : tick(x0));
-    c.p.drawText(xr, Qt::AlignRight | Qt::AlignVCenter, time_axis ? QStringLiteral("0") : tick(x1));
+    const auto ago = [latest](double x) { // seconds before the newest sample
+        const double d = latest - x;
+        if (std::fabs(d) < 1e-9)
+            return QStringLiteral("0");
+        return (d > 0 ? QString::fromUtf8("\u2212") : QString()) + tick(std::fabs(d)) +
+               QStringLiteral(" s");
+    };
+    c.p.drawText(xl, Qt::AlignLeft | Qt::AlignVCenter, time_axis ? ago(x0) : tick(x0));
+    c.p.drawText(xr, Qt::AlignRight | Qt::AlignVCenter, time_axis ? ago(x1) : tick(x1));
+    if (c.state)
+        note_plot_frame(c.n.id, PlotFrame{plot, PlotRange{x0, x1, y0, y1}});
+    if (chosen) { // zoomed or panned: a small mark says so (a double click follows again)
+        c.p.setPen(qc(c.look.dim));
+        c.p.drawText(QRectF(plot.right() - 40 * c.z, c.r.top() + 1, 38 * c.z, 8 * c.z),
+                     Qt::AlignRight | Qt::AlignTop, QStringLiteral("zoom"));
+    }
     c.p.save();
     c.p.setClipRect(plot.adjusted(-1, -1, 1, 1));
     std::size_t k = 0;
@@ -951,6 +990,8 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
         draw_scope(c);
     else if (k == "toggle")
         draw_toggle(c);
+    else if (k == "valve")
+        draw_valve(c);
     else if (k == "number")
         draw_number(c);
     else if (k == "slider")

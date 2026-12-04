@@ -193,6 +193,13 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     editor_ = std::make_unique<Editor>(*session_);
     view_ = new PatchView(*editor_, stack_);
     connect(view_, &PatchView::entering_subpatch, this, [this] { picture_parent(); });
+    connect(view_, &PatchView::code_requested, this, [this](NodeId) {
+        // after this event: the next poll has the inspector show the node just selected
+        QTimer::singleShot(0, this, [this] {
+            poll();
+            open_code_overlay();
+        });
+    });
     apply_theme();
     stack_->addWidget(view_);
     panel_canvas_ = std::make_unique<PanelCanvas>(*editor_);

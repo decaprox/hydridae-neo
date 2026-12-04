@@ -422,6 +422,14 @@ HY_FIELDS(EngineSettings)
     io(ar, v.python_venv), io(ar, v.python_timeout_ms), io(ar, v.lsp_command);
 }
 HY_FIELDS(req::GetEngineSettings) {}
+HY_FIELDS(req::ExportData)
+{
+    io(ar, v.node);
+}
+HY_FIELDS(res::NodeData)
+{
+    io(ar, v.node), io(ar, v.wall_base_ns), io(ar, v.data);
+}
 HY_FIELDS(req::SendAndSet)
 {
     io(ar, v.to), io(ar, v.value), io(ar, v.text);
@@ -1092,7 +1100,8 @@ bool needs_editor(const Request &r) noexcept
         std::holds_alternative<req::ListChoices>(r) || std::holds_alternative<req::ReadPatch>(r) ||
         std::holds_alternative<req::ListDir>(r) || std::holds_alternative<req::ListPlaces>(r) ||
         std::holds_alternative<req::GetEngineSettings>(r) ||
-        std::holds_alternative<req::TakeLock>(r) || std::holds_alternative<req::WidgetInput>(r));
+        std::holds_alternative<req::ExportData>(r) || std::holds_alternative<req::TakeLock>(r) ||
+        std::holds_alternative<req::WidgetInput>(r));
 }
 
 std::vector<std::uint8_t> encode(const ClientMsg &m)

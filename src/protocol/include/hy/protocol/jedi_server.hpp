@@ -1,5 +1,5 @@
-// A small language server of our own (LSP over stdin/stdout, completion only) on `jedi`, the engine
-// of pylsp: started by the editor on its machine, or by the engine on its own for a client
+// A small language server of our own (LSP over stdin/stdout: completion and hover) on `jedi`, the
+// engine of pylsp: started by the editor on its machine, or by the engine on its own for a client
 // (X-34), when no other server is there. `python3 -c` runs it; it exits with 3 without jedi.
 #pragma once
 
@@ -38,7 +38,8 @@ while True:
     method, mid = m.get('method'), m.get('id')
     if method == 'initialize':
         write({'jsonrpc': '2.0', 'id': mid, 'result': {'capabilities': {
-            'textDocumentSync': 1, 'completionProvider': {'triggerCharacters': ['.']}}}})
+            'textDocumentSync': 1, 'completionProvider': {'triggerCharacters': ['.']},
+            'hoverProvider': True}}})
     elif method == 'textDocument/didOpen':
         d = m['params']['textDocument']
         docs[d['uri']] = d['text']
@@ -55,6 +56,19 @@ while True:
         except Exception:
             pass
         write({'jsonrpc': '2.0', 'id': mid, 'result': items})
+    elif method == 'textDocument/hover':
+        p = m['params']
+        text, pos = docs.get(p['textDocument']['uri'], ''), p['position']
+        value = ''
+        try:
+            for d in jedi.Script(text).help(pos['line'] + 1, pos['character']):
+                value = d.docstring()
+                if value:
+                    break
+        except Exception:
+            pass
+        write({'jsonrpc': '2.0', 'id': mid, 'result':
+               {'contents': {'kind': 'plaintext', 'value': value}} if value else None})
     elif method == 'shutdown':
         write({'jsonrpc': '2.0', 'id': mid, 'result': None})
     elif method == 'exit':

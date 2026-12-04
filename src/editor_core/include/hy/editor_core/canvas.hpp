@@ -122,6 +122,9 @@ public:
     /// Set when the view should edit a `note` in place (double click on it in edit mode); the
     /// answer is `commit_note_edit` with the Markdown, or `cancel_note_edit`.
     std::optional<NodeId> note_edit;
+    /// A double click on a `py` box: the view opens its code in the large editor (consumed
+    /// there); the text of the box is edited from the inspector or with Enter.
+    std::optional<NodeId> code_edit;
     void commit_note_edit(const std::string &markdown);
     void cancel_note_edit() { note_edit.reset(); }
     /// The port under the mouse, for the highlight and the tooltip.

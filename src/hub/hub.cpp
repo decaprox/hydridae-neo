@@ -875,6 +875,11 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return list_dir(r.dir);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
+            } else if constexpr (std::same_as<T, req::ExportData>) {
+                auto data = e.export_data(r.node);
+                if (!data)
+                    return std::unexpected("node " + id_text(r.node) + " has no data to export");
+                return res::NodeData{r.node, e.wall_base().ns_since_epoch, std::move(*data)};
             } else if constexpr (std::same_as<T, req::SendAndSet>) {
                 // the value to the running node, then its text without making it again (X-36)
                 auto node = local(e, r.to.node);

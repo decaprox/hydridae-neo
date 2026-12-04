@@ -672,3 +672,19 @@ TEST_CASE("a value sent for an argument goes into the text and the node keeps ru
     REQUIRE(std::holds_alternative<res::Error>(
         a.req(req::SendAndSet{p(m, 1), Value::from(20.0), "delay 20"})));
 }
+
+TEST_CASE("a chart's data, every point, for a file (X-37)", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Viewer); // anyone may ask
+    Cl ed = fx.join(Role::Editor);
+    const NodeId c = ed.create("chart");
+    REQUIRE(std::holds_alternative<res::Ok>(ed.req(req::SendValue{p(c, 0), Value::from(1.5)})));
+    const auto got = a.req(req::ExportData{c});
+    const auto &d = std::get<res::NodeData>(got);
+    REQUIRE(d.node == c);
+    REQUIRE(d.wall_base_ns > 0);
+    REQUIRE(d.data.get_if<ListPtr>() != nullptr);
+    const NodeId m = ed.create("metro 100");
+    REQUIRE(std::holds_alternative<res::Error>(a.req(req::ExportData{m}))); // nothing to give
+}

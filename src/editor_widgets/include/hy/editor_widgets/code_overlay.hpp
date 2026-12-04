@@ -1,13 +1,17 @@
 // The code of a node, edited large (06 §9): a double click on the code field of the inspector
 // opens it over the main window, in a frame without a title, not full screen, over a dimmed
 // backdrop. A click on the backdrop or Esc folds it back into the inspector with what was typed
-// (not applied); Ctrl+Enter applies.
+// (not applied); Ctrl+Enter applies. For Python, a column on the right shows the docstring of the
+// function or class under the cursor (asked of the language server; owner, 2026-12-04).
 #pragma once
 
 #include <functional>
 
 #include <QPlainTextEdit>
+#include <QTimer>
 #include <QWidget>
+
+class QTextBrowser;
 
 #include "hy/editor_core/look.hpp"
 
@@ -28,6 +32,11 @@ public:
     QPlainTextEdit *editor() const noexcept { return edit_; }
     /// The frame the editor is in (what a click outside of means "done").
     QWidget *frame() const noexcept { return frame_; }
+    /// The docstring column (null for code that is not Python, or without a language server).
+    QTextBrowser *doc_view() const noexcept { return doc_; }
+    /// Asks for the docstring at the cursor now (the overlay does it 250 ms after the cursor
+    /// stops).
+    void ask_doc();
     /// Called when it folds back: with the text and the cursor position.
     std::function<void(const QString &, int)> on_close;
     /// Called by Ctrl+Enter with the text (it stays open).
@@ -44,6 +53,10 @@ private:
     void place();
     QWidget *frame_;
     QPlainTextEdit *edit_ = nullptr;
+    QTextBrowser *doc_ = nullptr;
+    PythonLsp *lsp_ = nullptr;
+    QTimer doc_timer_;
+    void show_doc(const QString &text);
     editor::Look look_ = editor::Look::dark();
 };
 

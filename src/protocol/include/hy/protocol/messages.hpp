@@ -244,6 +244,12 @@ struct SendAndSet
     std::string text;
     friend bool operator==(const SendAndSet &, const SendAndSet &) = default;
 };
+// anyone. X-37: all the data a widget holds (a chart's series), for a file; `res::NodeData`.
+struct ExportData
+{
+    NodeId node;
+    friend bool operator==(const ExportData &, const ExportData &) = default;
+};
 // editor. X-35: new settings, saved by the engine; the answer is `res::EngineSettings`.
 struct SetEngineSettings
 {
@@ -261,7 +267,7 @@ using Request =
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
                  req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
                  req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings,
-                 req::SetEngineSettings, req::SendAndSet>;
+                 req::SetEngineSettings, req::SendAndSet, req::ExportData>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -378,6 +384,15 @@ struct EngineSettings
     std::vector<std::string> notes; // why, and what else the user should know
     friend bool operator==(const EngineSettings &, const EngineSettings &) = default;
 };
+/// The answer to `ExportData` (X-37): the data, and the wall-clock time of the engine's logical
+/// time 0 in nanoseconds since the Unix epoch (a chart's times are logical seconds).
+struct NodeData
+{
+    NodeId node;
+    std::int64_t wall_base_ns = 0;
+    Value data;
+    friend bool operator==(const NodeData &, const NodeData &) = default;
+};
 /// The answer to `ReadPatch` (X-31).
 struct PatchText
 {
@@ -395,9 +410,9 @@ struct Choices
 
 } // namespace res
 
-using Response =
-    std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment, res::Files,
-                 res::Choices, res::PatchText, res::Dir, res::Places, res::EngineSettings>;
+using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
+                              res::Files, res::Choices, res::PatchText, res::Dir, res::Places,
+                              res::EngineSettings, res::NodeData>;
 
 // ------------------------------------------------------------------ engine -> client
 

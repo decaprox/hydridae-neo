@@ -530,6 +530,21 @@ std::optional<Value> Engine::ui_state(NodeId id)
     return std::nullopt;
 }
 
+std::optional<Value> Engine::export_data(NodeId id)
+{
+    Slot *s = slots_.find(id);
+    if (!s)
+        return std::nullopt;
+    try {
+        return s->node->export_data();
+    } catch (const std::exception &e) { // T7
+        set_error(id, e.what());
+    } catch (...) {
+        set_error(id, "unknown exception");
+    }
+    return std::nullopt;
+}
+
 std::vector<std::pair<NodeId, Value>> Engine::take_ui_updates()
 {
     std::vector<std::pair<NodeId, Value>> out;

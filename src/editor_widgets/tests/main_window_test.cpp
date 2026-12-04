@@ -32,6 +32,7 @@
 #include "hy/editor_widgets/code_overlay.hpp"
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_widgets/patch_preview.hpp"
+#include "hy/editor_widgets/plot_view.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
@@ -706,8 +707,10 @@ private Q_SLOTS:
         w->editor()->add_object("metro 100", {0, 0});
         if (!qEnvironmentVariable("HY_SCREENSHOTS").isEmpty()) { // a fuller patch for the pictures
             int x = 0;
-            for (const char *k : {"button", "toggle", "number", "slider", "knob", "display", "led",
-                                  "gauge", "bar", "radio a b c", "menu a b c", "textedit"})
+            w->editor()->add_object("py", {600, 60});
+            for (const char *k :
+                 {"button", "toggle", "valve", "number", "slider", "knob", "display", "led",
+                  "gauge", "bar", "radio a b c", "menu a b c", "textedit"})
                 w->editor()->add_object(k, {static_cast<float>(x += 70), 60});
             w->editor()->add_object("chart", {70, 200});
             w->editor()->add_object("xy", {400, 200});
@@ -1031,6 +1034,58 @@ private Q_SLOTS:
         w->trigger("view.scale.100");
         w->trigger("view.reset_layout"); // does not crash, keeps the docks
         QVERIFY(w->inspector() != nullptr);
+    }
+
+    void a_py_box_has_the_sign_of_python_and_a_double_click_opens_its_code()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("py", {40, 40});
+        w->poll();
+        const protocol::NodeView &n = w->session()->snapshot.nodes[0];
+        const editor::Rect r = node_rect(n, w->editor()->view);
+        protocol::NodeView plain = n;
+        plain.ty = "px";
+        QVERIFY(r.w > node_rect(plain, w->editor()->view).w); // room for the sign
+        QTest::mouseDClick(
+            w->view(), Qt::LeftButton, {},
+            QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2)));
+        QTRY_VERIFY(w->code_overlay() != nullptr && w->code_overlay()->isVisible());
+        QVERIFY(w->code_overlay()->doc_view() != nullptr); // the docstring column
+        QVERIFY(!w->view()->findChild<QLineEdit *>(QStringLiteral("boxeditor"))); // not the text
+        QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
+        QVERIFY(!w->code_overlay()->isVisible());
+    }
+
+    void the_language_server_says_the_docstring_under_the_cursor()
+    {
+        PythonLsp lsp;
+        std::optional<QString> got;
+        lsp.hover(QStringLiteral("def area(r):\n    \"\"\"Area of a circle.\"\"\"\n    return r\n"
+                                 "area(1)\n"),
+                  3, 1, [&](QString t) { got = t; });
+        if (!QTest::qWaitFor([&] { return got.has_value(); }, 15000) || !lsp.available())
+            QSKIP("no language server");
+        QVERIFY2(got->contains(QStringLiteral("Area of a circle")), qPrintable(*got));
+    }
+
+    void a_plot_zooms_about_the_pointer_and_pans_with_the_drag()
+    {
+        const PlotFrame f{QRectF(0, 0, 100, 100), PlotRange{0, 10, 0, 10}};
+        const PlotRange in = zoomed(f, QPointF(50, 50), 1, true, true); // about the middle
+        QVERIFY(std::fabs(in.x0 - 1) < 1e-9 && std::fabs(in.x1 - 9) < 1e-9);
+        QVERIFY(std::fabs(in.y0 - 1) < 1e-9 && std::fabs(in.y1 - 9) < 1e-9);
+        const PlotRange xonly = zoomed(f, QPointF(0, 50), 1, true, false); // about the left edge
+        QVERIFY(std::fabs(xonly.x0) < 1e-9 && std::fabs(xonly.x1 - 8) < 1e-9);
+        QCOMPARE(xonly.y1, 10.0);
+        // dragged right by a tenth: the data moves right, the range left; up: the range down
+        const PlotRange p = panned(f, f.shown, QPointF(10, -10));
+        QVERIFY(std::fabs(p.x0 + 1) < 1e-9 && std::fabs(p.y0 + 1) < 1e-9);
+        // the range is kept per node until reset
+        set_plot_range(NodeId{99}, in);
+        QVERIFY(plot_range(NodeId{99}).has_value());
+        set_plot_range(NodeId{99}, std::nullopt);
+        QVERIFY(!plot_range(NodeId{99}).has_value());
     }
 
     void python_code_is_highlighted()

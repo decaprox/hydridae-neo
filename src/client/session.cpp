@@ -97,6 +97,15 @@ void Session::send_and_set(PortRef to, Value value, std::string text)
         req(req::SendValue{to, std::move(value)});
 }
 
+bool Session::ask_export(NodeId node)
+{
+    if (!supports_panel_batch())
+        return false;
+    exports.erase(node);
+    req(req::ExportData{node});
+    return true;
+}
+
 void Session::ask_engine_settings()
 {
     if (supports_panel_batch())
@@ -378,6 +387,9 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};
     } else if (auto *pl = std::get_if<res::Places>(&result)) {
         places = std::move(*pl);
+    } else if (auto *nd = std::get_if<res::NodeData>(&result)) {
+        const NodeId node = nd->node;
+        exports.insert_or_assign(node, std::move(*nd));
     } else if (auto *es = std::get_if<res::EngineSettings>(&result)) {
         engine_settings = std::move(*es);
         engine_settings_error.reset();

@@ -448,10 +448,27 @@ void PanelView::update_align_bar()
     align_->raise();
 }
 
+const protocol::NodeView *PanelView::plot_at(QPointF pos) const
+{
+    if (pc_->arrange)
+        return nullptr;
+    const protocol::NodeView *n = pc_->widget_at(v2(pos));
+    return n && is_plot(*n) ? n : nullptr;
+}
+
 void PanelView::wheelEvent(QWheelEvent *e)
 {
-    // the panel neither scrolls nor zooms (owner, 2026-12-03): the sheet is the window at 1:1
+    // the panel neither scrolls nor zooms (owner, 2026-12-03): the sheet is the window at 1:1;
+    // a plot under the pointer zooms (X-37)
     e->accept();
+    if (const protocol::NodeView *n = plot_at(e->position())) {
+        const QPoint px = e->pixelDelta();
+        const double steps =
+            px.isNull() ? e->angleDelta().y() / 120.0 : static_cast<double>(px.y()) / 40.0;
+        if (plots_.wheel(n->id, e->position(), steps, e->modifiers().testFlag(Qt::ControlModifier),
+                         e->modifiers().testFlag(Qt::ShiftModifier)))
+            update();
+    }
 }
 
 QStringList PanelView::context_actions(const QPoint &pos) const
@@ -465,6 +482,11 @@ QStringList PanelView::context_actions(const QPoint &pos) const
 
 void PanelView::contextMenuEvent(QContextMenuEvent *e)
 {
+    if (const protocol::NodeView *n = plot_at(e->pos())) {
+        plot_menu(this, e->globalPos(), *n, ed_->session());
+        update();
+        return;
+    }
     if (context_actions(e->pos()).isEmpty())
         return;
     const NodeId id = pc_->widget_at(v2(e->pos()))->id;
@@ -484,6 +506,10 @@ void PanelView::mousePressEvent(QMouseEvent *e)
         dying->hide();
         dying->deleteLater();
         pc_->number_edit.reset();
+    }
+    if (const protocol::NodeView *n = plot_at(e->position()); n && e->button() == Qt::LeftButton) {
+        plots_.press(n->id, e->position()); // a drag pans the plot
+        return;
     }
     pc_->press(v2(e->position()), e->button() == Qt::LeftButton, false,
                e->modifiers().testFlag(Qt::ShiftModifier));
@@ -530,18 +556,31 @@ void PanelView::keyPressEvent(QKeyEvent *e)
 
 void PanelView::mouseDoubleClickEvent(QMouseEvent *e)
 {
+    if (const protocol::NodeView *n = plot_at(e->position())) {
+        set_plot_range(n->id, std::nullopt); // back to following the data
+        update();
+        return;
+    }
     pc_->press(v2(e->position()), e->button() == Qt::LeftButton, true);
     refresh();
 }
 
 void PanelView::mouseMoveEvent(QMouseEvent *e)
 {
+    if (plots_.move(e->position())) {
+        update();
+        return;
+    }
     pc_->move(v2(e->position()), e->modifiers().testFlag(Qt::ShiftModifier));
     update();
 }
 
 void PanelView::mouseReleaseEvent(QMouseEvent *e)
 {
+    if (plots_.release()) {
+        update();
+        return;
+    }
     pc_->release(v2(e->position()));
     update();
 }

@@ -173,6 +173,9 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
             } else if (n.widget && *n.widget == "note") {
                 ed_->select_only(n.id); // a note is written in place, not as a line of text
                 note_edit = n.id;
+            } else if (n.ty == "py") {
+                ed_->select_only(n.id); // its code, large (owner, 2026-12-04)
+                code_edit = n.id;
             } else {
                 ed_->select_only(n.id);
                 box_edit = BoxEdit{n.id, ed_->view.to_patch(pos), {}};

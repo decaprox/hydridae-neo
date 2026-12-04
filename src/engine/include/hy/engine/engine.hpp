@@ -132,6 +132,10 @@ public:
     /// Node::on_ui as a new cascade.
     void ui_input(NodeId id, Value value);
     std::optional<Value> ui_state(NodeId id);
+    /// Node::export_data (X-37).
+    std::optional<Value> export_data(NodeId id);
+    /// The wall-clock time of logical time 0.
+    Timestamp wall_base() const noexcept { return sched_.wall_base(); }
     /// States of the widgets marked by Ctx::ui_changed (or just installed) since the last call.
     std::vector<std::pair<NodeId, Value>> take_ui_updates();
     /// States of every widget node (for a newly connected client).

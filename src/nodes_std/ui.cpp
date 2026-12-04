@@ -215,6 +215,41 @@ private:
     bool on_;
 };
 
+/// A gate with a switch (owner, 2026-12-04): messages on the left pass to the outlet only while
+/// it is open. A click flips it; the right inlet: bang flips, a number sets (non-zero = open).
+class Valve final : public Node
+{
+public:
+    explicit Valve(bool open)
+        : open_(open)
+    {}
+    void on_input(Ctx &ctx, std::size_t inlet, Value value) override
+    {
+        if (inlet == 0) {
+            if (open_)
+                ctx.emit(0, std::move(value));
+            return;
+        }
+        set(ctx, value == Value::bang() ? !open_ : value.is_truthy());
+    }
+    void on_ui(Ctx &ctx, Value value) override { set(ctx, value.is_truthy()); }
+    std::optional<Value> ui_state() override { return Value::from(open_); }
+    bool on_attr(Ctx &, std::string_view name, const Value &) override
+    {
+        return is_presentation(name);
+    }
+
+private:
+    void set(Ctx &ctx, bool open)
+    {
+        if (open_ == open)
+            return;
+        open_ = open;
+        ctx.ui_changed();
+    }
+    bool open_;
+};
+
 // ------------------------------------------------------------------ number / slider / knob
 
 /// A number with an optional range. Left: a number sets and outputs, bang outputs. Right: sets
@@ -498,6 +533,19 @@ public:
         std::vector<Value> out;
         for (const auto &s : series_) {
             auto [t, v] = decimate(s);
+            out.push_back(xy_value(std::move(t), std::move(v)));
+        }
+        return Value::list(std::move(out));
+    }
+    std::optional<Value> export_data() override // every point kept, not thinned (X-37)
+    {
+        std::vector<Value> out;
+        for (const auto &s : series_) {
+            std::vector<double> t, v;
+            for (const auto &[a, b] : s) {
+                t.push_back(a);
+                v.push_back(b);
+            }
             out.push_back(xy_value(std::move(t), std::move(v)));
         }
         return Value::list(std::move(out));
@@ -903,6 +951,21 @@ void register_ui(Registry &r)
                                                 .outlet("state", PortType::Bool, ""),
                                             on)
                   .with_widget("toggle");
+          });
+    r.add(doc("valve", "Gate with a switch: messages on the left pass only while it is open. A "
+                       "click flips it; right: bang flips, a number sets (non-zero = open).")
+              .alias("gatebutton")
+              .with_args("[open=0]"),
+          [](std::span<const Value> args, const Attrs &) -> Created {
+              const bool open = !args.empty() && args[0].is_truthy();
+              return Instance::make<Valve>(
+                         Ports()
+                             .hot("in", PortType::Any, "passes while open")
+                             .cold("open", PortType::Any, "bang flips, number sets")
+                             .outlet("out", PortType::Any, ""),
+                         open)
+                  .with_policy(Policy::Any)
+                  .with_widget("valve");
           });
     struct RangedDef
     {

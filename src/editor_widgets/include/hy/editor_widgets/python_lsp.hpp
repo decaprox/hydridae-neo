@@ -48,6 +48,10 @@ public:
     /// is no server.
     void complete(const QString &code, int line, int column,
                   std::function<void(QList<CompletionItem>)> done);
+    /// The documentation of the name at `line`/`column` (0-based, in `code`): its signature and
+    /// docstring as the server says them (`textDocument/hover`), as plain text; "" when it says
+    /// nothing. `done` is called once, unless a later request replaced this one.
+    void hover(const QString &code, int line, int column, std::function<void(QString)> done);
     /// The server that runs (its program and arguments), empty before the first request or when
     /// none could be started.
     QString server() const { return server_; }
@@ -100,6 +104,10 @@ private:
         int line = 0, column = 0;
     };
     std::optional<Pending> pending_;
+    std::optional<Pending> hover_pending_;
+    int hover_id_ = 0;
+    std::function<void(QString)> hover_done_;
+    void flush_hover();
 };
 
 } // namespace hy::editor_widgets

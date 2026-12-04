@@ -19,6 +19,7 @@
 #include "hy/editor_core/canvas.hpp"
 #include "hy/editor_core/look.hpp"
 #include "hy/editor_widgets/note_editor.hpp"
+#include "hy/editor_widgets/plot_view.hpp"
 #include "hy/editor_widgets/widgets_draw.hpp"
 
 namespace hy::editor_widgets {
@@ -61,6 +62,8 @@ public:
 Q_SIGNALS:
     /// A double click is about to open a subpatch: the view still shows its parent.
     void entering_subpatch();
+    /// A double click on a `py` box: its code in the large editor.
+    void code_requested(NodeId node);
 
 protected:
     bool event(QEvent *) override;
@@ -88,6 +91,9 @@ public:
     QLineEdit *number_editor() const noexcept { return number_.get(); }
 
 private:
+    /// The line plot (chart, plot, xy) under `pos`, or null.
+    const protocol::NodeView *plot_at(QPointF pos) const;
+    PlotGestures plots_;             // zoom and pan of the plots in run mode (X-37)
     bool video_flush_armed_ = false; // a flush of held-back `video` messages is scheduled
     void open_box_editor();
     void open_note_editor();

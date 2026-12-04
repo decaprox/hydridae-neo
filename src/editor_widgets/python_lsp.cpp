@@ -50,6 +50,8 @@ void PythonLsp::gone()
     failed_ = true; // nothing works: no completion
     if (auto done = std::exchange(done_, nullptr))
         done({});
+    if (auto hd = std::exchange(hover_done_, nullptr))
+        hd({});
 }
 
 PythonLsp::~PythonLsp()
@@ -127,6 +129,8 @@ void PythonLsp::launch_next()
         failed_ = true;
         if (auto done = std::exchange(done_, nullptr))
             done({});
+        if (auto hd = std::exchange(hover_done_, nullptr))
+            hd({});
         return;
     }
     QStringList command = candidates_.takeFirst();
@@ -187,6 +191,8 @@ void PythonLsp::restart()
     buffer_.clear();
     server_.clear();
     pending_.reset();
+    hover_pending_.reset();
+    hover_done_ = nullptr;
     version_ = 0; // the new server has opened no document yet
     if (auto done = std::exchange(done_, nullptr))
         done({});
@@ -244,6 +250,61 @@ void PythonLsp::complete(const QString &code, int line, int column,
     if (ready_)
         flush_pending();
 }
+
+void PythonLsp::hover(const QString &code, int line, int column, std::function<void(QString)> done)
+{
+    if (!started_)
+        start();
+    if (failed_) {
+        done({});
+        return;
+    }
+    hover_done_ = std::move(done);
+    hover_pending_ = Pending{code, line, column};
+    if (ready_)
+        flush_hover();
+}
+
+void PythonLsp::flush_hover()
+{
+    if (!hover_pending_)
+        return;
+    const Pending p = *std::exchange(hover_pending_, std::nullopt);
+    send(QJsonObject{
+        {"jsonrpc", "2.0"},
+        {"method", "textDocument/didChange"},
+        {"params",
+         QJsonObject{{"textDocument", QJsonObject{{"uri", uri()}, {"version", ++version_}}},
+                     {"contentChanges", QJsonArray{QJsonObject{{"text", prelude() + p.code}}}}}}});
+    hover_id_ = next_id_++;
+    const int prelude_lines = static_cast<int>(prelude().count(QLatin1Char('\n')));
+    send(QJsonObject{
+        {"jsonrpc", "2.0"},
+        {"id", hover_id_},
+        {"method", "textDocument/hover"},
+        {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri()}}},
+                               {"position", QJsonObject{{"line", p.line + prelude_lines},
+                                                        {"character", p.column}}}}}});
+}
+
+namespace {
+
+/// The text of a hover's `contents`: a MarkupContent, a MarkedString or a list of them.
+QString hover_text(const QJsonValue &c)
+{
+    if (c.isString())
+        return c.toString();
+    if (c.isArray()) {
+        QStringList parts;
+        for (const QJsonValue &v : c.toArray())
+            if (const QString t = hover_text(v); !t.isEmpty())
+                parts << t;
+        return parts.join(QStringLiteral("\n\n"));
+    }
+    return c.toObject().value(QStringLiteral("value")).toString();
+}
+
+} // namespace
 
 void PythonLsp::flush_pending()
 {
@@ -311,6 +372,18 @@ void PythonLsp::on_message(const QJsonObject &m)
                                                                 {"version", ++version_},
                                                                 {"text", prelude()}}}}}});
         flush_pending();
+        flush_hover();
+        return;
+    }
+    if (id == hover_id_ && hover_id_ != 0) {
+        if (auto done = std::exchange(hover_done_, nullptr)) {
+            const QJsonValue r = m.value(QStringLiteral("result"));
+            QString text = r.isObject() ? hover_text(r.toObject().value(QStringLiteral("contents")))
+                                        : QString();
+            // pylsp gives Markdown with the signature fenced: plain text is shown
+            text.remove(QStringLiteral("```python\n")).remove(QStringLiteral("```"));
+            done(text.trimmed());
+        }
         return;
     }
     if (id != completion_id_ || !done_)

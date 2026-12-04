@@ -131,6 +131,49 @@ TEST_CASE("toggle, button, menu", "[ui]")
     REQUIRE(hh.error(m).value() == "no item `nope`");
 }
 
+TEST_CASE("valve passes messages only while it is open", "[ui]")
+{
+    Harness hh = h();
+    const NodeId v = hh.add("valve");
+    auto o = hh.probe(v, 0);
+    hh.send(v, 0, I(1)); // closed: nothing
+    REQUIRE(o.take().empty());
+    REQUIRE(hh.engine.ui_state(v) == std::optional<Value>(Value::from(false)));
+    hh.engine.ui_input(v, Value::from(true)); // a click opens it
+    hh.send(v, 0, I(2));
+    hh.send(v, 0, Value::symbol("go"));
+    REQUIRE(o.take() == std::vector<Value>{I(2), Value::symbol("go")});
+    hh.send(v, 1, Value::bang()); // the right inlet: bang flips (closed again)
+    hh.send(v, 0, I(3));
+    REQUIRE(o.take().empty());
+    hh.send(v, 1, I(1)); // a number sets
+    hh.send(v, 0, Value::bang());
+    REQUIRE(o.take() == std::vector<Value>{Value::bang()});
+    const NodeId open = hh.add("valve 1"); // open from the start
+    auto oo = hh.probe(open, 0);
+    hh.send(open, 0, I(5));
+    REQUIRE(oo.take() == std::vector<Value>{I(5)});
+}
+
+TEST_CASE("a chart gives every point it keeps for a file, the screen gets fewer", "[ui]")
+{
+    Harness hh = h();
+    const NodeId c = hh.add("chart @span 100000");
+    for (int i = 0; i < 3000; ++i)
+        hh.send(c, 0, I(i));
+    const auto shown = hh.engine.ui_state(c);
+    const auto all = hh.engine.export_data(c);
+    REQUIRE(all.has_value());
+    const auto points = [](const Value &v) {
+        const ListPtr &series = *v.get_if<ListPtr>();
+        const ListPtr &tv = *(*series)[0].get_if<ListPtr>();
+        return (*tv)[1].get_if<Array>()->size();
+    };
+    REQUIRE((*all->get_if<ListPtr>())->size() == 1);
+    REQUIRE(points(*all) == 3000);
+    REQUIRE(points(*shown) < 3000);
+}
+
 TEST_CASE("message box sends its arguments on a click or any input", "[ui]")
 {
     Harness hh = h();

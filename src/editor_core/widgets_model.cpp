@@ -116,8 +116,8 @@ std::optional<Value> typed_value(std::string_view kind, const std::string &text)
 
 bool mouse_driven(std::string_view k) noexcept
 {
-    return k == "button" || k == "message" || k == "toggle" || k == "number" || k == "slider" ||
-           k == "knob" || k == "radio" || k == "video";
+    return k == "button" || k == "message" || k == "toggle" || k == "valve" || k == "number" ||
+           k == "slider" || k == "knob" || k == "radio" || k == "video";
 }
 
 WidgetGesture::WidgetGesture(std::string kind, Rect rect, float zoom, Attrs attrs,
@@ -197,7 +197,7 @@ std::optional<Value> WidgetGesture::on_release(Vec2 pos)
     const bool inside = rect_.contains(pos);
     if (kind_ == "button" || kind_ == "message")
         return inside && !dragged_ ? std::optional(Value::bang()) : std::nullopt;
-    if (kind_ == "toggle")
+    if (kind_ == "toggle" || kind_ == "valve")
         return inside && !dragged_
                    ? std::optional(Value::from(state_ == Value::bang() || !state_.is_truthy()))
                    : std::nullopt;

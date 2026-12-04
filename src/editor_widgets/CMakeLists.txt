@@ -14,7 +14,7 @@ add_custom_command(
   DEPENDS "${_hy_ed_sdk}" ${CMAKE_SOURCE_DIR}/src/python/embed_sdk.cmake
   VERBATIM)
 hy_add_module(editor_widgets
-  SOURCES patch_view.cpp python_lsp.cpp code_completer.cpp code_overlay.cpp patch_preview.cpp "${_hy_ed_sdk_cpp}" main_window.cpp inspector_view.cpp dialogs.cpp python_highlighter.cpp widgets_draw.cpp panel_window.cpp icons.cpp palette_view.cpp style.cpp note_editor.cpp shell.cpp floating_window.cpp widgets_list.cpp note_bar.cpp align_bar.cpp layout_aids.cpp drawing.cpp dialogs.cpp
+  SOURCES patch_view.cpp python_lsp.cpp code_completer.cpp code_overlay.cpp patch_preview.cpp "${_hy_ed_sdk_cpp}" main_window.cpp inspector_view.cpp dialogs.cpp python_highlighter.cpp widgets_draw.cpp panel_window.cpp icons.cpp palette_view.cpp style.cpp note_editor.cpp shell.cpp floating_window.cpp widgets_list.cpp note_bar.cpp align_bar.cpp layout_aids.cpp drawing.cpp plot_view.cpp dialogs.cpp
           include/hy/editor_widgets/patch_view.hpp include/hy/editor_widgets/main_window.hpp
           include/hy/editor_widgets/inspector_view.hpp
           include/hy/editor_widgets/dialogs.hpp

@@ -262,6 +262,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         GetEngineSettings{},
         SetEngineSettings{{"/home/u/venv", 500, "pylsp -v"}},
         SendAndSet{PortRef{NodeId{1}, 1}, F(250), "metro 250"},
+        ExportData{NodeId{4}},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -289,6 +290,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
                             "pylsp",
                             true,
                             {"the venv is used from the next start of hyd"}},
+        res::NodeData{NodeId{4}, 1700000000000000000, Value::list({F(1), F(2)})},
     };
     REQUIRE(responses.size() == std::variant_size_v<Response>);
     for (const auto &r : responses) {
@@ -452,7 +454,8 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
     // ReadPatch 25 … ListPlaces 27, LspSend 28, GetEngineSettings 29, SetEngineSettings 30
-    REQUIRE(std::variant_size_v<Request> == 32); // SendAndSet 31 (X-36)
+    REQUIRE(std::variant_size_v<Request> == 33); // SendAndSet 31 (X-36), ExportData 32 (X-37)
+    REQUIRE_FALSE(needs_editor(req::ExportData{}));
     REQUIRE(needs_editor(req::SendAndSet{}));
     // X-34: the server's side, a message of its own after Lock
     REQUIRE(std::variant_size_v<ServerMsg> == 13);
