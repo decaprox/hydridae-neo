@@ -178,6 +178,52 @@ Snap snap_move(const Rect &moving, Vec2 raw, const std::vector<Rect> &others, fl
     return out;
 }
 
+Snap snap_resize(const Rect &r, Vec2 raw, const std::vector<Rect> &others, float threshold)
+{
+    Snap out;
+    // on each axis: the nearest of the others' edges and centres, and of their sizes
+    const auto axis = [&](float start, float size, bool x) {
+        float best = threshold + 1, to = size;
+        const auto take = [&](float candidate) {
+            if (candidate > 0 && std::fabs(candidate - size) < best) {
+                best = std::fabs(candidate - size);
+                to = candidate;
+            }
+        };
+        for (const Rect &o : others) {
+            const float a = x ? o.x : o.y, s = x ? o.w : o.h;
+            for (const float edge : {a, a + s / 2, a + s})
+                take(edge - start);
+            take(s);
+        }
+        return best <= threshold ? to - size : 0.0f;
+    };
+    out.delta = {axis(r.x, raw.x, true), axis(r.y, raw.y, false)};
+    const Rect m{r.x, r.y, raw.x + out.delta.x, raw.y + out.delta.y};
+    // the guides of the edges that moved (right, bottom) and of the centres
+    for (const Guide &g : guides_of(m, others))
+        if ((g.vertical && (std::fabs(g.at - m.right()) < eps || std::fabs(g.at - cx(m)) < eps)) ||
+            (!g.vertical && (std::fabs(g.at - m.bottom()) < eps || std::fabs(g.at - cy(m)) < eps)))
+            out.guides.push_back(g);
+    // the same size as others: a dimension over each of them and over the rectangle
+    bool same_w = false, same_h = false;
+    for (const Rect &o : others) {
+        if (std::fabs(o.w - m.w) < eps) {
+            out.gaps.push_back({true, o.x, o.right(), o.y - 6, o.w});
+            same_w = true;
+        }
+        if (std::fabs(o.h - m.h) < eps) {
+            out.gaps.push_back({false, o.y, o.bottom(), o.x - 6, o.h});
+            same_h = true;
+        }
+    }
+    if (same_w)
+        out.gaps.push_back({true, m.x, m.right(), m.y - 6, m.w});
+    if (same_h)
+        out.gaps.push_back({false, m.y, m.bottom(), m.x - 6, m.h});
+    return out;
+}
+
 std::vector<Guide> guides_of(const Rect &r, const std::vector<Rect> &others)
 {
     std::vector<Guide> out;

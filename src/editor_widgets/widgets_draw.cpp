@@ -593,8 +593,9 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
         c.p.drawText(QRectF(left, plot.bottom() + 2 * c.z, w, ly), Qt::AlignCenter, text);
     }
     if (c.state)
-        note_plot_frame(c.n.id, PlotFrame{plot, PlotRange{x0, x1, y0, y1}});
-    if (const auto band = c.state ? plot_band(c.n.id) : std::nullopt) { // the frame drawn
+        note_plot_frame(c.n.id, c.p.device(), PlotFrame{plot, PlotRange{x0, x1, y0, y1}});
+    if (const auto band =
+            c.state ? plot_band(c.n.id, c.p.device()) : std::nullopt) { // the frame drawn
         QColor fill = c.accent();
         fill.setAlphaF(0.15f);
         c.p.setBrush(fill);
@@ -612,9 +613,10 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
         QPainterPath path;
         bool first = true;
         for (const auto &[x, y] : s) {
+            // not pressed onto the edges: a value off the scale leaves the plot (the clip cuts
+            // it) instead of drawing a level line that is not there (owner, 2026-12-04)
             const QPointF pt(plot.left() + (x - x0) / (x1 - x0) * plot.width(),
-                             plot.bottom() -
-                                 (std::clamp(y, y0, y1) - y0) / (y1 - y0) * plot.height());
+                             plot.bottom() - (y - y0) / (y1 - y0) * plot.height());
             first ? path.moveTo(pt) : path.lineTo(pt);
             first = false;
         }

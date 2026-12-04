@@ -571,6 +571,9 @@ void PatchView::draw_aids(QPainter &p)
         if (moving) {
             draw_guides(p, map, look_, canvas_.move_snap().guides);
             draw_gaps(p, map, look_, canvas_.move_snap().gaps);
+        } else if (canvas_.resizing()) { // the edges and sizes it meets
+            draw_guides(p, map, look_, canvas_.resize_snap().guides);
+            draw_gaps(p, map, look_, canvas_.resize_snap().gaps);
         } else if (mine.size() >= 2) {
             draw_gaps(p, map, look_, gaps_of(bbox, ed_->other_rects()));
         }
@@ -792,8 +795,7 @@ void PatchView::mouseDoubleClickEvent(QMouseEvent *e)
     if (e->button() != Qt::LeftButton)
         return;
     if (const NodeView *n = plot_at(e->position()); n && ed_->locked()) {
-        set_plot_range(n->id, std::nullopt); // back to following the data
-        update();
+        open_plot_window(this, ed_->session(), n->id, look_); // large (owner, 2026-12-04)
         return;
     }
     canvas_.press(v2(e->position()), Button::Left, mods_of(e->modifiers()), true);

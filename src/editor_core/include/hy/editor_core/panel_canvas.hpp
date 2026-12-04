@@ -155,7 +155,9 @@ private:
     std::vector<const protocol::NodeView *> moving_nodes() const;
     /// The offset of a Move drag in panel units, snapped (see `Canvas::snapped_offset`).
     Vec2 snapped_offset(const Drag &d, Snap *out) const;
-    Snap move_snap_;
+    Snap move_snap_; // a resize's too
+    /// The size a Resize drag gives, panel units, snapped; `out` gets the guides.
+    Vec2 resized_size(Snap *out) const;
     Editor *ed_;
     Vec2 view_{0, 0};
     float margin_ = 0;

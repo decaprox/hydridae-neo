@@ -201,3 +201,23 @@ TEST_CASE("the size label is the width and the height, rounded, with a multiplic
     REQUIRE(size_label({0, 0, 69.6f, 70.4f}) == "70 × 70");
     REQUIRE(size_label({}) == "0 × 0");
 }
+
+TEST_CASE("a resize snaps the far edges to the others and the size to theirs", "[layout]")
+{
+    const std::vector<Rect> others{{200, 0, 80, 40}, {0, 100, 120, 60}};
+    // the right edge near the left edge of the first (200): there
+    Snap s = snap_resize({100, 0, 50, 30}, {98, 30}, others, 4);
+    REQUIRE(s.delta.x == 2); // 100 + 100 = 200
+    REQUIRE(
+        std::ranges::any_of(s.guides, [](const Guide &g) { return g.vertical && g.at == 200; }));
+    // the width near 120 (the second's): the same width, a dimension over both
+    s = snap_resize({300, 200, 50, 30}, {118, 61}, others, 4);
+    REQUIRE(s.delta.x == 2);
+    REQUIRE(s.delta.y == -1); // the height of the second, 60
+    REQUIRE(std::ranges::count_if(s.gaps, [](const Gap &g) { return g.horizontal; }) == 2);
+    REQUIRE(std::ranges::count_if(s.gaps, [](const Gap &g) { return !g.horizontal; }) == 2);
+    // far from everything: as it is
+    s = snap_resize({500, 500, 50, 30}, {33, 17}, others, 4);
+    REQUIRE(s.delta == Vec2{0, 0});
+    REQUIRE(s.guides.empty());
+}

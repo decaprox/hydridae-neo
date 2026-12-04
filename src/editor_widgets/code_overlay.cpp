@@ -227,6 +227,8 @@ bool CodeOverlay::eventFilter(QObject *o, QEvent *e)
         place();
     if (o == edit_ && e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
+        if (k->key() == Qt::Key_Escape && edit_->property("hy_completing").toBool())
+            return false;                 // Esc closes the completion list first
         if (k->key() == Qt::Key_Escape) { // done: what was typed is applied (owner, 2026-12-04)
             if (on_apply)
                 on_apply(edit_->toPlainText());

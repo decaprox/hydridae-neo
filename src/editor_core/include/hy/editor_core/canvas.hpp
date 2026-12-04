@@ -117,6 +117,8 @@ public:
     bool snapping = true;
     static constexpr float snap_px = 4;
     const Snap &move_snap() const noexcept { return move_snap_; }
+    /// The guides and equal sizes of a resize in flight (owner, 2026-12-04).
+    const Snap &resize_snap() const noexcept { return resize_snap_; }
     /// Set when the view should show a box editor; the view answers with `commit_box_edit` or
     /// `cancel_box_edit`.
     std::optional<BoxEdit> box_edit;
@@ -203,6 +205,10 @@ private:
     std::optional<WidgetGesture> gesture_;
     NodeId gesture_node_;
     Snap move_snap_;
+    Snap resize_snap_;
+    /// The size a Resize drag gives, patch units, snapped (whole units, never under the smallest
+    /// side); `out` gets the guides.
+    Vec2 resized_size(Snap *out) const;
 };
 
 } // namespace hy::editor

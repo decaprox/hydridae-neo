@@ -20,15 +20,33 @@ std::optional<std::pair<NodeId, Rect>> Canvas::resizing() const
     if (!n)
         return std::nullopt;
     const float z = ed_->view.zoom;
-    // what release will ask for: whole units, never under the smallest side
-    const float w =
-        std::max(std::round(drag.base_size.x + (drag.now.x - drag.start.x) / z), min_widget_side);
-    const float h =
-        std::max(std::round(drag.base_size.y + (drag.now.y - drag.start.y) / z), min_widget_side);
+    const Vec2 size = resized_size(nullptr); // what release will ask for
     Rect r = node_rect(*n, ed_->view);
-    r.w = w * z;
-    r.h = h * z;
+    r.w = size.x * z;
+    r.h = size.y * z;
     return std::pair{n->id, r};
+}
+
+Vec2 Canvas::resized_size(Snap *out) const
+{
+    const float z = ed_->view.zoom;
+    Vec2 raw{drag.base_size.x + (drag.now.x - drag.start.x) / z,
+             drag.base_size.y + (drag.now.y - drag.start.y) / z};
+    if (const NodeView *n = ed_->session().snapshot.node(drag.node); n && snapping) {
+        // the same guides as a move: edges to edges, and sizes to the sizes of the others
+        const View unit{{0, 0}, 1};
+        Rect at = node_rect(*n, unit);
+        std::vector<Rect> others;
+        for (const NodeView &o : ed_->nodes())
+            if (o.id != n->id)
+                others.push_back(node_rect(o, unit));
+        const Snap s = snap_resize(at, raw, others, snap_px / z);
+        raw = {raw.x + s.delta.x, raw.y + s.delta.y};
+        if (out)
+            *out = s;
+    }
+    return {std::max(std::round(raw.x), min_widget_side),
+            std::max(std::round(raw.y), min_widget_side)};
 }
 
 std::optional<Rect> Canvas::resize_handle() const
@@ -344,6 +362,11 @@ void Canvas::move(Vec2 pos)
         drag.now = pos;
         snapped_offset(drag, &move_snap_); // the guides and gaps to draw while it goes
         break;
+    case Drag::Kind::Resize:
+        drag.now = pos;
+        resize_snap_ = {};
+        resized_size(&resize_snap_);
+        break;
     default:
         drag.now = pos;
         break;
@@ -402,11 +425,11 @@ void Canvas::release(Vec2 pos, Button button)
         break;
     }
     case Drag::Kind::Resize: {
-        const float z = ed_->view.zoom;
-        const float w =
-            std::max(std::round(d.base_size.x + (pos.x - d.start.x) / z), min_widget_side);
-        const float h =
-            std::max(std::round(d.base_size.y + (pos.y - d.start.y) / z), min_widget_side);
+        drag = d; // `resized_size` reads the drag that has just ended
+        const Vec2 size = resized_size(nullptr);
+        drag = {};
+        resize_snap_ = {};
+        const float w = size.x, h = size.y;
         if (w != d.base_size.x || h != d.base_size.y)
             ed_->session().req(
                 protocol::req::SetAttr{d.node, "size",

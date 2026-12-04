@@ -58,6 +58,13 @@ struct Snap
 /// correction to add to `raw`; the guides and gaps are for the rectangle in its final place.
 Snap snap_move(const Rect &moving, Vec2 raw, const std::vector<Rect> &others, float threshold);
 
+/// A resize by the lower right corner (owner, 2026-12-04): `r` keeps its top left and gets the
+/// size `raw`, snapped — its right edge (bottom edge) to the edges and centres of `others`, or its
+/// width (height) to theirs, whichever is nearest within `threshold`. `delta` is the correction to
+/// add to `raw`; the guides are those of the edges it shares, the gaps mark the objects of the same
+/// width (height) and the rectangle itself, a dimension over each.
+Snap snap_resize(const Rect &r, Vec2 raw, const std::vector<Rect> &others, float threshold);
+
 /// The guides of a rectangle in its place: every edge or centre it shares (within 0.01) with an
 /// object of `others`, one line for each coordinate, running over all the objects it joins.
 std::vector<Guide> guides_of(const Rect &r, const std::vector<Rect> &others);

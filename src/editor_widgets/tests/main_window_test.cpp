@@ -452,56 +452,72 @@ private Q_SLOTS:
         QVERIFY(!lsp.server().isEmpty());
     }
 
-    // typed key by key: the names after a dot come (a module of a package too), the list holds
-    // only what starts with the word typed, Tab puts in the one chosen (owner, 2026-12-04)
+    // typed key by key, as in any editor (owner, 2026-12-04): the list comes with the first
+    // letter, narrows as the word grows, closes on a space; the names after a dot come; nothing
+    // after `def `; Tab and Enter put in the chosen row
     void typed_completion_follows_the_dot_and_the_prefix()
     {
         PythonLsp lsp;
         QPlainTextEdit edit;
         auto *cc = new CodeCompleter(&edit, &lsp);
+        edit.resize(500, 300);
         edit.show();
         edit.activateWindow();
         edit.setFocus();
         if (!QTest::qWaitForWindowActive(&edit))
             QSKIP("no active window here");
-        const auto shown = [&] {
-            QStringList l;
-            QAbstractItemModel *m = cc->completer()->completionModel();
-            for (int i = 0; m && i < m->rowCount(); ++i)
-                l << m->index(i, 0).data().toString();
-            return l;
-        };
         QTest::keyClicks(&edit, "import os.pa");
-        if (!QTest::qWaitFor([&] { return cc->completer()->popup()->isVisible(); }, 15000)) {
+        if (!QTest::qWaitFor([&] { return cc->open(); }, 15000)) {
             if (!lsp.available())
                 QSKIP("no language server");
             QFAIL("no list after `import os.pa`");
         }
-        QVERIFY2(shown().contains("path"), qPrintable(shown().join(' ')));
-        cc->completer()->popup()->hide();
+        QVERIFY2(cc->shown().contains("path"), qPrintable(cc->shown().join(' ')));
+        QTest::keyClick(&edit, Qt::Key_Return); // the chosen row, not a new line
+        QCOMPARE(edit.toPlainText(), QString("import os.path"));
+        QVERIFY(!cc->open());
+        // a new word: the list from its first letters, only what starts with them
         edit.setPlainText("import math\n");
         edit.moveCursor(QTextCursor::End);
         QTest::keyClicks(&edit, "x = ma");
-        QTRY_VERIFY_WITH_TIMEOUT(cc->completer()->popup()->isVisible(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(cc->open(), 15000);
         QTest::keyClicks(&edit, "t");
-        QTest::qWait(400);
-        for (const QString &w : shown())
-            QVERIFY2(w.startsWith("mat", Qt::CaseInsensitive), qPrintable(shown().join(' ')));
-        QVERIFY(shown().contains("math"));
-        // Tab: the chosen one, not always the first
-        cc->completer()->popup()->setCurrentIndex(cc->completer()->completionModel()->index(
-            static_cast<int>(shown().indexOf("math")), 0));
-        QTest::keyClick(cc->completer()->popup(), Qt::Key_Tab);
+        const auto all_mat = [&] {
+            const QStringList l = cc->shown();
+            return !l.isEmpty() && std::ranges::all_of(l, [](const QString &w) {
+                return w.startsWith("mat", Qt::CaseInsensitive);
+            });
+        };
+        QTRY_VERIFY2(cc->open() && all_mat(), qPrintable(cc->shown().join(' ')));
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            edit.window()->grab().save(dir + QStringLiteral("/completion.png"));
+        QVERIFY(cc->shown().contains("math"));
+        // Tab: the chosen row
+        while (cc->popup()->currentItem()->text() != "math")
+            QTest::keyClick(&edit, Qt::Key_Down);
+        QTest::keyClick(&edit, Qt::Key_Tab);
         QTRY_VERIFY(edit.toPlainText().endsWith("x = math"));
+        QVERIFY(!cc->open());
+        // `de` offers, the space after `def` closes, the name after it is not looked up
+        edit.setPlainText("import random\n\n");
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClicks(&edit, "de");
+        QTRY_VERIFY_WITH_TIMEOUT(cc->open(), 15000);
+        QTest::keyClicks(&edit, "f ");
+        QTRY_VERIFY(!cc->open());
+        QTest::keyClicks(&edit, "fire");
+        QTest::qWait(500);
+        QVERIFY2(!cc->open(), qPrintable(cc->shown().join(' ')));
     }
 
-    // Tab puts in the first candidate; the arrows choose in the list and Enter puts in the chosen
-    // one; at the start of a line Tab indents
+    // Tab with no list asks: one candidate goes in at once; Down and Enter take another row; no
+    // list in a comment or a string; at the start of a line Tab indents
     void tab_completes_with_the_first_candidate_and_enter_with_the_chosen_one()
     {
         PythonLsp lsp;
         QPlainTextEdit edit;
         auto *cc = new CodeCompleter(&edit, &lsp);
+        edit.resize(500, 300);
         edit.show();
         edit.activateWindow();
         edit.setFocus();
@@ -515,23 +531,30 @@ private Q_SLOTS:
                 QSKIP("no language server");
             QFAIL(qPrintable(edit.toPlainText()));
         }
-        QVERIFY(!cc->completer()->popup()->isVisible());
-        // the list: the second entry with the arrow, Enter
+        QVERIFY(!cc->open());
+        // the list: the second row with the arrow, Enter
         edit.setPlainText("import math\nmath.");
         edit.moveCursor(QTextCursor::End);
         cc->ask();
-        QTRY_VERIFY_WITH_TIMEOUT(cc->completer()->popup()->isVisible(), 15000);
-        QAbstractItemView *list = cc->completer()->popup();
-        const QString second = list->model()->index(1, 0).data().toString();
-        QTest::keyClick(list, Qt::Key_Down);
-        QTest::keyClick(list, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(cc->open(), 15000);
+        const QString second = cc->shown().at(1);
+        QTest::keyClick(&edit, Qt::Key_Down);
+        QTest::keyClick(&edit, Qt::Key_Return);
         QTRY_COMPARE(edit.toPlainText(), QStringLiteral("import math\nmath.") + second);
-        // a name being defined, a comment: no list comes by itself
+        // Esc: the list goes, the text stays
+        edit.setPlainText("import math\nmath.");
+        edit.moveCursor(QTextCursor::End);
+        cc->ask();
+        QTRY_VERIFY_WITH_TIMEOUT(cc->open(), 15000);
+        QTest::keyClick(&edit, Qt::Key_Escape);
+        QVERIFY(!cc->open());
+        QCOMPARE(edit.toPlainText(), QStringLiteral("import math\nmath."));
+        // a name being defined, a comment, a string: no list comes by itself
         for (const char *typed : {"def fire", "class Kal", "x = 1  # a comm", "s = 'ran"}) {
             edit.clear();
             QTest::keyClicks(&edit, typed);
             QTest::qWait(600);
-            QVERIFY2(!cc->completer()->popup()->isVisible(), typed);
+            QVERIFY2(!cc->open(), typed);
         }
         // the start of a line: an indent, nothing asked
         edit.setPlainText("def f():\n");
@@ -1154,6 +1177,29 @@ private Q_SLOTS:
         if (!QTest::qWaitFor([&] { return got.has_value(); }, 15000) || !lsp.available())
             QSKIP("no language server");
         QVERIFY2(got->contains(QStringLiteral("Area of a circle")), qPrintable(*got));
+    }
+
+    void a_double_click_on_a_plot_in_run_mode_opens_it_large()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->editor()->add_object("chart", {60, 60});
+        w->poll();
+        w->trigger("view.run_mode");
+        const protocol::NodeView &n = w->session()->snapshot.nodes[0];
+        const editor::Rect r = node_rect(n, w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseDClick(w->view(), Qt::LeftButton, {}, mid);
+        QWidget *big = plot_window_of(w.get());
+        QVERIFY(big != nullptr);
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            QTest::qWait(60);
+            w->grab().save(dir + QStringLiteral("/plot-window.png"));
+        }
+        QCOMPARE(big->geometry(), w->rect()); // over all of the window
+        QTest::keyClick(big, Qt::Key_Escape);
+        QTRY_VERIFY(plot_window_of(w.get()) == nullptr);
+        w->trigger("view.run_mode");
     }
 
     void a_plot_zooms_about_the_pointer_and_pans_with_the_drag()

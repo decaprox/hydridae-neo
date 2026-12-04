@@ -392,7 +392,8 @@ void PanelView::draw_aids(QPainter &p)
     const Rect box = bounds_of(shown);
     const QRectF on_screen = qr(box);
     if (ed_->session().can_edit()) {
-        if (pc_->drag.kind == PanelCanvas::Drag::Kind::Move) {
+        if (pc_->drag.kind == PanelCanvas::Drag::Kind::Move ||
+            pc_->drag.kind == PanelCanvas::Drag::Kind::Resize) {
             draw_guides(p, map, look_, pc_->move_snap().guides);
             draw_gaps(p, map, look_, pc_->move_snap().gaps);
         } else if (nodes.size() >= 2) {
@@ -583,8 +584,7 @@ void PanelView::keyPressEvent(QKeyEvent *e)
 void PanelView::mouseDoubleClickEvent(QMouseEvent *e)
 {
     if (const protocol::NodeView *n = plot_at(e->position())) {
-        set_plot_range(n->id, std::nullopt); // back to following the data
-        update();
+        open_plot_window(this, ed_->session(), n->id, look_); // large (owner, 2026-12-04)
         return;
     }
     pc_->press(v2(e->position()), e->button() == Qt::LeftButton, true);

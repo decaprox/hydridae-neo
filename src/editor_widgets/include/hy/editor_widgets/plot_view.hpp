@@ -12,9 +12,11 @@
 #include <QRectF>
 
 #include "hy/client/session.hpp"
+#include "hy/editor_core/look.hpp"
 
 class QWidget;
 class QPoint;
+class QPaintDevice;
 
 namespace hy::editor_widgets {
 
@@ -29,16 +31,17 @@ bool is_plot(const protocol::NodeView &n);
 std::optional<PlotRange> plot_range(NodeId node);
 void set_plot_range(NodeId node, std::optional<PlotRange> range);
 
-/// Where a plot was last drawn and what it showed (the drawing notes it; the gestures read it).
+/// Where a plot was last drawn on a surface (a view, the large window) and what it showed (the
+/// drawing notes it; the gestures of that surface read it).
 struct PlotFrame
 {
     QRectF plot;     // the area inside the axes, in the view's pixels
     PlotRange shown; // the ranges on the axes
 };
-void note_plot_frame(NodeId node, const PlotFrame &frame);
-std::optional<PlotFrame> plot_frame(NodeId node);
-/// The frame being drawn with the left button over a plot (the drawing shows it).
-std::optional<QRectF> plot_band(NodeId node);
+void note_plot_frame(NodeId node, const QPaintDevice *surface, const PlotFrame &frame);
+std::optional<PlotFrame> plot_frame(NodeId node, const QPaintDevice *surface);
+/// The frame being drawn with the left button over a plot on a surface (the drawing shows it).
+std::optional<QRectF> plot_band(NodeId node, const QPaintDevice *surface);
 
 /// The range after a wheel turn of `steps` (positive: in) about `at`.
 PlotRange zoomed(const PlotFrame &f, QPointF at, double steps, bool x, bool y);
@@ -48,10 +51,13 @@ PlotRange panned(const PlotFrame &f, const PlotRange &start, QPointF by);
 /// axis as it was.
 PlotRange framed(const PlotFrame &f, const QRectF &band);
 
-/// The gestures of one view.
+/// The gestures of one view (`surface`: the widget it paints on).
 class PlotGestures
 {
 public:
+    explicit PlotGestures(const QPaintDevice *surface)
+        : surface_(surface)
+    {}
     /// True when the wheel was over a plot that was drawn: it zoomed.
     bool wheel(NodeId node, QPointF pos, double steps, bool ctrl, bool shift);
     /// Two fingers on a touchpad moved by `by` pixels over a plot: it pans.
@@ -67,9 +73,18 @@ public:
     bool active() const noexcept { return node_.has_value(); }
 
 private:
+    const QPaintDevice *surface_;
     std::optional<NodeId> node_;
     QPointF from_;
 };
+
+/// A plot large (owner, 2026-12-04): a double click on it in run mode opens it over the window
+/// it is in, over a dimmed backdrop, with the same gestures and menu, and the data live; Esc or a
+/// click outside closes it.
+void open_plot_window(QWidget *over, client::Session &session, NodeId node,
+                      const editor::Look &look);
+/// The large plot open over `window`, if any (for the tests).
+QWidget *plot_window_of(QWidget *window);
 
 /// The menu of a plot at `global`: Reset view; for a chart, Save data as CSV… with or without
 /// timestamps (asked of the engine: every point, not those on the screen).

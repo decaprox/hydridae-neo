@@ -93,7 +93,7 @@ public:
 private:
     /// The line plot (chart, plot, xy) under `pos`, or null.
     const protocol::NodeView *plot_at(QPointF pos) const;
-    PlotGestures plots_; // zoom and pan of the plots in run mode (X-37)
+    PlotGestures plots_{this}; // zoom and pan of the plots in run mode (X-37)
     /// A press of the middle button on a `py` or a `p` box: a click (not a pan) opens it.
     std::optional<std::pair<NodeId, QPointF>> middle_;
     /// Opens a box: a `py` box's code in the large editor, a subpatch.

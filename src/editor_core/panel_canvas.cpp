@@ -114,12 +114,32 @@ std::optional<Rect> PanelCanvas::live_rect(const NodeView &n) const
             r.x = to_screen({drag.base_pos.x + drag.base_size.x - w, 0}).x;
     } else {
         // the size is in panel units: the screen distance is scaled back
-        r.w =
-            std::max(drag.base_size.x + (drag.now.x - drag.start.x) / zoom, min_widget_side) * zoom;
-        r.h =
-            std::max(drag.base_size.y + (drag.now.y - drag.start.y) / zoom, min_widget_side) * zoom;
+        const Vec2 s = resized_size(nullptr);
+        r.w = s.x * zoom;
+        r.h = s.y * zoom;
     }
     return r;
+}
+
+Vec2 PanelCanvas::resized_size(Snap *out) const
+{
+    Vec2 raw{drag.base_size.x + (drag.now.x - drag.start.x) / zoom,
+             drag.base_size.y + (drag.now.y - drag.start.y) / zoom};
+    if (snapping) { // edges to edges, sizes to sizes (owner, 2026-12-04)
+        std::vector<Rect> others;
+        for (const NodeView *n : panel_nodes())
+            if (n->id != drag.node)
+                others.push_back(
+                    {n->panel->pos[0], n->panel->pos[1], n->panel->size[0], n->panel->size[1]});
+        const Snap s =
+            snap_resize({drag.base_pos.x, drag.base_pos.y, drag.base_size.x, drag.base_size.y}, raw,
+                        others, snap_px / zoom);
+        raw = {raw.x + s.delta.x, raw.y + s.delta.y};
+        if (out)
+            *out = s;
+    }
+    return {std::max(std::round(raw.x), min_widget_side),
+            std::max(std::round(raw.y), min_widget_side)};
 }
 
 std::vector<const NodeView *> PanelCanvas::moving_nodes() const
@@ -267,6 +287,10 @@ void PanelCanvas::move(Vec2 pos, bool shift)
     // Pan: nothing; the sheet is fixed to the window (owner, 2026-12-03)
     if (drag.kind == Drag::Kind::Move)
         snapped_offset(drag, &move_snap_); // the guides and gaps to draw while it goes
+    if (drag.kind == Drag::Kind::Resize) {
+        move_snap_ = {};
+        resized_size(&move_snap_); // the edges and sizes it meets, drawn as a move's
+    }
 }
 
 void PanelCanvas::release(Vec2 pos)
@@ -307,8 +331,11 @@ void PanelCanvas::release(Vec2 pos)
         }
     } else if (d.kind == Drag::Kind::Resize) {
         const NodeView *n = ed_->session().snapshot.node(d.node);
-        const float w = std::max(std::round(d.base_size.x + dx), min_widget_side);
-        const float h = std::max(std::round(d.base_size.y + dy), min_widget_side);
+        drag = d; // `resized_size` reads the drag that has just ended
+        const Vec2 size = resized_size(nullptr);
+        drag = {};
+        move_snap_ = {};
+        const float w = size.x, h = size.y;
         if (n && n->panel && (w != d.base_size.x || h != d.base_size.y))
             ed_->session().req(
                 protocol::req::SetPanel{d.node, PanelPlacement{n->panel->pos, {w, h}}});
