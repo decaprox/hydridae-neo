@@ -36,6 +36,10 @@ std::optional<Annotation> parse_annotation(std::string_view line);
 std::tuple<std::optional<double>, std::optional<std::uint8_t>, std::vector<std::string>>
 parse_show(std::string_view out);
 
+/// `--list-supported`: the entries of one section ("Supported hardware drivers:", "Supported
+/// protocol decoders:"), the id as the value and the description as the label.
+std::vector<Choice> parse_supported(std::string_view out, std::string_view section);
+
 void register_nodes(Registry &registry);
 
 } // namespace hy::io_sigrok

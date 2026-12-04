@@ -147,6 +147,13 @@ TEST_CASE("argument rows come from the syntax; a changed one rewrites the box", 
     REQUIRE(text_with_arg(n, &serial, 0, "/dev/ttyACM0") == "serial /dev/ttyACM0 @framing slip");
     REQUIRE(text_with_arg(n, &serial, 1, "9600") == "serial /dev/ttyUSB0 9600 @framing slip");
     REQUIRE_FALSE(text_with_arg(n, &serial, 0, "/dev/ttyUSB0")); // unchanged
+    // an inlet stands for the argument named like it (X-36)
+    const NodeDoc metro =
+        NodeDoc("metro", "time", "Bangs.").with_args("<interval-ms> [@autostart]");
+    REQUIRE(arg_of_inlet(metro, "interval") == 0u);
+    REQUIRE_FALSE(arg_of_inlet(metro, "on/off"));
+    REQUIRE_FALSE(arg_of_inlet(metro, "inter"));
+    REQUIRE(arg_of_inlet(serial, "baud") == 1u);
     // a name with spaces is a string
     REQUIRE(text_with_arg(n, &serial, 0, "\"My Port 1\"") == "serial \"My Port 1\" @framing slip");
 

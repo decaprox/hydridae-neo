@@ -89,6 +89,14 @@ void Session::lsp_send(std::string body)
         request(req::LspSend{std::move(body)}, Pending{Pending::Kind::Lsp});
 }
 
+void Session::send_and_set(PortRef to, Value value, std::string text)
+{
+    if (supports_panel_batch())
+        req(req::SendAndSet{to, std::move(value), std::move(text)});
+    else
+        req(req::SendValue{to, std::move(value)});
+}
+
 void Session::ask_engine_settings()
 {
     if (supports_panel_batch())
@@ -124,7 +132,75 @@ void Session::request(Request r, Pending pending)
 {
     const ReqId id = ++next_req_;
     pending_.insert_or_assign(id, pending);
+    if (auto locals = locals_of(r); !locals.empty()) {
+        std::vector<Local> before;
+        for (const Local &l : locals)
+            if (const NodeView *n = snapshot.node(l.node)) {
+                Local b{l.node};
+                if (l.pos)
+                    b.pos = n->pos;
+                if (l.size_set) {
+                    const auto it = n->attrs.find("size");
+                    b.size_set = true;
+                    if (it != n->attrs.end())
+                        b.size = it->second;
+                }
+                if (l.panel_set) {
+                    b.panel_set = true;
+                    b.panel = n->panel;
+                }
+                before.push_back(std::move(b));
+            }
+        for (const Local &l : locals)
+            apply_local(l);
+        local_.insert_or_assign(id, std::move(locals));
+        local_before_.insert_or_assign(id, std::move(before));
+        ++revision_;
+        ++structure_revision_;
+    }
     transport_->send(ClientRequest{id, std::move(r)});
+}
+
+std::vector<Session::Local> Session::locals_of(const Request &r)
+{
+    std::vector<Local> out;
+    if (const auto *m = std::get_if<req::MoveNodes>(&r)) {
+        for (const auto &[node, to] : m->moves)
+            out.push_back(Local{node, to});
+    } else if (const auto *a = std::get_if<req::SetAttr>(&r); a && a->name == "size" && a->value) {
+        out.push_back(Local{a->node, std::nullopt, true, *a->value});
+    } else if (const auto *p = std::get_if<req::SetPanel>(&r)) {
+        out.push_back(Local{p->node, std::nullopt, false, std::nullopt, true, p->panel});
+    } else if (const auto *ps = std::get_if<req::SetPanels>(&r)) {
+        for (const auto &[node, place] : ps->items)
+            out.push_back(Local{node, std::nullopt, false, std::nullopt, true, place});
+    }
+    return out;
+}
+
+void Session::apply_local(const Local &l)
+{
+    const auto n =
+        std::ranges::find_if(snapshot.nodes, [&](const NodeView &v) { return v.id == l.node; });
+    if (n == snapshot.nodes.end())
+        return;
+    if (l.pos)
+        n->pos = *l.pos;
+    if (l.size_set) {
+        if (l.size)
+            n->attrs.insert_or_assign("size", *l.size);
+        else
+            n->attrs.erase("size");
+    }
+    if (l.panel_set)
+        n->panel = l.panel;
+}
+
+void Session::reapply_locals()
+{
+    for (const auto &[id, locals] : local_) // the oldest first: the newest wins
+        for (const Local &l : locals)
+            apply_local(l);
 }
 
 std::optional<std::string> Session::poll(Clock::time_point now)
@@ -194,11 +270,13 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
                 ui_local_.clear();
                 reserved_panel.clear();
                 snapshot = std::move(msg);
+                reapply_locals();
             } else if constexpr (std::same_as<T, Diff>) {
                 std::erase_if(values, [&](const auto &kv) {
                     return std::ranges::contains(msg.removed, kv.first.node);
                 });
                 snapshot.apply(std::move(msg));
+                reapply_locals(); // what the engine has not answered yet stays where it was put
                 std::erase_if(reserved_panel, [&](const auto &kv) {
                     const NodeView *n = snapshot.node(kv.first);
                     return !(n && !n->panel);
@@ -250,6 +328,16 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     if (const auto it = pending_.find(id); it != pending_.end()) {
         pending = it->second;
         pending_.erase(it);
+    }
+    if (const auto it = local_.find(id); it != local_.end()) {
+        local_.erase(it);
+        auto before = std::move(local_before_[id]);
+        local_before_.erase(id);
+        if (std::holds_alternative<res::Error>(result)) { // refused: the engine's comes back
+            for (const Local &b : before)
+                apply_local(b);
+            reapply_locals();
+        }
     }
     if (auto *e = std::get_if<res::Error>(&result); e && pending.kind == Pending::Kind::Lsp) {
         lsp_refused = true; // no language server there: the editor starts one of its own

@@ -549,7 +549,7 @@ std::expected<R, std::string> Hub::edit(Engine &e, F &&f)
     auto r = f(static_cast<const Engine &>(e), *g);
     if (!r)
         return std::unexpected(std::move(r.error()));
-    auto problems = e.apply_graph(root);
+    auto problems = e.apply_graph(root, scope_.empty() ? keep_args_ : std::set<NodeId>{});
     undo_.push_back(std::move(before));
     if (undo_.size() > undo_depth)
         undo_.erase(undo_.begin());
@@ -875,6 +875,37 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return list_dir(r.dir);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
+            } else if constexpr (std::same_as<T, req::SendAndSet>) {
+                // the value to the running node, then its text without making it again (X-36)
+                auto node = local(e, r.to.node);
+                if (!node)
+                    return std::unexpected(node.error());
+                auto fresh = def_from_text(r.text);
+                if (!fresh)
+                    return std::unexpected(fresh.error());
+                e.send(r.to, std::move(r.value));
+                keep_args_ = {*node};
+                auto done = edit<bool>(
+                    e, [&](const Engine &, Graph &g) -> std::expected<bool, std::string> {
+                        NodeDef *d = g.node_mut(*node);
+                        if (!d)
+                            return std::unexpected("no node " + id_text(*node));
+                        if (fresh->ty != d->ty)
+                            return std::unexpected(std::string("the type is not the node's"));
+                        Attrs attrs = std::move(fresh->attrs);
+                        for (const auto k : hidden_attrs) {
+                            const auto old = d->attrs.find(std::string(k));
+                            if (old != d->attrs.end() && !attrs.contains(std::string(k)))
+                                attrs.emplace(std::string(k), old->second);
+                        }
+                        d->args = std::move(fresh->args);
+                        d->attrs = std::move(attrs);
+                        return true;
+                    });
+                keep_args_.clear();
+                if (!done)
+                    return std::unexpected(done.error());
+                return res::Ok{};
             } else if constexpr (std::same_as<T, req::GetEngineSettings>) {
                 if (!config_.settings || !config_.settings->get)
                     return std::unexpected(std::string("this engine has no settings"));

@@ -46,6 +46,10 @@ struct DocArg
 };
 std::vector<DocArg> doc_args(const NodeDoc &doc);
 
+/// The argument an inlet stands for (X-36): the one the syntax names like it (`interval` and
+/// `<interval-ms>`, `time` and `<time-ms>`); nullopt when none does.
+std::optional<std::size_t> arg_of_inlet(const NodeDoc &doc, std::string_view inlet);
+
 /// The argument rows of a node (none for the code nodes: their arguments are the code).
 std::vector<ArgRow> arg_rows(const protocol::NodeView &n, const NodeDoc *doc);
 
@@ -57,6 +61,11 @@ std::optional<std::string> text_with_arg(const protocol::NodeView &n, const Node
 
 /// The attributes the type documents, in the order of the doc, with their defaults.
 std::vector<std::pair<std::string, std::string>> doc_attrs(const NodeDoc &doc);
+
+/// What the doc says of one attribute, for a hint: its default or alternatives from the syntax
+/// (`line|slip|cobs|raw`), then the words after `@name` in the description up to the next
+/// attribute or the end of the sentence. "" when the doc says nothing of it.
+std::string attr_help(const NodeDoc &doc, std::string_view name);
 
 /// The rows of the attributes section: documented ones first (doc order), then the other set ones
 /// by name. Attributes with a field of their own are left out (`code` of code nodes; `text` and

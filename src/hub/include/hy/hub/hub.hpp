@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -143,6 +144,7 @@ private:
     std::vector<NodeDoc> node_types_;
     std::map<std::uint64_t, Client> clients_;
     std::unique_ptr<LspHost> lsp_; // X-34
+    std::set<NodeId> keep_args_;   // X-36: nodes `edit` does not make again for new arguments
     std::optional<std::uint64_t> editor_;
     std::uint64_t revision_ = 0;
     std::vector<Graph> undo_, redo_;

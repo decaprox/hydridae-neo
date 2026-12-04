@@ -97,6 +97,9 @@ private:
     void apply_text();
     void apply_code();
     void apply_attr(const std::string &name, const std::string &text);
+    /// The "send" field of an inlet: its value; for an inlet that stands for an argument, written
+    /// into the box text too (X-36).
+    void send_inlet(NodeId id, std::size_t inlet, const QString &text);
     void apply_arg(NodeId id, std::size_t index, const QString &text);
     std::vector<ParamChoices> choices_of(const std::string &type) const;
     void add_attr();

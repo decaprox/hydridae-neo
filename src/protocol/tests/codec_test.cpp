@@ -261,6 +261,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         LspSend{R"({"jsonrpc":"2.0","id":1,"method":"initialize"})"},
         GetEngineSettings{},
         SetEngineSettings{{"/home/u/venv", 500, "pylsp -v"}},
+        SendAndSet{PortRef{NodeId{1}, 1}, F(250), "metro 250"},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -451,7 +452,8 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
     // ReadPatch 25 … ListPlaces 27, LspSend 28, GetEngineSettings 29, SetEngineSettings 30
-    REQUIRE(std::variant_size_v<Request> == 31);
+    REQUIRE(std::variant_size_v<Request> == 32); // SendAndSet 31 (X-36)
+    REQUIRE(needs_editor(req::SendAndSet{}));
     // X-34: the server's side, a message of its own after Lock
     REQUIRE(std::variant_size_v<ServerMsg> == 13);
     const ServerMsg lsp = LspMessage{R"({"id":1,"result":[]})"};

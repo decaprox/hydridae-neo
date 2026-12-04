@@ -122,6 +122,16 @@ TEST_CASE("the box editor completes names and aliases, then hints the attributes
     REQUIRE(box_hint(t, "knob 0.5 @min").items.empty()); // already complete
     REQUIRE(box_hint(t, "knob 0.5 x").items.empty());
     REQUIRE(box_hint(t, "nosuch 1").signature.empty());
+    // attributes declared in the syntax complete too, with what the doc says of them
+    t.emplace_back(NodeDoc("serial", "device", "Serial port. @eol appended to text lines.")
+                       .with_args("<path> [@framing line|slip|cobs|raw]"));
+    const BoxHint f = box_hint(t, "serial /dev/x @");
+    REQUIRE(f.items.size() == 2);
+    REQUIRE(f.items[0].insert == "@framing");
+    REQUIRE(f.items[0].description == "line|slip|cobs|raw");
+    REQUIRE(f.items[1].insert == "@eol");
+    REQUIRE(f.items[1].description == "appended to text lines");
+    REQUIRE(f.signature == "serial <path> [@framing line|slip|cobs|raw] @eol");
     // no more than eight
     std::vector<NodeDoc> many;
     for (int i = 0; i < 20; ++i)

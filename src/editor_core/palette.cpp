@@ -1,5 +1,7 @@
 #include "hy/editor_core/palette.hpp"
 
+#include "hy/editor_core/inspector_model.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -142,7 +144,7 @@ std::vector<Section> palette_sections(const std::vector<NodeDoc> &types,
 std::vector<std::string> doc_attributes(const NodeDoc &doc)
 {
     std::vector<std::string> out;
-    const std::string &d = doc.description;
+    const std::string d = doc.args + " " + doc.description;
     for (std::size_t i = 0; i < d.size(); ++i) {
         if (d[i] != '@' || (i > 0 && (std::isalnum(static_cast<unsigned char>(d[i - 1])) != 0)))
             continue;
@@ -205,7 +207,8 @@ BoxHint box_hint(const std::vector<NodeDoc> &types, std::string_view text)
         return out;
     out.signature = d->name + (d->args.empty() ? "" : " " + d->args);
     for (const std::string &a : doc_attributes(*d))
-        out.signature += " " + a;
+        if (d->args.find(a) == std::string::npos) // those of the syntax are there already
+            out.signature += " " + a;
     out.summary = d->description;
     const std::size_t last = text.rfind(' ');
     const std::string_view word = text.substr(last + 1);
@@ -215,7 +218,7 @@ BoxHint box_hint(const std::vector<NodeDoc> &types, std::string_view text)
             if (out.items.size() >= max_suggestions)
                 break;
             if (lower(a).starts_with(lower(word)) && a != word)
-                out.items.push_back({a, a, ""});
+                out.items.push_back({a, a, attr_help(*d, std::string_view(a).substr(1))});
         }
     }
     return out;

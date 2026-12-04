@@ -121,6 +121,9 @@ public:
     /// offered the change (on_attr) and recreated if they refuse; untouched nodes keep their
     /// state. This is what undo/redo, paste and every client edit stand on. Returns problems.
     std::vector<std::string> apply_graph(const Graph &target);
+    /// The same, but a node of `keep` whose arguments alone changed is not made again: its new
+    /// arguments are only written to the patch (the running node already got the value).
+    std::vector<std::string> apply_graph(const Graph &target, const std::set<NodeId> &keep);
     /// Replaces document metadata without touching nodes.
     void set_meta(PatchMeta meta, std::optional<PanelSettings> panel);
 

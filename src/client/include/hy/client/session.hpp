@@ -104,6 +104,9 @@ public:
     /// `set_engine_settings` changes them (editor only); the answer lands in `engine_settings`,
     /// a refusal in `engine_settings_error`. An engine without them never answers.
     void ask_engine_settings();
+    /// A value to an inlet that stands for an argument, and the box text with it written (X-36):
+    /// to an engine of this repository one `SendAndSet`; to another only the value.
+    void send_and_set(PortRef to, Value value, std::string text);
     void set_engine_settings(const protocol::EngineSettings &s);
     std::optional<protocol::res::EngineSettings> engine_settings;
     std::optional<std::string> engine_settings_error;
@@ -166,6 +169,9 @@ public:
     void place_on_panel(NodeId node, std::array<float, 2> size);
     PanelPlacement next_free_spot(std::array<float, 2> size) const;
 
+    /// Sends a request. A move, a new size (`SetAttr size`) or a place on the panel shows in
+    /// `snapshot` at once and stays there until the engine answers (an answer of the engine for
+    /// an older request does not take it back); a refusal brings the engine's back.
     void request(protocol::Request req, Pending pending);
     void req(protocol::Request r) { request(std::move(r), Pending{}); }
 
@@ -185,6 +191,23 @@ private:
     void log(std::optional<NodeId> node, std::string text, bool error);
     std::optional<std::string> on_msg(protocol::ServerMsg m, Clock::time_point now);
     void on_reply(protocol::ReqId id, protocol::Response result, Clock::time_point now);
+
+    /// What a request in flight changed locally in one node (only the fields it sets).
+    struct Local
+    {
+        NodeId node;
+        std::optional<std::array<float, 2>> pos{};
+        bool size_set = false;       // `size` is meant (nullopt: no attribute)
+        std::optional<Value> size{}; // attrs["size"]
+        bool panel_set = false;      // `panel` is meant (nullopt: off the panel)
+        std::optional<PanelPlacement> panel{};
+        friend bool operator==(const Local &, const Local &) = default;
+    };
+    static std::vector<Local> locals_of(const protocol::Request &r);
+    void apply_local(const Local &l);
+    void reapply_locals();
+    std::map<protocol::ReqId, std::vector<Local>> local_;        // in flight, by request
+    std::map<protocol::ReqId, std::vector<Local>> local_before_; // the engine's, to restore
 
     std::uint64_t revision_ = 0;
     std::optional<std::pair<PortRef, NodeId>> autopatch_; // waiting for the new node to arrive

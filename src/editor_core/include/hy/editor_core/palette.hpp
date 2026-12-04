@@ -61,8 +61,8 @@ struct BoxHint
 };
 inline constexpr std::size_t max_suggestions = 8;
 
-/// The `@attributes` a node type mentions in its description (`@min @max …`), in order, without
-/// duplicates.
+/// The `@attributes` a node type declares in its syntax (`[@framing line|slip]`) and mentions in
+/// its description (`@min @max …`), in order, without duplicates.
 std::vector<std::string> doc_attributes(const NodeDoc &doc);
 
 /// Suggestions for the text of a box: while the first word is typed — names and aliases starting

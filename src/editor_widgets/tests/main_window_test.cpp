@@ -2723,6 +2723,26 @@ private Q_SLOTS:
         QCOMPARE(again.size(), QSize(760, 520));
     }
 
+    void a_value_sent_to_an_argument_inlet_goes_into_the_box_text()
+    {
+        auto w = window();
+        w->editor()->add_object("metro 100", {0, 0});
+        w->poll();
+        InspectorView *in = w->inspector();
+        QVERIFY(in != nullptr && in->send_field(1) != nullptr);
+        in->send_field(1)->setText("250"); // the interval inlet
+        QTest::keyClick(in->send_field(1), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text),
+                 QString("metro 250"));
+        in = w->inspector();
+        in->send_field(0)->setText("stop"); // the on/off inlet stands for no argument
+        QTest::keyClick(in->send_field(0), Qt::Key_Return);
+        w->poll();
+        QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text),
+                 QString("metro 250"));
+    }
+
     void the_settings_dialog_edits_the_editor_and_asks_the_engine()
     {
         auto w = window();

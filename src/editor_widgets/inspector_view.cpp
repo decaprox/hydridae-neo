@@ -600,9 +600,15 @@ void InspectorView::build()
         for (const AttrRow &a : attr_rows(*n, d)) {
             auto *cap = mono(grid, QStringLiteral("@") + q(a.name));
             cap->setObjectName(a.set ? QStringLiteral("") : QStringLiteral("weak"));
+
             QWidget *w = field_for(
                 grid, a.text, a.hint.empty() ? "unset" : a.hint, a.options, offered("@" + a.name),
                 [this, name = a.name](const QString &t) { apply_attr(name, t.toStdString()); });
+            if (d) // what the doc says of it, on the name and the field
+                if (const std::string help = attr_help(*d, a.name); !help.empty()) {
+                    cap->setToolTip(QStringLiteral("@%1  %2").arg(q(a.name), q(help)));
+                    field_edit(w)->setToolTip(cap->toolTip());
+                }
             gl->addWidget(cap, row, 0);
             gl->addWidget(w, row, 1);
             ++row;
@@ -701,10 +707,7 @@ void InspectorView::build()
         rl->addWidget(send);
         lay->addWidget(row);
         sends_.push_back(field);
-        auto go = [this, id, i, field] {
-            ed_->session().req(protocol::req::SendValue{PortRef{id, static_cast<std::uint16_t>(i)},
-                                                        parse_value(field->text().toStdString())});
-        };
+        auto go = [this, id, i, field] { send_inlet(id, i, field->text()); };
         connect(send, &QPushButton::clicked, this, go);
         connect(field, &QLineEdit::returnPressed, this, go);
     }
@@ -787,6 +790,24 @@ void InspectorView::apply_attr(const std::string &name, const std::string &text)
     if (!v && (!n || !n->attrs.contains(name)))
         return; // emptied a field that was not set
     ed_->session().req(protocol::req::SetAttr{id, name, v});
+}
+
+void InspectorView::send_inlet(NodeId id, std::size_t inlet, const QString &text)
+{
+    const PortRef to{id, static_cast<std::uint16_t>(inlet)};
+    Value v = parse_value(text.toStdString());
+    // an inlet that stands for an argument (`metro`'s interval): the box text keeps the value
+    // (X-36; owner, 2026-12-04), only for one number or word and only when the patch may change
+    const NodeView *n = ed_->session().snapshot.node(id);
+    const NodeDoc *doc = n ? ed_->session().doc_for(n->ty) : nullptr;
+    if (n && doc && ed_->free() && inlet < n->ports.inlets.size() &&
+        (v.is_number() || v.get_if<Symbol>() != nullptr))
+        if (const auto arg = arg_of_inlet(*doc, n->ports.inlets[inlet].name))
+            if (const auto t = text_with_arg(*n, doc, *arg, text.trimmed().toStdString())) {
+                ed_->session().send_and_set(to, std::move(v), *t);
+                return;
+            }
+    ed_->session().req(protocol::req::SendValue{to, std::move(v)});
 }
 
 void InspectorView::apply_arg(NodeId id, std::size_t index, const QString &text)

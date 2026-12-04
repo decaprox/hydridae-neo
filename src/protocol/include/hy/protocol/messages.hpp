@@ -234,6 +234,16 @@ struct GetEngineSettings
 {
     friend bool operator==(const GetEngineSettings &, const GetEngineSettings &) = default;
 };
+// editor. X-36: a value sent to an inlet that stands for an argument (`metro`'s interval): the
+// value goes in, and the box text becomes `text` (the argument written) without the node being
+// made again when only its arguments change, so it keeps running.
+struct SendAndSet
+{
+    PortRef to;
+    Value value;
+    std::string text;
+    friend bool operator==(const SendAndSet &, const SendAndSet &) = default;
+};
 // editor. X-35: new settings, saved by the engine; the answer is `res::EngineSettings`.
 struct SetEngineSettings
 {
@@ -244,12 +254,14 @@ struct SetEngineSettings
 } // namespace req
 
 /// The wire variant number is the position here.
-using Request = std::variant<
-    req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect, req::Disconnect,
-    req::Reorder, req::SetAttr, req::SetPanel, req::Paste, req::Encapsulate, req::Undo, req::Redo,
-    req::New, req::Open, req::EnterSub, req::ExitSub, req::Save, req::SendValue, req::WidgetInput,
-    req::Copy, req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
-    req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings, req::SetEngineSettings>;
+using Request =
+    std::variant<req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect,
+                 req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
+                 req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
+                 req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
+                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
+                 req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings,
+                 req::SetEngineSettings, req::SendAndSet>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;

@@ -634,3 +634,41 @@ TEST_CASE("the engine's settings: anyone reads them, the editor changes them (X-
         return l.find("settings changed") != std::string::npos;
     }));
 }
+
+TEST_CASE("a value sent for an argument goes into the text and the node keeps running (X-36)",
+          "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId m = a.create("metro 100");
+    const NodeId c = a.create("counter");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Connect{p(m, 0), p(c, 0)})));
+    fx.hub.handle(fx.engine, a.id, Subscribe{1, p(c, 0), 1000.0f});
+    const auto last = [&] {
+        std::optional<std::int64_t> got;
+        a.absorb();
+        while (auto msg =
+                   a.take([](const ServerMsg &x) { return std::holds_alternative<Values>(x); }))
+            for (const auto &[sub, v] : std::get<Values>(*msg).items)
+                if (const auto n = v.as_i64())
+                    got = n;
+        return got;
+    };
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::SendValue{p(m, 0), Value::bang()})));
+    fx.tick(250ms);
+    const auto before = last();
+    REQUIRE(before.has_value());
+    // the interval through its inlet, and the box says it
+    REQUIRE(std::holds_alternative<res::Ok>(
+        a.req(req::SendAndSet{p(m, 1), Value::from(50.0), "metro 50"})));
+    a.absorb();
+    REQUIRE(a.snapshot.node(m)->text == "metro 50");
+    // still running, now faster: not made again (a new metro would wait for a bang)
+    fx.tick(500ms);
+    const auto after = last();
+    REQUIRE(after.has_value());
+    REQUIRE(*after - *before >= 8);
+    // another type is refused
+    REQUIRE(std::holds_alternative<res::Error>(
+        a.req(req::SendAndSet{p(m, 1), Value::from(20.0), "delay 20"})));
+}

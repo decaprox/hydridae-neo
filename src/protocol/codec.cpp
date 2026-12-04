@@ -422,6 +422,10 @@ HY_FIELDS(EngineSettings)
     io(ar, v.python_venv), io(ar, v.python_timeout_ms), io(ar, v.lsp_command);
 }
 HY_FIELDS(req::GetEngineSettings) {}
+HY_FIELDS(req::SendAndSet)
+{
+    io(ar, v.to), io(ar, v.value), io(ar, v.text);
+}
 HY_FIELDS(req::SetEngineSettings)
 {
     io(ar, v.settings);

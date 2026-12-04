@@ -132,6 +132,41 @@ std::vector<std::pair<std::string, std::string>> doc_attrs(const NodeDoc &doc)
     return out;
 }
 
+std::string attr_help(const NodeDoc &doc, std::string_view name)
+{
+    std::string out;
+    for (const DocAttr &a : all_doc_attrs(doc))
+        if (a.name == name) {
+            std::string syntax = a.dflt;
+            for (const std::string &o : a.options)
+                syntax += (syntax.empty() ? "" : "|") + o;
+            out = syntax;
+        }
+    // the description: `@name` and what follows it, to the next `@` or the end of the sentence
+    const std::string &d = doc.description;
+    const std::string at = "@" + std::string(name);
+    for (std::size_t i = d.find(at); i != std::string::npos; i = d.find(at, i + 1)) {
+        const std::size_t after = i + at.size();
+        if ((i > 0 && name_char(d[i - 1], false)) ||
+            (after < d.size() && name_char(d[after], false)))
+            continue; // another word that only starts so
+        std::size_t end = after;
+        while (end < d.size() && d[end] != '@' && d[end] != '\n' &&
+               !(d[end] == '.' && (end + 1 == d.size() || d[end + 1] == ' ')))
+            ++end;
+        std::string words = trimmed(d.substr(after, end - after));
+        while (!words.empty() &&
+               (words.back() == ',' || words.back() == ';' || words.back() == ':'))
+            words.pop_back();
+        if (words.size() > 90)
+            words = words.substr(0, 89) + "\xe2\x80\xa6";
+        if (!words.empty() && words != out)
+            out += (out.empty() ? "" : " \xe2\x80\x94 ") + words;
+        break;
+    }
+    return out;
+}
+
 std::vector<AttrRow> attr_rows(const protocol::NodeView &n, const NodeDoc *doc)
 {
     const bool note = n.widget && *n.widget == "note";
@@ -193,6 +228,23 @@ std::vector<DocArg> doc_args(const NodeDoc &doc)
             break;
     }
     return out;
+}
+
+std::optional<std::size_t> arg_of_inlet(const NodeDoc &doc, std::string_view inlet)
+{
+    if (inlet.empty())
+        return std::nullopt;
+    const std::vector<DocArg> args = doc_args(doc);
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string &a = args[i].name;
+        if (a.empty() || args[i].variadic)
+            continue;
+        // the name, or the name with a unit after a dash
+        if (a == inlet ||
+            (a.size() > inlet.size() && a.starts_with(inlet) && a[inlet.size()] == '-'))
+            return i;
+    }
+    return std::nullopt;
 }
 
 std::vector<ArgRow> arg_rows(const protocol::NodeView &n, const NodeDoc *doc)

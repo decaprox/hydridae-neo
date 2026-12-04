@@ -425,6 +425,11 @@ bool Engine::apply_attrs(NodeId id, const Attrs &old_attrs, const Attrs &new_att
 
 std::vector<std::string> Engine::apply_graph(const Graph &target)
 {
+    return apply_graph(target, {});
+}
+
+std::vector<std::string> Engine::apply_graph(const Graph &target, const std::set<NodeId> &keep)
+{
     std::vector<std::string> problems;
     std::vector<NodeId> current;
     for (const auto &[id, def] : patch_.graph.nodes())
@@ -448,7 +453,9 @@ std::vector<std::string> Engine::apply_graph(const Graph &target)
             continue;
         }
         const bool same_sub = cur->sub == def.sub || (cur->sub && def.sub && *cur->sub == *def.sub);
-        const bool recreate_it = cur->ty != def.ty || cur->args != def.args || !same_sub;
+        const bool args_only = cur->ty == def.ty && same_sub && keep.contains(id);
+        const bool recreate_it =
+            cur->ty != def.ty || (cur->args != def.args && !args_only) || !same_sub;
         const bool attrs_changed = cur->attrs != def.attrs;
         Attrs old_attrs = std::move(cur->attrs);
         *cur = def;

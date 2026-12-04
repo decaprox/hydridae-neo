@@ -285,3 +285,36 @@ TEST_CASE("a rejected hello ends the session with the reason", "[client]")
     REQUIRE(s.poll() == std::optional<std::string>("invalid token"));
     REQUIRE_FALSE(s.welcomed);
 }
+
+TEST_CASE("a move or a resize shows at once and does not jump back while the engine answers",
+          "[client]")
+{
+    World w;
+    LoopbackTransport t(w.hub, w.engine, 1, Role::Editor);
+    Session s(t, "loop");
+    s.poll();
+    s.request(req::CreateNode{"toggle", {0, 0}}, Pending{});
+    s.poll();
+    REQUIRE(s.snapshot.nodes.size() == 1);
+    const NodeId id = s.snapshot.nodes[0].id;
+    // two moves before any answer: the view has the last at once, and keeps it through the diffs
+    s.req(req::MoveNodes{{{id, {10, 10}}}});
+    REQUIRE(s.snapshot.node(id)->pos == std::array<float, 2>{10, 10});
+    s.req(req::MoveNodes{{{id, {40, 50}}}});
+    REQUIRE(s.snapshot.node(id)->pos == std::array<float, 2>{40, 50});
+    s.poll();
+    REQUIRE(s.snapshot.node(id)->pos == std::array<float, 2>{40, 50});
+    // a new size, at once
+    s.req(req::SetAttr{id, "size", Value::list({Value::from(60.0), Value::from(60.0)})});
+    REQUIRE(s.snapshot.node(id)->attrs.contains("size"));
+    s.poll();
+    REQUIRE(s.snapshot.node(id)->attrs.contains("size"));
+    // a viewer's move is refused: the engine's place comes back
+    LoopbackTransport tv(w.hub, w.engine, 2, Role::Viewer);
+    Session v(tv, "loop");
+    v.poll();
+    v.req(req::MoveNodes{{{id, {300, 300}}}});
+    REQUIRE(v.snapshot.node(id)->pos == std::array<float, 2>{300, 300});
+    v.poll();
+    REQUIRE(v.snapshot.node(id)->pos == std::array<float, 2>{40, 50});
+}

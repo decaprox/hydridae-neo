@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <thread>
 
 extern char **environ;
@@ -446,8 +447,91 @@ parse_show(std::string_view out)
     return {rate, unit, chans};
 }
 
+std::vector<Choice> parse_supported(std::string_view out, std::string_view section)
+{
+    std::vector<Choice> got;
+    bool in = false;
+    for (const std::string &line : split(out, '\n')) {
+        if (!line.empty() && !std::isspace(static_cast<unsigned char>(line.front()))) {
+            in = trim(line) == section; // a heading
+            continue;
+        }
+        const std::string l = trim(line);
+        if (!in || l.empty())
+            continue;
+        const auto gap = l.find_first_of(" \t");
+        got.push_back(
+            {l.substr(0, gap), gap == std::string::npos ? std::string() : trim(l.substr(gap))});
+    }
+    return got;
+}
+
+namespace {
+
+/// What sigrok-cli supports here, asked once (the inspector asks on the scheduler thread: the
+/// answer is kept). Without sigrok-cli: the usual drivers and decoders.
+const std::pair<std::vector<Choice>, std::vector<Choice>> &supported()
+{
+    static std::once_flag once;
+    static std::pair<std::vector<Choice>, std::vector<Choice>> lists;
+    std::call_once(once, [] {
+        if (const auto r = run({"--list-supported"},
+                               std::chrono::steady_clock::now() + std::chrono::seconds(3));
+            r && r->status == 0) {
+            lists.first = parse_supported(r->out, "Supported hardware drivers:");
+            lists.second = parse_supported(r->out, "Supported protocol decoders:");
+        }
+        if (lists.first.empty())
+            lists.first = {{"demo", "Demo driver and pattern generator"},
+                           {"fx2lafw", "fx2lafw (Saleae Logic and clones)"},
+                           {"dreamsourcelab-dslogic", "DreamSourceLab DSLogic"}};
+        if (lists.second.empty())
+            lists.second = {{"i2c", "Inter-Integrated Circuit"},
+                            {"spi", "Serial Peripheral Interface"},
+                            {"uart", "Universal Asynchronous Receiver/Transmitter"},
+                            {"can", "Controller Area Network"},
+                            {"onewire_link", "1-Wire serial communication bus (link layer)"}};
+    });
+    return lists;
+}
+
+std::vector<Choice> plain(std::initializer_list<const char *> values)
+{
+    std::vector<Choice> out;
+    for (const char *v : values)
+        out.push_back({v, {}});
+    return out;
+}
+
+} // namespace
+
 void register_nodes(Registry &registry)
 {
+    // what the attributes may take, for the inspector (X-30)
+    registry.add_choices("sigrok.capture", "@driver", [] { return supported().first; });
+    registry.add_choices("sigrok.capture", "@decoder", [] {
+        // the pins come after the name: `i2c:scl=D0:sda=D1`
+        return supported().second;
+    });
+    registry.add_choices("sigrok.capture", "@samplerate", [] {
+        return plain({"10k", "20k", "50k", "100k", "200k", "500k", "1m", "2m", "4m", "5m", "10m",
+                      "20m", "25m", "50m", "100m", "200m", "400m"});
+    });
+    registry.add_choices("sigrok.capture", "@samples",
+                         [] { return plain({"1000", "10000", "100000", "1000000", "10000000"}); });
+    registry.add_choices("sigrok.capture", "@channels", [] {
+        return plain({"D0", "D0,D1", "D0,D1,D2,D3", "D0,D1,D2,D3,D4,D5,D6,D7",
+                      "D0,D1,D2,D3,D4,D5,D6,D7,D8,D9,D10,D11,D12,D13,D14,D15"});
+    });
+    registry.add_choices("sigrok.capture", "@trigger", [] {
+        return std::vector<Choice>{{"D0=r", "D0 rising"},
+                                   {"D0=f", "D0 falling"},
+                                   {"D0=e", "D0 either edge"},
+                                   {"D0=1", "D0 high"},
+                                   {"D0=0", "D0 low"}};
+    });
+    registry.add_choices("sigrok.capture", "@timeout",
+                         [] { return plain({"5", "10", "30", "60", "120"}); });
     NodeDoc cap("sigrok.capture", "device",
                 "Logic analyzer capture via sigrok-cli on bang. @driver (demo, "
                 "dreamsourcelab-dslogic, fx2lafw…) @channels D0,D1 @samplerate 1m @samples N "

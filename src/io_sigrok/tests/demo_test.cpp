@@ -30,6 +30,35 @@ TEST_CASE("annotation lines", "[sigrok]")
     REQUIRE(!parse_annotation("garbage"));
 }
 
+TEST_CASE("supported drivers and decoders, for the inspector's lists", "[sigrok]")
+{
+    const std::string out = "Supported hardware drivers:\n"
+                            "  demo                 Demo driver and pattern generator\n"
+                            "  arachnid-labs-re-load-pro Arachnid Labs Re:load Pro\n"
+                            "\n"
+                            "Supported input formats:\n"
+                            "  binary               Raw binary logic data\n"
+                            "\n"
+                            "Supported protocol decoders:\n"
+                            "  i2c                  Inter-Integrated Circuit\n";
+    const auto drivers = parse_supported(out, "Supported hardware drivers:");
+    REQUIRE(drivers.size() == 2);
+    REQUIRE(drivers[0] == Choice{"demo", "Demo driver and pattern generator"});
+    REQUIRE(drivers[1].value == "arachnid-labs-re-load-pro");
+    REQUIRE(parse_supported(out, "Supported protocol decoders:") ==
+            std::vector<Choice>{{"i2c", "Inter-Integrated Circuit"}});
+    // the registry offers them for the attributes of the node, with or without sigrok-cli
+    Registry r = registry();
+    const auto offered = r.choices("sigrok.capture");
+    const auto has = [&](const char *param) {
+        return std::ranges::any_of(
+            offered, [&](const ParamChoices &p) { return p.param == param && !p.items.empty(); });
+    };
+    REQUIRE(has("@driver"));
+    REQUIRE(has("@samplerate"));
+    REQUIRE(has("@decoder"));
+}
+
 TEST_CASE("show output", "[sigrok]")
 {
     const auto [rate, unit, chans] = parse_show("Samplerate: 1000000\nChannels: 3\n- D0: logic\n- "

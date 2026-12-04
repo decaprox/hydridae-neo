@@ -140,6 +140,8 @@ HY_EXPORT_PLUGIN("mine", "0.1.0", (Double, "mine.double", "mine", "Doubles a num
 
 Остаётся **подпроцессом** `sigrok-cli` (`HY_SIGROK_CLI` переопределяет путь): libsigrok — GPL и привязала бы весь бинарник; нет FFI и заголовков. Через `hy::sys::Subprocess` в потоке узла (захват не блокирует планировщик), результат — `NodeSender`.
 
+Инспектору (`ListChoices`, X-30) `sigrok.capture` предлагает варианты атрибутов: `@driver` и `@decoder` — разделы «Supported hardware drivers» и «Supported protocol decoders» вывода `sigrok-cli --list-supported` (спрашивается один раз за процесс, не дольше 3 с; без `sigrok-cli` — demo, fx2lafw, dreamsourcelab-dslogic и i2c, spi, uart, can, onewire_link), `@samplerate` (10k … 400m), `@samples`, `@channels` (D0 … D0–D15), `@trigger` (`D0=r|f|e|1|0`), `@timeout`.
+
 `sigrok.capture [@driver demo] [@conn …] [@channels D0,D1] [@samplerate 1m] [@samples 10000] [@trigger D0=r] [@config k=v:k=v] [@decoder i2c:scl=D0:sda=D1] [@annotations …] [@timeout 30]` по `Bang`:
 1. `sigrok-cli -d <driver>[:conn=<conn>] [-C ch,ch] --config samplerate=<rate>[:cfg…] --samples N [-t trigger] -o <tmp>/hy-sigrok-<pid>-<n>.sr`.
 2. `sigrok-cli -i <file> --show` → разбор: `Samplerate:` (Гц), `Logic unitsize:` (байт на сэмпл), строки `- имя: logic` (каналы).
