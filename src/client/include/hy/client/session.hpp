@@ -52,6 +52,10 @@ struct Pending
     /// Select: connect this outlet to inlet 0 of the new node once it is there and has an inlet
     /// (autopatch, as in Pd).
     std::optional<PortRef> connect_from{};
+    /// Select: also connect outlet 0 of the new node to this inlet, and take this connection out
+    /// once the new node is wired in its place (an object put into a wire).
+    std::optional<PortRef> connect_to{};
+    std::optional<std::pair<PortRef, PortRef>> unwire{};
     friend bool operator==(const Pending &, const Pending &) = default;
 };
 
@@ -214,7 +218,16 @@ private:
     std::map<protocol::ReqId, std::vector<Local>> local_before_; // the engine's, to restore
 
     std::uint64_t revision_ = 0;
-    std::optional<std::pair<PortRef, NodeId>> autopatch_; // waiting for the new node to arrive
+    /// A new node to wire once it arrives: from an outlet to its inlet 0, from its outlet 0 to an
+    /// inlet, and a connection it replaces.
+    struct Wiring
+    {
+        std::optional<PortRef> from;
+        NodeId node;
+        std::optional<PortRef> to;
+        std::optional<std::pair<PortRef, PortRef>> unwire;
+    };
+    std::optional<Wiring> autopatch_;
     std::uint64_t structure_revision_ = 0;
     std::set<NodeId> changed_widgets_;
     Transport *transport_;

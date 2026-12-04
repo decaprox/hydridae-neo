@@ -221,13 +221,19 @@ std::optional<std::string> Session::poll(Clock::time_point now)
         {
             if (!s.autopatch_)
                 return;
-            const auto [from, node] = *s.autopatch_;
-            const NodeView *n = s.snapshot.node(node);
+            const Session::Wiring a = *s.autopatch_;
+            const NodeView *n = s.snapshot.node(a.node);
             if (!n)
                 return; // not yet
             s.autopatch_.reset();
-            if (!n->ports.inlets.empty() && s.snapshot.node(from.node))
-                s.req(req::Connect{from, PortRef{node, 0}});
+            const bool in = a.from && !n->ports.inlets.empty() && s.snapshot.node(a.from->node);
+            const bool out = a.to && !n->ports.outlets.empty() && s.snapshot.node(a.to->node);
+            if (a.unwire && (in || out)) // put into a wire: the old one goes
+                s.req(req::Disconnect{a.unwire->first, a.unwire->second});
+            if (in)
+                s.req(req::Connect{*a.from, PortRef{a.node, 0}});
+            if (out)
+                s.req(req::Connect{PortRef{a.node, 0}, *a.to});
         }
     } autopatch{*this};
     while (auto ev = transport_->poll()) {
@@ -363,8 +369,9 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     } else if (const auto *c = std::get_if<res::Created>(&result)) {
         if (pending.kind == Pending::Kind::Select) {
             select = std::vector<NodeId>{c->node};
-            if (pending.connect_from)
-                autopatch_ = std::pair{*pending.connect_from, c->node};
+            if (pending.connect_from || pending.connect_to)
+                autopatch_ =
+                    Wiring{pending.connect_from, c->node, pending.connect_to, pending.unwire};
         } else if (pending.kind == Pending::Kind::OnPanel) {
             select = std::vector<NodeId>{c->node};
             place_on_panel(c->node, pending.size);

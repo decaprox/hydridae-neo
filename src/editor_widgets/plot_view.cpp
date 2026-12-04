@@ -30,6 +30,12 @@ std::map<NodeId, PlotFrame> &frames()
     return f;
 }
 
+std::map<NodeId, QRectF> &bands()
+{
+    static std::map<NodeId, QRectF> b;
+    return b;
+}
+
 } // namespace
 
 bool is_plot(const protocol::NodeView &n)
@@ -60,6 +66,31 @@ std::optional<PlotFrame> plot_frame(NodeId node)
 {
     const auto it = frames().find(node);
     return it == frames().end() ? std::nullopt : std::optional(it->second);
+}
+
+std::optional<QRectF> plot_band(NodeId node)
+{
+    const auto it = bands().find(node);
+    return it == bands().end() ? std::nullopt : std::optional(it->second);
+}
+
+PlotRange framed(const PlotFrame &f, const QRectF &band)
+{
+    const QRectF b = band.normalized().intersected(f.plot);
+    PlotRange r = f.shown;
+    const auto xv = [&](double px) {
+        return f.shown.x0 +
+               (px - f.plot.left()) / std::max(1.0, f.plot.width()) * (f.shown.x1 - f.shown.x0);
+    };
+    const auto yv = [&](double py) {
+        return f.shown.y0 +
+               (f.plot.bottom() - py) / std::max(1.0, f.plot.height()) * (f.shown.y1 - f.shown.y0);
+    };
+    if (b.width() >= 6)
+        r.x0 = xv(b.left()), r.x1 = xv(b.right());
+    if (b.height() >= 6)
+        r.y0 = yv(b.bottom()), r.y1 = yv(b.top());
+    return r;
 }
 
 PlotRange zoomed(const PlotFrame &f, QPointF at, double steps, bool x, bool y)
@@ -104,28 +135,55 @@ bool PlotGestures::wheel(NodeId node, QPointF pos, double steps, bool ctrl, bool
     return true;
 }
 
+bool PlotGestures::scroll(NodeId node, QPointF pos, QPointF by)
+{
+    const auto f = plot_frame(node);
+    if (!f || !f->plot.contains(pos))
+        return false;
+    // the fingers move the data, as a drag would
+    set_plot_range(node, panned(*f, f->shown, by));
+    return true;
+}
+
+bool PlotGestures::pinch(NodeId node, QPointF pos, double factor)
+{
+    const auto f = plot_frame(node);
+    if (!f || !f->plot.contains(pos) || factor <= -1)
+        return false;
+    // a step of the wheel is 80 %: a pinch of `factor` is that many steps
+    set_plot_range(node, zoomed(*f, pos, std::log(1 + factor) / -std::log(0.8), true, true));
+    return true;
+}
+
 void PlotGestures::press(NodeId node, QPointF pos)
 {
     const auto f = plot_frame(node);
-    if (!f)
+    if (!f || !f->plot.contains(pos))
         return;
     node_ = node;
     from_ = pos;
-    start_ = plot_range(node).value_or(f->shown);
+    bands().insert_or_assign(node, QRectF(pos, pos));
 }
 
 bool PlotGestures::move(QPointF pos)
 {
     if (!node_)
         return false;
-    if (const auto f = plot_frame(*node_))
-        set_plot_range(*node_, panned(*f, start_, pos - from_));
+    bands().insert_or_assign(*node_, QRectF(from_, pos).normalized());
     return true;
 }
 
 bool PlotGestures::release()
 {
-    return std::exchange(node_, std::nullopt).has_value();
+    if (!node_)
+        return false;
+    const NodeId node = *std::exchange(node_, std::nullopt);
+    const auto band = plot_band(node);
+    bands().erase(node);
+    const auto f = plot_frame(node);
+    if (band && f && (band->width() >= 6 || band->height() >= 6))
+        set_plot_range(node, framed(*f, *band));
+    return true;
 }
 
 namespace {

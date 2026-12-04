@@ -8,7 +8,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcessEnvironment>
-#include <QSignalBlocker>
 #include <QStandardPaths>
 
 namespace hy::editor_widgets {
@@ -84,7 +83,7 @@ void PythonLsp::start()
 {
     started_ = true;
     // the engine's own server when it has one: its Python, its venv, its packages (X-34)
-    if (engine_allowed_ && remote_ && !remote_->lsp_refused && remote_->supports_panel_batch()) {
+    if (remote_ && !remote_->lsp_refused && remote_->supports_panel_batch()) {
         remote_active_ = true;
         server_ = QStringLiteral("on the engine");
         send_initialize();
@@ -112,8 +111,6 @@ void PythonLsp::start()
 
     if (const QString own = env.value(QStringLiteral("HY_PYTHON_LSP")); !own.isEmpty())
         candidates_.push_back(QProcess::splitCommand(own));
-    else if (!command_.trimmed().isEmpty())
-        candidates_.push_back(QProcess::splitCommand(command_));
     for (const char *name : {"pylsp", "jedi-language-server"})
         if (const QString p = QStandardPaths::findExecutable(QString::fromLatin1(name));
             !p.isEmpty())
@@ -167,35 +164,6 @@ void PythonLsp::send(const QJsonObject &message)
         return;
     }
     proc_.write("Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
-}
-
-void PythonLsp::configure(const QString &command, bool engine_allowed)
-{
-    if (command == command_ && engine_allowed == engine_allowed_)
-        return;
-    command_ = command;
-    engine_allowed_ = engine_allowed;
-    restart();
-}
-
-void PythonLsp::restart()
-{
-    if (proc_.state() != QProcess::NotRunning) { // quietly: its end is not a failure to report
-        const QSignalBlocker quiet(&proc_);
-        proc_.kill();
-        proc_.waitForFinished(500);
-    }
-    remote_active_ = false;
-    started_ = ready_ = failed_ = false;
-    candidates_.clear();
-    buffer_.clear();
-    server_.clear();
-    pending_.reset();
-    hover_pending_.reset();
-    hover_done_ = nullptr;
-    version_ = 0; // the new server has opened no document yet
-    if (auto done = std::exchange(done_, nullptr))
-        done({});
 }
 
 void PythonLsp::set_remote(client::Session *session)

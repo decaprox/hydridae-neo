@@ -49,12 +49,6 @@ struct Settings
     /// The main window: where and how big, maximized (Qt's saved geometry, base64). A new
     /// optional key, written last and only when not empty.
     std::string window;
-    /// The language server the editor starts itself for completion (a command line; empty: the
-    /// usual ones). A new optional key, written only when not empty.
-    std::string lsp_command;
-    /// Complete with the language server on the engine's machine when it has one (else always
-    /// with the editor's own). A new optional key, written only when false.
-    bool engine_completion = true;
 
     /// `$XDG_CONFIG_HOME/hydridae/editor.json`; `~/.config` when the variable is empty or relative.
     static std::filesystem::path default_path();

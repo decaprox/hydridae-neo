@@ -1,8 +1,9 @@
 // Zoom and pan of the line plots (`chart`, `plot`, `xy`) as in matplotlib (X-37; owner,
-// 2026-12-04): the wheel zooms about the pointer (Ctrl: only the time/x axis, Shift: only y), a
-// drag with the left button pans, a double click goes back to following the data. Where the user
-// looks is kept per node, for the patch and the panel alike; nothing goes to the engine. The menu
-// (right button) resets the view and saves a chart's data as CSV, with or without timestamps.
+// 2026-12-04): a mouse wheel zooms about the pointer (Ctrl: only the time/x axis, Shift: only y),
+// two fingers on a touchpad pan and a pinch zooms, a drag with the left button frames the part to
+// look at closer, the middle button goes back to following the data. Where the user looks is
+// kept per node, for the patch and the panel alike; nothing goes to the engine. The menu (right
+// button) resets the view and saves a chart's data as CSV, with or without timestamps.
 #pragma once
 
 #include <optional>
@@ -36,11 +37,16 @@ struct PlotFrame
 };
 void note_plot_frame(NodeId node, const PlotFrame &frame);
 std::optional<PlotFrame> plot_frame(NodeId node);
+/// The frame being drawn with the left button over a plot (the drawing shows it).
+std::optional<QRectF> plot_band(NodeId node);
 
 /// The range after a wheel turn of `steps` (positive: in) about `at`.
 PlotRange zoomed(const PlotFrame &f, QPointF at, double steps, bool x, bool y);
 /// The range after a drag by `by` pixels from `start`.
 PlotRange panned(const PlotFrame &f, const PlotRange &start, QPointF by);
+/// The range inside `band` (pixels of the view); a band thinner than 6 px on a side keeps that
+/// axis as it was.
+PlotRange framed(const PlotFrame &f, const QRectF &band);
 
 /// The gestures of one view.
 class PlotGestures
@@ -48,17 +54,21 @@ class PlotGestures
 public:
     /// True when the wheel was over a plot that was drawn: it zoomed.
     bool wheel(NodeId node, QPointF pos, double steps, bool ctrl, bool shift);
-    /// A press of the left button on a plot: a pan starts.
+    /// Two fingers on a touchpad moved by `by` pixels over a plot: it pans.
+    bool scroll(NodeId node, QPointF pos, QPointF by);
+    /// A pinch by `factor` (0.1: 10 % closer) about `pos`.
+    bool pinch(NodeId node, QPointF pos, double factor);
+    /// A press of the left button on a plot: a frame starts.
     void press(NodeId node, QPointF pos);
-    /// True while a pan goes on (the view repaints).
+    /// True while a frame is drawn (the view repaints).
     bool move(QPointF pos);
+    /// The frame ends: the plot shows what is inside.
     bool release();
     bool active() const noexcept { return node_.has_value(); }
 
 private:
     std::optional<NodeId> node_;
     QPointF from_;
-    PlotRange start_{};
 };
 
 /// The menu of a plot at `global`: Reset view; for a chart, Save data as CSV… with or without

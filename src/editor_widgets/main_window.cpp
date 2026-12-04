@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShortcut>
+#include <QStyleHints>
 #include <QTime>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -89,6 +90,11 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [](Qt::ApplicationState st) {
         if (st != Qt::ApplicationActive)
             QToolTip::hideText();
+    });
+    // "System" follows the desktop when it changes its scheme
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+        if (settings_.theme == "System")
+            apply_theme();
     });
     connect(qApp, &QApplication::focusChanged, this,
             [](QWidget *, QWidget *) { QToolTip::hideText(); });
@@ -215,11 +221,9 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     marks_.clear();
     shell_->log_mark()->set_lines({});
     inspector_ = new InspectorView(*editor_, inspector_scroll_);
-    inspector_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
-    if (!lsp_) {
+    inspector_->set_look(Look::of(theme()));
+    if (!lsp_)
         lsp_ = new PythonLsp(this);
-        lsp_->configure(QString::fromStdString(settings_.lsp_command), settings_.engine_completion);
-    }
     lsp_->set_remote(session_.get()); // completion by the engine's own server when it has one
     inspector_->set_lsp(lsp_);
     connect(inspector_, &InspectorView::expand_code, this, [this] { open_code_overlay(); });
@@ -463,7 +467,7 @@ QString MainWindow::ask_path(bool saving)
     if (!session_)
         return {};
     FileDialog dlg(*session_, saving, this);
-    dlg.set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+    dlg.set_look(Look::of(theme()));
     dlg.set_bookmarks(settings_.bookmarks);
     dlg.set_recent(settings_.recent_dirs);
     // where the last patch was opened from or saved to (kept in editor.json); else the folder of
@@ -517,16 +521,12 @@ void MainWindow::apply_settings(const editor::Settings &s)
     settings_.name = s.name;
     settings_.theme = s.theme;
     settings_.scale = s.scale;
-    settings_.lsp_command = s.lsp_command;
-    settings_.engine_completion = s.engine_completion;
     if (name_edit_)
         name_edit_->setText(QString::fromStdString(settings_.client_name()));
     if (scale)
         apply_scale();
     if (theme)
         apply_theme();
-    if (lsp_)
-        lsp_->configure(QString::fromStdString(settings_.lsp_command), settings_.engine_completion);
     if (persist_)
         settings_.save(Settings::default_path());
     update_menus();
@@ -577,7 +577,7 @@ void MainWindow::open_code_overlay()
         return;
     if (!code_overlay_) {
         code_overlay_ = new CodeOverlay(shell_);
-        code_overlay_->set_look(Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark));
+        code_overlay_->set_look(Look::of(theme()));
     }
     const NodeId id = n->id;
     // back into the inspector with what was typed; applied only by Ctrl+Enter (as there)
@@ -606,9 +606,21 @@ void MainWindow::open_code_overlay()
     code_overlay_->editor()->setReadOnly(!editor_->free());
 }
 
+Theme MainWindow::theme() const
+{
+    if (settings_.theme == "Light")
+        return Theme::Light;
+    // System: the scheme of the desktop (owner, 2026-12-04); one that does not say (no portal)
+    // is taken as light, as most are
+    if (settings_.theme == "System")
+        return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? Theme::Dark
+                                                                                     : Theme::Light;
+    return Theme::Dark;
+}
+
 void MainWindow::apply_theme()
 {
-    const Theme t = settings_.theme == "Light" ? Theme::Light : Theme::Dark;
+    const Theme t = theme();
     const Look look = Look::of(t);
     install_app_style(look);
     qApp->setStyleSheet(app_stylesheet(look, settings_.scale));
@@ -793,7 +805,7 @@ void MainWindow::update_console()
         return;
     // the session keeps at most 1000 lines; print what is new
     const auto &logs = session_->logs;
-    const Look look = Look::of(settings_.theme == "Light" ? Theme::Light : Theme::Dark);
+    const Look look = Look::of(theme());
     if (logged_ > logs.size())
         logged_ = 0;
     const bool any_new = logged_ < logs.size();

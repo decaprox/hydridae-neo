@@ -227,13 +227,21 @@ void icon_table(Pen &k)
     k.p.drawLine(QPointF(3, 17), QPointF(25, 17));
     k.p.drawLine(QPointF(11, 5), QPointF(11, 23));
 }
+// a console: lines that came in, each after a prompt, the newest with a cursor
 void icon_textlog(Pen &k)
 {
     k.stroke(1.4);
     k.p.drawRoundedRect(QRectF(3, 4, 22, 20), 2, 2);
-    k.faint(1.6);
-    for (int i = 0; i < 4; ++i)
-        k.p.drawLine(QPointF(7, 8.5 + i * 4.2), QPointF(i % 2 ? 17 : 21, 8.5 + i * 4.2));
+    for (int i = 0; i < 3; ++i) {
+        const double y = 9 + i * 5;
+        k.stroke(1.2);
+        k.p.drawPolyline(QPolygonF({{6.5, y - 1.6}, {8.5, y}, {6.5, y + 1.6}})); // ">"
+        k.faint(1.6);
+        if (i < 2)
+            k.p.drawLine(QPointF(11, y), QPointF(i == 0 ? 21 : 18, y));
+    }
+    k.fill(k.accent); // the cursor of the newest line
+    k.p.drawRect(QRectF(11, 17.2, 3, 3.6));
 }
 void icon_logic(Pen &k)
 {
@@ -271,15 +279,17 @@ void icon_scope(Pen &k)
     k.p.setBrush(Qt::NoBrush);
     k.p.drawPath(wave);
 }
+// a sheet with its corner folded down: a heading and text
 void icon_note(Pen &k)
 {
     k.stroke(1.4);
-    k.p.drawRoundedRect(QRectF(4, 3, 20, 22), 2, 2);
+    k.p.drawPolygon(QPolygonF({{5, 3}, {18, 3}, {23, 8}, {23, 25}, {5, 25}}));
+    k.p.drawPolyline(QPolygonF({{18, 3}, {18, 8}, {23, 8}}));   // the fold
     k.p.setPen(QPen(k.accent, 2, Qt::SolidLine, Qt::RoundCap)); // a heading, then the text
-    k.p.drawLine(QPointF(8, 8), QPointF(15, 8));
+    k.p.drawLine(QPointF(8.5, 9), QPointF(14, 9));
     k.faint(1.6);
     for (int i = 0; i < 3; ++i)
-        k.p.drawLine(QPointF(8, 13 + i * 4), QPointF(i == 2 ? 15 : 20, 13 + i * 4));
+        k.p.drawLine(QPointF(8.5, 14 + i * 3.8), QPointF(i == 2 ? 15 : 19.5, 14 + i * 3.8));
 }
 void icon_unknown(Pen &k)
 {

@@ -151,6 +151,8 @@ private:
     void add_from_palette(const QString &type);
     void show_connect_page(const QString &error);
     void apply_theme();
+    /// The theme to draw with: Dark, Light, or the desktop's scheme for "System".
+    editor::Theme theme() const;
     void open_code_overlay();
     void picture_parent();
     void update_inset();

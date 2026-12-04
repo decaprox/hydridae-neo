@@ -65,12 +65,6 @@ public:
     void poll();
     /// Whether the server in use runs on the engine's machine.
     bool remote() const noexcept { return remote_active_; }
-    /// The editor's settings: a server of the user's to start here (a command line, tried first;
-    /// `$HY_PYTHON_LSP` still wins), and whether the engine's server may be used. A change stops
-    /// the server in use: the next request starts the right one.
-    void configure(const QString &command, bool engine_allowed);
-    QString command() const { return command_; }
-    bool engine_allowed() const noexcept { return engine_allowed_; }
 
 private:
     void start();
@@ -82,12 +76,9 @@ private:
     void on_output();
     void on_message(const QJsonObject &message);
     void flush_pending();
-    void restart();
 
     QProcess proc_;
     client::Session *remote_ = nullptr;
-    QString command_;
-    bool engine_allowed_ = true;
     bool remote_active_ = false;
     QTemporaryDir sdk_dir_;
     QString server_;

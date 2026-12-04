@@ -69,20 +69,20 @@ void CodeOverlay::open(const QString &text, int cursor, bool python, PythonLsp *
     c.setPosition(std::clamp(cursor, 0, static_cast<int>(text.size())));
     edit_->setTextCursor(c);
     edit_->installEventFilter(this);
-    lay->addWidget(edit_, 3);
+    lay->addWidget(edit_, 5);
     if (lsp_) { // the docstring of what is under the cursor, on the right
         doc_ = new QTextBrowser(frame_);
         doc_->setObjectName(QStringLiteral("codedoc"));
         doc_->setFrameShape(QFrame::NoFrame);
         doc_->setOpenLinks(false);
         QFont small = mono;
-        small.setPixelSize(12);
+        small.setPixelSize(11);
         doc_->setFont(small);
         doc_->setStyleSheet(
             QStringLiteral("#codedoc { background: %1; color: %2; border-left: 1px "
                            "solid %3; padding-left: 8px; }")
                 .arg(qc(look_.panel).name(), qc(look_.text).name(), qc(look_.border).name()));
-        lay->addWidget(doc_, 2);
+        lay->addWidget(doc_, 4);
         show_doc({});
         connect(edit_, &QPlainTextEdit::cursorPositionChanged, this,
                 [this] { doc_timer_.start(); });
@@ -146,37 +146,38 @@ void CodeOverlay::show_guide()
         return;
     doc_->setProperty("has_doc", false);
     const QString dim = qc(look_.dim).name(), ink = qc(look_.text).name();
+    // dense, so that it fits the column without scrolling: a heading, an example, then a line for
+    // each thing a node can do
     doc_->setHtml(
         QStringLiteral(
-            "<div style='color:%1'>"
-            "<p><b style='color:%2'>Python in Hydridae</b></p>"
-            "<p><code style='color:%2'>def fire(x, y):</code><br>the parameters are the inlets: "
-            "the first is hot (a message there calls <code>fire</code>), the others cold (they "
-            "keep the last value)</p>"
-            "<p><code style='color:%2'>return v</code> sends <code>v</code> from outlet 0; "
-            "<code>None</code> sends nothing</p>"
-            "<p><code style='color:%2'>emit(n, v)</code> sends from outlet <code>n</code> "
-            "(<code>@out N</code>: N outlets)</p>"
-            "<p><code style='color:%2'>setup()</code> runs once at the start, "
-            "<code style='color:%2'>on_timer(token)</code> after "
-            "<code style='color:%2'>schedule(ms, token)</code></p>"
-            "<p><code style='color:%2'>state</code> a dict kept between calls; "
-            "<code style='color:%2'>args</code>, <code style='color:%2'>attrs</code> the "
-            "arguments and attributes of the node</p>"
-            "<p><code style='color:%2'>post(…)</code>, <code>print(…)</code> write to the log, "
-            "<code style='color:%2'>error(msg)</code> marks the node; "
-            "<code style='color:%2'>now()</code> the logical time in seconds, "
-            "<code style='color:%2'>inlet()</code> the inlet that fired</p>"
-            "<p><code style='color:%2'>bang</code>, <code style='color:%2'>Quantity(v, "
-            "unit)</code>, <code style='color:%2'>Waveform(samples, dt)</code> — the values of "
-            "the patch; arrays come as NumPy arrays when NumPy is there</p>"
-            "<p><code style='color:%2'>@async</code> runs the node on the Python thread, so a "
-            "slow call does not hold the patch</p>"
-            "<p>Packages come from the engine's venv (Settings → Engine). A node type of your own: "
-            "a <code>.py</code> file in a library folder, a class "
-            "<code style='color:%2'>@hydridae.node</code> over <code>hydridae.Node</code>.</p>"
-            "<p>The docstring of a function or class under the cursor shows here.</p>"
-            "</div>")
+            "<style>p{margin:0 0 5px 0} code{color:%2} pre{margin:2px 0 6px 0;color:%2} "
+            "b{color:%2}</style><div style='color:%1'>"
+            "<p><b>Python in Hydridae</b></p>"
+            "<pre>def setup(): state['n'] = 0\ndef fire(x, k=2):\n    state['n'] += 1\n"
+            "    return x * k</pre>"
+            "<p><b>Inlets</b> — the parameters of <code>fire</code>: the first hot (a message "
+            "calls it), the others cold (they keep the last value; one with a default may stay "
+            "unconnected).</p>"
+            "<p><b>Outlets</b> — <code>return v</code> sends from outlet 0 (<code>None</code>: "
+            "nothing); <code>emit(n, v)</code> from outlet <code>n</code>, any number of times; "
+            "<code>@out N</code>: N outlets.</p>"
+            "<p><b>Time</b> — <code>setup()</code> once at the start; <code>schedule(ms, "
+            "token)</code> calls <code>on_timer(token)</code> later; <code>now()</code> logical "
+            "time, s; <code>inlet()</code> the inlet that fired.</p>"
+            "<p><b>Data</b> — <code>state</code> a dict kept between calls; <code>args</code>, "
+            "<code>attrs</code> the arguments and @attributes of the box.</p>"
+            "<p><b>Values</b> — numbers, strings, lists, dicts, <code>bang</code>, "
+            "<code>Quantity(v, unit)</code>, <code>Waveform(samples, dt)</code>; arrays come as "
+            "NumPy arrays when NumPy is there.</p>"
+            "<p><b>Messages</b> — <code>print</code>, <code>post</code> to the log; "
+            "<code>error(msg)</code> marks the node; an exception: its last line on the node, "
+            "the traceback in the log.</p>"
+            "<p><b>Slow work</b> — <code>@async</code> runs the node on the Python thread; a "
+            "call over the engine's timeout is stopped.</p>"
+            "<p><b>Packages</b> — from the engine's venv (Settings → Engine). Types of your own: "
+            "a <code>.py</code> file in a library folder, <code>@hydridae.node</code> "
+            "classes.</p>"
+            "<p>On a name: its docstring here.</p></div>")
             .arg(dim, ink));
 }
 
@@ -226,7 +227,9 @@ bool CodeOverlay::eventFilter(QObject *o, QEvent *e)
         place();
     if (o == edit_ && e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
-        if (k->key() == Qt::Key_Escape) {
+        if (k->key() == Qt::Key_Escape) { // done: what was typed is applied (owner, 2026-12-04)
+            if (on_apply)
+                on_apply(edit_->toPlainText());
             close_back();
             return true;
         }

@@ -913,21 +913,15 @@ SettingsDialog::SettingsDialog(const editor::Settings &settings, client::Session
     scale_->setCurrentIndex(
         std::max(0, scale_->findData(static_cast<int>(settings.scale * 100 + 0.5))));
     ef->addRow(QStringLiteral("Scale"), scale_);
-    engine_completion_ = new QCheckBox(
-        QStringLiteral("Complete Python with the engine's language server when it has one"), ed);
-    engine_completion_->setChecked(settings.engine_completion);
-    ef->addRow(QStringLiteral("Completion"), engine_completion_);
-    lsp_ = new QLineEdit(QString::fromStdString(settings.lsp_command), ed);
-    lsp_->setObjectName(QStringLiteral("field"));
-    lsp_->setPlaceholderText(QStringLiteral("pylsp, jedi-language-server, python3 with jedi"));
-    ef->addRow(QStringLiteral("Language server"), lsp_);
+    // completion: the engine's language server (X-34), the editor's own only when the engine
+    // runs none; nothing to set here (owner, 2026-12-04)
     auto *lsp_note =
-        new QLabel(QStringLiteral("the editor's own, a command line; now: %1")
+        new QLabel(QStringLiteral("Python is completed by the engine's language server; now: %1")
                        .arg(lsp_server.isEmpty() ? QStringLiteral("none started yet") : lsp_server),
                    ed);
     lsp_note->setObjectName(QStringLiteral("weak"));
     lsp_note->setWordWrap(true);
-    ef->addRow(QString(), lsp_note);
+    ef->addRow(QStringLiteral("Completion"), lsp_note);
     tabs->addTab(ed, QStringLiteral("Editor"));
 
     // --- the engine, on its machine (X-35)
@@ -998,8 +992,6 @@ editor::Settings SettingsDialog::settings() const
     s.name = name_->text().trimmed().toStdString();
     s.theme = theme_->currentText().toStdString();
     s.scale = scale_->currentData().toInt() / 100.0;
-    s.lsp_command = lsp_->text().trimmed().toStdString();
-    s.engine_completion = engine_completion_->isChecked();
     return s;
 }
 

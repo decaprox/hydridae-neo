@@ -64,6 +64,9 @@ public:
     std::optional<Vec2> autopatch_place() const;
     /// `autopatch`: with one node selected that has an outlet, the new one goes under it and is
     /// connected (see `autopatch_place`); otherwise, and without it, it goes to `patch_pos`.
+    /// A new object put into a connection: wired from its outlet to the new inlet 0, from the new
+    /// outlet 0 to its inlet; the connection goes.
+    bool insert_object(const std::string &text, Vec2 patch_pos, std::pair<PortRef, PortRef> wire);
     bool add_object(const std::string &text, Vec2 patch_pos, bool autopatch = false);
     /// A click in the palette: the middle of the visible area, shifted by the number added so far.
     /// `at`: the screen position of the mouse when it is over the canvas; the object goes right

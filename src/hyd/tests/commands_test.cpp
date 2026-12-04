@@ -118,7 +118,7 @@ TEST_CASE("list-nodes groups by category and filters", "[hyd][cli]")
     REQUIRE(all.contains("\n[math]\n"));
     REQUIRE(all.contains("\n[ui]\n"));
     REQUIRE(all.contains("  toggle (tgl)\n      On/off switch."));
-    REQUIRE(all.contains("  chart [series=1]\n"));
+    REQUIRE(all.contains("  chart [series=1] [@keep span|all]\n"));
 
     const std::string ui = list_nodes(reg, "ui");
     REQUIRE(ui.contains("[ui]"));

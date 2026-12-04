@@ -16,6 +16,7 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTimer>
@@ -167,8 +168,6 @@ void PatchView::refresh()
     update_align_bar();
     if (canvas_.note_edit && !note_)
         open_note_editor();
-    if (const auto id = std::exchange(canvas_.code_edit, std::nullopt))
-        Q_EMIT code_requested(*id);
     if (canvas_.number_edit && !number_)
         open_number_editor();
     update();
@@ -322,13 +321,18 @@ void PatchView::draw_connections(QPainter &p)
         *ed_, moving ? std::set<NodeId>(ed_->selection) : std::set<NodeId>{},
         moving ? Vec2{canvas_.move_offset().x * z, canvas_.move_offset().y * z} : Vec2{},
         canvas_.resizing());
+    // the wire whose end is being pulled elsewhere is not drawn where it was
+    auto shown = layout;
+    if (const auto &rw = canvas_.drag.rewire; rw && canvas_.drag.kind == Drag::Kind::Connect)
+        std::erase_if(
+            shown, [&](const ConnLayout &l) { return std::pair{l.conn->from, l.conn->to} == *rw; });
     std::vector<std::vector<Vec2>> routes;
-    routes.reserve(layout.size());
-    for (const ConnLayout &l : layout)
+    routes.reserve(shown.size());
+    for (const ConnLayout &l : shown)
         routes.push_back(l.path);
     const auto hops = wire_hops(routes); // a level run passes over an upright one
     std::size_t index = 0;
-    for (const ConnLayout &l : layout) {
+    for (const ConnLayout &l : shown) {
         const std::vector<Hop> &over = hops[index++];
         if (!l.path.empty()) { // a wire outside the repainted area is not drawn
             float x0 = l.path[0].x, x1 = x0, y0 = l.path[0].y, y1 = y0;
@@ -687,6 +691,15 @@ QString PatchView::tooltip_at(QPointF pos) const
 
 bool PatchView::event(QEvent *e)
 {
+    if (e->type() == QEvent::NativeGesture && ed_->locked()) { // a pinch over a plot zooms it
+        auto *g = static_cast<QNativeGestureEvent *>(e);
+        if (g->gestureType() == Qt::ZoomNativeGesture)
+            if (const NodeView *n = plot_at(g->position());
+                n && plots_.pinch(n->id, g->position(), g->value())) {
+                update();
+                return true;
+            }
+    }
     if (e->type() == QEvent::ToolTip) {
         const auto *he = static_cast<QHelpEvent *>(e);
         const QString tip = tooltip_at(he->pos());
@@ -718,6 +731,11 @@ void PatchView::open_node(NodeId id)
     const NodeView *n = ed_->session().snapshot.node(id);
     if (!n)
         return;
+    if (is_plot(*n)) { // back to following the data
+        set_plot_range(id, std::nullopt);
+        update();
+        return;
+    }
     const bool py = n->ty == "py";
     ed_->select_only(id);
     if (py) {
@@ -744,9 +762,12 @@ void PatchView::mousePressEvent(QMouseEvent *e)
         close_note_editor(true);
     setFocus();
     middle_.reset();
-    if (e->button() == Qt::MiddleButton) // the middle button on code or a subpatch: open it
+    // the middle button on code or a subpatch opens it, on a plot it resets the zoom (a click;
+    // a drag pans the canvas)
+    if (e->button() == Qt::MiddleButton)
         if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
-            i && (ed_->nodes()[*i].ty == "py" || ed_->nodes()[*i].ty == "p"))
+            i && (ed_->nodes()[*i].ty == "py" || ed_->nodes()[*i].ty == "p" ||
+                  is_plot(ed_->nodes()[*i])))
             middle_ = std::pair{ed_->nodes()[*i].id, e->position()};
     if (const NodeView *n = plot_at(e->position())) { // a plot: its menu, its pan (X-37)
         if (e->button() == Qt::RightButton) {
@@ -775,10 +796,6 @@ void PatchView::mouseDoubleClickEvent(QMouseEvent *e)
         update();
         return;
     }
-    if (ed_->session().can_edit() && !ed_->locked())
-        if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
-            i && ed_->nodes()[*i].ty == "p")
-            Q_EMIT entering_subpatch(); // the parent can still be pictured
     canvas_.press(v2(e->position()), Button::Left, mods_of(e->modifiers()), true);
     refresh();
 }
@@ -852,11 +869,14 @@ void PatchView::wheelEvent(QWheelEvent *e)
     const float up_x =
         px.isNull() ? static_cast<float>(deg.x()) / 120.0f * 40.0f : static_cast<float>(px.x());
     const Mods m = mods_of(e->modifiers());
-    if (ed_->locked()) // over a plot in run mode the wheel zooms it (X-37)
-        if (const NodeView *n = plot_at(e->position());
-            n && plots_.wheel(n->id, e->position(), up_y / 40.0f, m.ctrl, m.shift)) {
-            update();
-            return;
+    if (ed_->locked()) // over a plot in run mode: a mouse wheel zooms, a touchpad pans (X-37)
+        if (const NodeView *n = plot_at(e->position())) {
+            const bool touchpad = !px.isNull() && !m.ctrl;
+            if (touchpad ? plots_.scroll(n->id, e->position(), QPointF(px))
+                         : plots_.wheel(n->id, e->position(), up_y / 40.0f, m.ctrl, m.shift)) {
+                update();
+                return;
+            }
         }
     // zoom in on "up"; the content follows the wheel when panning, so Canvas gets the opposite
     const Vec2 delta = m.ctrl ? Vec2{up_x, up_y} : Vec2{-up_x, -up_y};

@@ -62,7 +62,8 @@ public:
 
 protected:
     void contextMenuEvent(QContextMenuEvent *) override;
-    PlotGestures plots_; // zoom and pan of the plots outside Arrange (X-37)
+    bool event(QEvent *e) override; // a pinch over a plot
+    PlotGestures plots_;            // zoom and pan of the plots outside Arrange (X-37)
     /// The line plot under `pos` while the panel is operated (not arranged), or null.
     const protocol::NodeView *plot_at(QPointF pos) const;
     void paintEvent(QPaintEvent *) override;

@@ -1,9 +1,10 @@
 // The code of a node, edited large (06 §9): a double click on the code field of the inspector
 // opens it over the main window, in a frame without a title, not full screen, over a dimmed
-// backdrop. A click on the backdrop or Esc folds it back into the inspector with what was typed
-// (not applied); Ctrl+Enter applies. For Python, a column on the right shows the docstring of the
-// function or class under the cursor (asked of the language server; owner, 2026-12-04); on a
-// keyword, or before anything was found, a short guide to Python in Hydridae instead.
+// backdrop. Esc applies what was typed and folds it back; a click on the backdrop folds it back
+// with what was typed, not applied; Ctrl+Enter applies and stays. For Python, a column on the right
+// shows the docstring of the function or class under the cursor (asked of the language server;
+// owner, 2026-12-04); on a keyword, or before anything was found, a short guide to Python in
+// Hydridae instead.
 #pragma once
 
 #include <functional>

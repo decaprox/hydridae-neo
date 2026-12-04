@@ -155,6 +155,26 @@ TEST_CASE("valve passes messages only while it is open", "[ui]")
     REQUIRE(oo.take() == std::vector<Value>{I(5)});
 }
 
+TEST_CASE("a chart scrolls by default, keeps everything with @keep all", "[ui]")
+{
+    Harness hh = h();
+    const NodeId scroll = hh.add("chart @span 1");
+    const NodeId all = hh.add("chart @span 1 @keep all");
+    const auto count = [&](NodeId c) {
+        const auto d = hh.engine.export_data(c);
+        const ListPtr &series = *d->get_if<ListPtr>();
+        const ListPtr &tv = *(*series)[0].get_if<ListPtr>();
+        return (*tv)[1].get_if<Array>()->size();
+    };
+    for (int i = 0; i < 50; ++i) {
+        hh.send(scroll, 0, I(i));
+        hh.send(all, 0, I(i));
+        hh.engine.advance(std::chrono::milliseconds(100)); // five seconds in all
+    }
+    REQUIRE(count(scroll) < 20); // about the last 1.2 s
+    REQUIRE(count(all) == 50);
+}
+
 TEST_CASE("a chart gives every point it keeps for a file, the screen gets fewer", "[ui]")
 {
     Harness hh = h();

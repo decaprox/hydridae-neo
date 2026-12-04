@@ -62,6 +62,8 @@ struct BoxEdit
     Vec2 patch_pos;
     std::string initial;    // the text the editor starts with ("message " for a new message box)
     bool autopatch = false; // a new box from the keyboard: connected to the selected one
+    /// A new box put into this connection: wired between its ends, the connection goes.
+    std::optional<std::pair<PortRef, PortRef>> insert_into{};
 };
 
 struct Drag
@@ -76,6 +78,9 @@ struct Drag
     Vec2 view_offset;        // Pan: the offset when the gesture began
     bool from_inlet = false; // Connect: the wire is pulled from an inlet towards an outlet
     PortRef bend_to = {}; // Bend: the inlet of the connection being reshaped (`from` is its outlet)
+    /// Connect: one end of this connection was taken and is pulled elsewhere; let go on a port
+    /// it is wired there instead, let go anywhere else it is removed.
+    std::optional<std::pair<PortRef, PortRef>> rewire{};
 };
 
 /// The object a Max-style key creates under the mouse (`b` bang, `t` toggle, `c` note,
@@ -115,6 +120,8 @@ public:
     /// Set when the view should show a box editor; the view answers with `commit_box_edit` or
     /// `cancel_box_edit`.
     std::optional<BoxEdit> box_edit;
+    /// The connection whose route passes near `pos` (screen), if any.
+    std::optional<std::pair<PortRef, PortRef>> connection_at(Vec2 pos) const;
     /// Set when the view should show a number editor over a `number` widget (double click in run
     /// mode); the answer is `commit_number_edit`.
     std::optional<NodeId> number_edit;
@@ -122,9 +129,6 @@ public:
     /// Set when the view should edit a `note` in place (double click on it in edit mode); the
     /// answer is `commit_note_edit` with the Markdown, or `cancel_note_edit`.
     std::optional<NodeId> note_edit;
-    /// A double click on a `py` box: the view opens its code in the large editor (consumed
-    /// there); the text of the box is edited from the inspector or with Enter.
-    std::optional<NodeId> code_edit;
     void commit_note_edit(const std::string &markdown);
     void cancel_note_edit() { note_edit.reset(); }
     /// The port under the mouse, for the highlight and the tooltip.

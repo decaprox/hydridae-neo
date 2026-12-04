@@ -167,19 +167,18 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
     if (double_click && edit) {
         if (const auto i = hit_node(nodes, ed_->view, pos)) {
             const NodeView &n = nodes[*i];
-            if (n.ty == "p") {
-                ed_->select_only(n.id);
-                ed_->open_subpatch();
-            } else if (n.widget && *n.widget == "note") {
+            // `p` and `py` too: their text, as every box (owner, 2026-12-04); the middle button
+            // opens them (PatchView)
+            if (n.widget && *n.widget == "note") {
                 ed_->select_only(n.id); // a note is written in place, not as a line of text
                 note_edit = n.id;
-            } else if (n.ty == "py") {
-                ed_->select_only(n.id); // its code, large (owner, 2026-12-04)
-                code_edit = n.id;
             } else {
                 ed_->select_only(n.id);
                 box_edit = BoxEdit{n.id, ed_->view.to_patch(pos), {}};
             }
+        } else if (const auto wire = connection_at(pos)) { // into the wire (Pd, Max)
+            box_edit = BoxEdit{
+                std::nullopt, ed_->view.to_patch({pos.x - 10, pos.y - 10}), {}, false, *wire};
         } else {
             box_edit = BoxEdit{std::nullopt, ed_->view.to_patch(pos), {}};
         }
@@ -190,6 +189,27 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
         const NodeView *n = ed_->session().snapshot.node(*ed_->selection.begin());
         drag = {Drag::Kind::Resize, pos, pos, {}, n->id, widget_size(*n), {}};
         return;
+    }
+    if (ed_->free() && ed_->selected_connection) { // an end of the selected wire, pulled
+        for (const ConnLayout &l : layout_connections(*ed_)) {
+            if (std::pair{l.conn->from, l.conn->to} != *ed_->selected_connection)
+                continue;
+            const auto near = [&](Vec2 p) { return std::hypot(pos.x - p.x, pos.y - p.y) < 9; };
+            if (near(l.to) || near(l.from)) {
+                const bool at_inlet = near(l.to);
+                // the other end stays: the wire is pulled from it
+                drag = {Drag::Kind::Connect,
+                        pos,
+                        pos,
+                        at_inlet ? l.conn->from : l.conn->to,
+                        {},
+                        {},
+                        {},
+                        !at_inlet};
+                drag.rewire = std::pair{l.conn->from, l.conn->to};
+                return;
+            }
+        }
     }
     if (ed_->free()) {
         if (const auto port = hit_port(nodes, ed_->view, pos)) {
@@ -238,6 +258,14 @@ void Canvas::press(Vec2 pos, Button button, Mods mods, bool double_click)
     if (!mods.shift)
         ed_->clear_selection();
     drag = {Drag::Kind::Rubber, pos, pos, {}, {}, {}, {}};
+}
+
+std::optional<std::pair<PortRef, PortRef>> Canvas::connection_at(Vec2 pos) const
+{
+    for (const ConnLayout &l : layout_connections(*ed_))
+        if (distance_to_route(pos, l.path) <= conn_hit)
+            return std::pair{l.conn->from, l.conn->to};
+    return std::nullopt;
 }
 
 bool Canvas::begin_widget_gesture(Vec2 pos, bool double_click)
@@ -353,11 +381,23 @@ void Canvas::release(Vec2 pos, Button button)
     }
     case Drag::Kind::Connect: {
         const auto port = hit_port(ed_->nodes(), ed_->view, pos);
+        std::optional<std::pair<PortRef, PortRef>> made;
         if (port && port->is_outlet == d.from_inlet) { // the other end must be of the other kind
             const NodeView &other = ed_->nodes()[port->node_index];
             const PortRef there{other.id, static_cast<std::uint16_t>(port->port)};
             if (other.id != d.from.node)
-                d.from_inlet ? ed_->connect(there, d.from) : ed_->connect(d.from, there);
+                made = d.from_inlet ? std::pair{there, d.from} : std::pair{d.from, there};
+        }
+        if (d.rewire) { // an end of a wire was moved: elsewhere, or nowhere (it goes)
+            if (made == d.rewire)
+                break; // back where it was
+            ed_->disconnect(d.rewire->first, d.rewire->second);
+            ed_->selected_connection.reset();
+        }
+        if (made) {
+            ed_->connect(made->first, made->second);
+            if (d.rewire)
+                ed_->select_connection(made->first, made->second);
         }
         break;
     }
@@ -629,6 +669,17 @@ bool Canvas::key(Key k, Mods mods, Vec2 cursor)
     case Key::N:
         if (!free)
             return false;
+        if (ed_->selected_connection) // into the selected wire, at its middle
+            for (const ConnLayout &l : layout_connections(*ed_))
+                if (std::pair{l.conn->from, l.conn->to} == *ed_->selected_connection) {
+                    const Vec2 mid{(l.from.x + l.to.x) / 2 - 10, (l.from.y + l.to.y) / 2 - 10};
+                    box_edit = BoxEdit{std::nullopt,
+                                       ed_->view.to_patch(mid),
+                                       {},
+                                       false,
+                                       *ed_->selected_connection};
+                    return true;
+                }
         // the editor opens where the object will go: under the selected one (autopatch) or here
         box_edit = BoxEdit{
             std::nullopt, ed_->autopatch_place().value_or(ed_->view.to_patch(cursor)), {}, true};
@@ -689,6 +740,8 @@ void Canvas::commit_box_edit(const std::string &text)
         return;
     if (e->node)
         ed_->set_text(*e->node, text);
+    else if (e->insert_into)
+        ed_->insert_object(text, e->patch_pos, *e->insert_into);
     else
         ed_->add_object(text, {std::round(e->patch_pos.x), std::round(e->patch_pos.y)},
                         e->autopatch);

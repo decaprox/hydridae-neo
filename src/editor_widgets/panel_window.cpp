@@ -11,6 +11,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QShortcut>
 #include <QTimer>
@@ -463,12 +464,30 @@ void PanelView::wheelEvent(QWheelEvent *e)
     e->accept();
     if (const protocol::NodeView *n = plot_at(e->position())) {
         const QPoint px = e->pixelDelta();
-        const double steps =
-            px.isNull() ? e->angleDelta().y() / 120.0 : static_cast<double>(px.y()) / 40.0;
-        if (plots_.wheel(n->id, e->position(), steps, e->modifiers().testFlag(Qt::ControlModifier),
-                         e->modifiers().testFlag(Qt::ShiftModifier)))
+        const bool ctrl = e->modifiers().testFlag(Qt::ControlModifier);
+        const bool done = !px.isNull() && !ctrl // a touchpad pans
+                              ? plots_.scroll(n->id, e->position(), QPointF(px))
+                              : plots_.wheel(n->id, e->position(),
+                                             px.isNull() ? e->angleDelta().y() / 120.0
+                                                         : static_cast<double>(px.y()) / 40.0,
+                                             ctrl, e->modifiers().testFlag(Qt::ShiftModifier));
+        if (done)
             update();
     }
+}
+
+bool PanelView::event(QEvent *e)
+{
+    if (e->type() == QEvent::NativeGesture) { // a pinch over a plot zooms it (X-37)
+        auto *g = static_cast<QNativeGestureEvent *>(e);
+        if (g->gestureType() == Qt::ZoomNativeGesture)
+            if (const protocol::NodeView *n = plot_at(g->position());
+                n && plots_.pinch(n->id, g->position(), g->value())) {
+                update();
+                return true;
+            }
+    }
+    return QWidget::event(e);
 }
 
 QStringList PanelView::context_actions(const QPoint &pos) const
@@ -507,9 +526,16 @@ void PanelView::mousePressEvent(QMouseEvent *e)
         dying->deleteLater();
         pc_->number_edit.reset();
     }
-    if (const protocol::NodeView *n = plot_at(e->position()); n && e->button() == Qt::LeftButton) {
-        plots_.press(n->id, e->position()); // a drag pans the plot
-        return;
+    if (const protocol::NodeView *n = plot_at(e->position())) {
+        if (e->button() == Qt::LeftButton) {
+            plots_.press(n->id, e->position()); // a drag frames what to look at closer
+            return;
+        }
+        if (e->button() == Qt::MiddleButton) { // back to following the data
+            set_plot_range(n->id, std::nullopt);
+            update();
+            return;
+        }
     }
     pc_->press(v2(e->position()), e->button() == Qt::LeftButton, false,
                e->modifiers().testFlag(Qt::ShiftModifier));

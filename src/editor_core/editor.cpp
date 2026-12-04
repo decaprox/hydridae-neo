@@ -123,6 +123,19 @@ std::optional<Vec2> Editor::autopatch_place() const
     return Vec2{n->pos[0], std::round(n->pos[1] + r.h + 20)};
 }
 
+bool Editor::insert_object(const std::string &text, Vec2 patch_pos,
+                           std::pair<PortRef, PortRef> wire)
+{
+    if (!free())
+        return false;
+    client::Pending pending{client::Pending::Kind::Select};
+    pending.connect_from = wire.first;
+    pending.connect_to = wire.second;
+    pending.unwire = wire;
+    s_->request(req::CreateNode{text, {std::round(patch_pos.x), std::round(patch_pos.y)}}, pending);
+    return true;
+}
+
 bool Editor::add_object(const std::string &text, Vec2 patch_pos, bool autopatch)
 {
     if (!free())

@@ -184,8 +184,6 @@ public:
     QLineEdit *name_edit() noexcept { return name_; }
     QComboBox *theme_box() noexcept { return theme_; }
     QComboBox *scale_box() noexcept { return scale_; }
-    QLineEdit *lsp_edit() noexcept { return lsp_; }
-    QCheckBox *engine_completion_box() noexcept { return engine_completion_; }
     QLineEdit *venv_edit() noexcept { return venv_; }
     QSpinBox *timeout_box() noexcept { return timeout_; }
     QLineEdit *engine_lsp_edit() noexcept { return engine_lsp_; }
@@ -198,9 +196,8 @@ private:
 
     editor::Settings settings_;
     client::Session *session_;
-    QLineEdit *name_, *lsp_, *venv_, *engine_lsp_;
+    QLineEdit *name_, *venv_, *engine_lsp_;
     QComboBox *theme_, *scale_;
-    QCheckBox *engine_completion_;
     QSpinBox *timeout_;
     QLabel *engine_info_, *engine_state_;
     QPushButton *engine_apply_;

@@ -16,8 +16,10 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMimeData>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QStatusBar>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextBrowser>
@@ -448,6 +450,49 @@ private Q_SLOTS:
         const QStringList node = ask(QStringLiteral("hydridae.No"), 0, 11);
         QVERIFY2(node.contains(QStringLiteral("Node")), qPrintable(node.join(' ')));
         QVERIFY(!lsp.server().isEmpty());
+    }
+
+    // typed key by key: the names after a dot come (a module of a package too), the list holds
+    // only what starts with the word typed, Tab puts in the one chosen (owner, 2026-12-04)
+    void typed_completion_follows_the_dot_and_the_prefix()
+    {
+        PythonLsp lsp;
+        QPlainTextEdit edit;
+        auto *cc = new CodeCompleter(&edit, &lsp);
+        edit.show();
+        edit.activateWindow();
+        edit.setFocus();
+        if (!QTest::qWaitForWindowActive(&edit))
+            QSKIP("no active window here");
+        const auto shown = [&] {
+            QStringList l;
+            QAbstractItemModel *m = cc->completer()->completionModel();
+            for (int i = 0; m && i < m->rowCount(); ++i)
+                l << m->index(i, 0).data().toString();
+            return l;
+        };
+        QTest::keyClicks(&edit, "import os.pa");
+        if (!QTest::qWaitFor([&] { return cc->completer()->popup()->isVisible(); }, 15000)) {
+            if (!lsp.available())
+                QSKIP("no language server");
+            QFAIL("no list after `import os.pa`");
+        }
+        QVERIFY2(shown().contains("path"), qPrintable(shown().join(' ')));
+        cc->completer()->popup()->hide();
+        edit.setPlainText("import math\n");
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClicks(&edit, "x = ma");
+        QTRY_VERIFY_WITH_TIMEOUT(cc->completer()->popup()->isVisible(), 15000);
+        QTest::keyClicks(&edit, "t");
+        QTest::qWait(400);
+        for (const QString &w : shown())
+            QVERIFY2(w.startsWith("mat", Qt::CaseInsensitive), qPrintable(shown().join(' ')));
+        QVERIFY(shown().contains("math"));
+        // Tab: the chosen one, not always the first
+        cc->completer()->popup()->setCurrentIndex(cc->completer()->completionModel()->index(
+            static_cast<int>(shown().indexOf("math")), 0));
+        QTest::keyClick(cc->completer()->popup(), Qt::Key_Tab);
+        QTRY_VERIFY(edit.toPlainText().endsWith("x = math"));
     }
 
     // Tab puts in the first candidate; the arrows choose in the list and Enter puts in the chosen
@@ -997,7 +1042,7 @@ private Q_SLOTS:
         const Rect r = node_rect(n, w->editor()->view);
         const QPoint at(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
         w->view()->setFocus();
-        QTest::mouseDClick(w->view(), Qt::LeftButton, {}, at);
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, at); // the middle button opens it
         for (int i = 0; i < 3; ++i)
             w->poll();
         QCOMPARE(w->session()->snapshot.scope.size(), std::size_t{1});
@@ -1037,7 +1082,7 @@ private Q_SLOTS:
         QVERIFY(w->inspector() != nullptr);
     }
 
-    void a_py_box_is_a_square_with_the_sign_and_a_double_or_middle_click_opens_its_code()
+    void a_py_box_is_a_square_with_the_sign_and_the_middle_button_opens_its_code()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
@@ -1047,26 +1092,39 @@ private Q_SLOTS:
         const editor::Rect r = node_rect(n, w->editor()->view);
         QCOMPARE(r.w, r.h); // a square, as a widget
         QCOMPARE(r.h, py_side * w->editor()->view.zoom);
-        QTest::mouseDClick(
-            w->view(), Qt::LeftButton, {},
-            QPoint(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2)));
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        // a double click edits its text, as on every box (owner, 2026-12-04)
+        QTest::mouseDClick(w->view(), Qt::LeftButton, {}, mid);
+        QVERIFY(w->view()->findChild<QLineEdit *>(QStringLiteral("boxeditor")) != nullptr);
+        QVERIFY(!w->code_overlay() || !w->code_overlay()->isVisible());
+        QTest::keyClick(w->view()->findChild<QLineEdit *>(QStringLiteral("boxeditor")),
+                        Qt::Key_Escape);
+        // the middle button opens the code; a drag with it only pans
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
         QTRY_VERIFY(w->code_overlay() != nullptr && w->code_overlay()->isVisible());
         QVERIFY(w->code_overlay()->doc_view() != nullptr); // the docstring column
-        QVERIFY(!w->view()->findChild<QLineEdit *>(QStringLiteral("boxeditor"))); // not the text
+        // Esc applies what was typed and closes (owner, 2026-12-04)
+        w->code_overlay()->editor()->setPlainText("def fire(x):\n    return x + 1");
         QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
         QVERIFY(!w->code_overlay()->isVisible());
-        // the middle button opens it too; a drag with it only pans
-        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
-        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
-        QTRY_VERIFY(w->code_overlay()->isVisible());
-        QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
+        w->poll();
+        const auto code = w->session()->snapshot.nodes[0].attrs.find("code");
+        QVERIFY(code != w->session()->snapshot.nodes[0].attrs.end());
+        QVERIFY(to_string(code->second).find("x + 1") != std::string::npos);
         // on a keyword the column explains Python in Hydridae
-        QTest::mouseDClick(w->view(), Qt::LeftButton, {}, mid);
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
         QTRY_VERIFY(w->code_overlay()->isVisible());
         w->code_overlay()->editor()->setPlainText("def fire(x):\n    return x");
         w->code_overlay()->editor()->moveCursor(QTextCursor::Start);
         w->code_overlay()->ask_doc();
         QVERIFY(w->code_overlay()->doc_view()->toPlainText().contains("Python in Hydridae"));
+        // the guide fits its column in the usual window, without scrolling (owner, 2026-12-04)
+        w->resize(1100, 700);
+        QApplication::processEvents();
+        QTest::qWait(50);
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w->grab().save(dir + QStringLiteral("/code-guide.png"));
+        QTRY_COMPARE(w->code_overlay()->doc_view()->verticalScrollBar()->maximum(), 0);
         QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
     }
 
@@ -2842,8 +2900,6 @@ private Q_SLOTS:
         QVERIFY(!dlg.engine_button()->isEnabled());
         dlg.theme_box()->setCurrentText("Light");
         dlg.scale_box()->setCurrentIndex(dlg.scale_box()->findData(125));
-        dlg.lsp_edit()->setText("my-lsp --stdio");
-        dlg.engine_completion_box()->setChecked(false);
         dlg.name_edit()->setText("bench");
         const Settings s = dlg.settings();
         QCOMPARE(s.theme, std::string("Light"));
@@ -2852,8 +2908,6 @@ private Q_SLOTS:
         QCOMPARE(w->settings().theme, std::string("Light"));
         QCOMPARE(w->settings().name, std::string("bench"));
         QVERIFY(w->lsp() != nullptr);
-        QCOMPARE(w->lsp()->command(), QString("my-lsp --stdio"));
-        QVERIFY(!w->lsp()->engine_allowed());
         QVERIFY(w->action("file.settings")->isEnabled());
         w->apply_settings(Settings{}); // back, for the other tests
     }
@@ -3145,6 +3199,17 @@ private Q_SLOTS:
         QVERIFY(w->action("view.theme.Light")->isChecked());
         w->trigger("view.theme.Dark");
         QCOMPARE(w->view()->look().bg.r, dark.r);
+        // System: the desktop's scheme, and it follows a change (owner, 2026-12-04)
+        QStyleHints *hints = QGuiApplication::styleHints();
+        hints->setColorScheme(Qt::ColorScheme::Light);
+        if (hints->colorScheme() != Qt::ColorScheme::Light)
+            QSKIP("the platform does not take a colour scheme");
+        w->trigger("view.theme.System");
+        QVERIFY(w->view()->look().bg.r > dark.r);
+        hints->setColorScheme(Qt::ColorScheme::Dark);
+        QTRY_COMPARE(w->view()->look().bg.r, dark.r);
+        hints->unsetColorScheme();
+        w->trigger("view.theme.Dark");
     }
 };
 

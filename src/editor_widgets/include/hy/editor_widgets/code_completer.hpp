@@ -32,6 +32,8 @@ protected:
 
 private:
     QString word_before_cursor() const;
+    /// The list of what starts with the word before the cursor; false when nothing does.
+    bool refilter();
     void show(QList<CompletionItem> items);
     void insert(const QString &label);
     /// Puts in the first candidate of the open list (false: there is none).

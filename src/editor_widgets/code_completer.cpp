@@ -24,7 +24,8 @@ CodeCompleter::CodeCompleter(QPlainTextEdit *edit, PythonLsp *lsp)
 {
     completer_->setModel(model_);
     completer_->setWidget(edit_);
-    completer_->setCompletionMode(QCompleter::PopupCompletion);
+    // the list is filtered here, by what is typed (QCompleter only shows it)
+    completer_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
     completer_->setCaseSensitivity(Qt::CaseInsensitive);
     completer_->setModelSorting(QCompleter::UnsortedModel);
     completer_->setMaxVisibleItems(12);
@@ -133,16 +134,7 @@ void CodeCompleter::show(QList<CompletionItem> items)
         return;
     }
     items_ = std::move(items);
-    QStringList labels;
-    for (const CompletionItem &it : items_)
-        labels << it.label;
-    model_->setStringList(labels);
-    if (labels.isEmpty()) {
-        completer_->popup()->hide();
-        return;
-    }
-    completer_->setCompletionPrefix(word_before_cursor());
-    if (completer_->completionCount() == 0) {
+    if (!refilter()) {
         completer_->popup()->hide();
         return;
     }
@@ -155,6 +147,24 @@ void CodeCompleter::show(QList<CompletionItem> items)
     r.setWidth(completer_->popup()->sizeHintForColumn(0) +
                completer_->popup()->verticalScrollBar()->sizeHint().width() + 16);
     completer_->complete(r);
+}
+
+bool CodeCompleter::refilter()
+{
+    // only what starts with the word typed (a server may send near matches: `max` for `mat`);
+    // the same case first, any case when nothing else is there
+    const QString word = word_before_cursor();
+    QStringList exact, loose;
+    for (const CompletionItem &it : items_) {
+        const QString &text = it.insert.isEmpty() ? it.label : it.insert;
+        if (text.startsWith(word))
+            exact << it.label;
+        else if (text.startsWith(word, Qt::CaseInsensitive))
+            loose << it.label;
+    }
+    model_->setStringList(exact.isEmpty() ? loose : exact);
+    completer_->setCompletionPrefix(QString());
+    return model_->rowCount() > 0;
 }
 
 void CodeCompleter::insert(const QString &label)
@@ -181,7 +191,7 @@ bool CodeCompleter::eventFilter(QObject *o, QEvent *e)
     // list does that itself), Esc closes it
     if (o == completer_->popup()) {
         if (k->key() == Qt::Key_Tab && k->modifiers() == Qt::NoModifier)
-            return take_first();
+            return take_current(); // the one chosen in the list (the first unless moved)
         if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter)
             return take_current(); // not also a new line in the field
         return false;
@@ -192,7 +202,7 @@ bool CodeCompleter::eventFilter(QObject *o, QEvent *e)
         switch (k->key()) {
         case Qt::Key_Tab:
             if (k->modifiers() == Qt::NoModifier)
-                return take_first();
+                return take_current();
             k->ignore();
             return true;
         case Qt::Key_Enter:
@@ -225,16 +235,13 @@ bool CodeCompleter::eventFilter(QObject *o, QEvent *e)
             return;
         const QString word = word_before_cursor();
         const bool open = completer_->popup()->isVisible();
-        if (open) { // the open list follows what is typed at once
-            if (word.isEmpty() && text != QStringLiteral(".")) {
+        if (open) {               // the open list follows what is typed at once
+            if (word.isEmpty()) { // a dot starts another list, anything else ends it
+                completer_->popup()->hide();
+            } else if (!refilter()) {
                 completer_->popup()->hide();
             } else {
-                completer_->setCompletionPrefix(word);
-                if (completer_->completionCount() == 0)
-                    completer_->popup()->hide();
-                else
-                    completer_->popup()->setCurrentIndex(
-                        completer_->completionModel()->index(0, 0));
+                completer_->popup()->setCurrentIndex(completer_->completionModel()->index(0, 0));
             }
         }
         if (!wanted_here())

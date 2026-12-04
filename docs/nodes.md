@@ -2804,7 +2804,7 @@ Clickable button; outputs bang when clicked or on any input.
 
 ### `chart`
 
-`chart [series=1]`
+`chart [series=1] [@keep span|all]`
 
 Strip chart: one series per inlet, keeps @span seconds (default 10). `clear` empties. @min @max fix the scale.
 

@@ -452,6 +452,8 @@ private:
 /// Maximum points per series sent to clients; more are reduced to min/max per bucket.
 constexpr std::size_t kMaxSendPoints = 1000;
 constexpr std::size_t kMaxKeepPoints = 20'000;
+/// With `@keep all`: every value, up to this many per series (then the oldest go).
+constexpr std::size_t kMaxAllPoints = 2'000'000;
 
 using Point = std::pair<double, double>;
 using XY = std::pair<std::vector<double>, std::vector<double>>;
@@ -498,12 +500,20 @@ Value xy_value(std::vector<double> xs, std::vector<double> ys)
 }
 
 /// Strip chart: every input appends `(time, value)` to its inlet's series; keeps `@span` seconds.
+/// `@keep all` (else `span`, the scrolling window).
+bool keeps_all(const Value &v)
+{
+    const auto *s = v.get_if<Symbol>();
+    return s && s->view() == "all";
+}
+
 class Chart final : public Node
 {
 public:
-    Chart(std::size_t n, double span)
+    Chart(std::size_t n, double span, bool keep_all)
         : series_(n)
         , span_(span)
+        , all_(keep_all)
     {}
     void on_input(Ctx &ctx, std::size_t inlet, Value value) override
     {
@@ -522,9 +532,11 @@ public:
         if (inlet >= series_.size())
             return;
         series_[inlet].emplace_back(t, *v);
-        const double keep_from = t - span_ * 1.2;
+        // `@keep span` (the default) scrolls: the last @span seconds; `@keep all` keeps everything
+        const double keep_from = all_ ? -std::numeric_limits<double>::infinity() : t - span_ * 1.2;
+        const std::size_t most = all_ ? kMaxAllPoints : kMaxKeepPoints;
         for (auto &s : series_)
-            while (!s.empty() && (s.front().first < keep_from || s.size() > kMaxKeepPoints))
+            while (!s.empty() && (s.front().first < keep_from || s.size() > most))
                 s.pop_front();
         ctx.ui_changed();
     }
@@ -554,13 +566,17 @@ public:
     {
         if (name == "span")
             span_ = std::fmax(value.as_f64().value_or(10.0), 0.001);
+        if (name == "keep")
+            all_ = keeps_all(value);
         ctx.ui_changed();
-        return is_presentation(name) || name == "span" || name == "min" || name == "max";
+        return is_presentation(name) || name == "span" || name == "min" || name == "max" ||
+               name == "keep";
     }
 
 private:
     std::vector<std::deque<Point>> series_;
     double span_;
+    bool all_;
 };
 
 /// Converts arrays, waveforms and numeric lists to `(x, y)`.
@@ -1049,7 +1065,7 @@ void register_ui(Registry &r)
           });
     r.add(doc("chart", "Strip chart: one series per inlet, keeps @span seconds (default 10). "
                        "`clear` empties. @min @max fix the scale.")
-              .with_args("[series=1]"),
+              .with_args("[series=1] [@keep span|all]"),
           [](std::span<const Value> args, const Attrs &attrs) -> Created {
               const auto given = args.empty() ? std::nullopt : to_i64(args[0]);
               const auto n =
@@ -1059,7 +1075,9 @@ void register_ui(Registry &r)
                   p = p.hot(std::to_string(i), PortType::Any,
                             "series " + std::to_string(i) + ": number or clear");
               const double span = std::fmax(attr_f64(attrs, "span").value_or(10.0), 0.001);
-              return Instance::make<Chart>(std::move(p), n, span)
+              const auto keep = attrs.find("keep");
+              return Instance::make<Chart>(std::move(p), n, span,
+                                           keep != attrs.end() && keeps_all(keep->second))
                   .with_policy(Policy::Any)
                   .with_widget("chart");
           });

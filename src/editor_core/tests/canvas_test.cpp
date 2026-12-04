@@ -217,6 +217,68 @@ TEST_CASE("a selected connection is reshaped by pulling its run; Ctrl branches a
     REQUIRE(r.ed.bends.empty());
 }
 
+TEST_CASE("an end of the selected wire is pulled to another port, or off to remove it", "[canvas]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 0, 0);
+    const NodeId b = r.add("print", 0, 120);
+    const NodeId c = r.add("print", 160, 120);
+    r.ed.connect(PortRef{a, 0}, PortRef{b, 0});
+    r.step();
+    r.ed.select_connection(PortRef{a, 0}, PortRef{b, 0});
+    const auto lay = layout_connections(r.ed);
+    const Vec2 in_c = inlet_pos(node_rect(*r.s.snapshot.node(c), r.ed.view), 0, 1, 1.0f);
+    // its inlet end goes to the other print: one wire, now to c, still selected
+    r.cv.press(lay[0].to, Button::Left);
+    REQUIRE(r.cv.drag.kind == Drag::Kind::Connect);
+    REQUIRE(r.cv.drag.rewire.has_value());
+    r.cv.move(in_c);
+    r.cv.release(in_c, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.connections.size() == 1);
+    REQUIRE(r.s.snapshot.connections[0].to.node == c);
+    REQUIRE(r.ed.selected_connection == std::pair{PortRef{a, 0}, PortRef{c, 0}});
+    // let go on nothing: the wire goes
+    const auto lay2 = layout_connections(r.ed);
+    r.cv.press(lay2[0].to, Button::Left);
+    r.cv.move({400, 400});
+    r.cv.release({400, 400}, Button::Left);
+    r.step();
+    REQUIRE(r.s.snapshot.connections.empty());
+}
+
+TEST_CASE("an object is put into a wire: double click on it, or N with it selected", "[canvas]")
+{
+    Rig r;
+    const NodeId a = r.add("metro 100", 0, 0);
+    const NodeId b = r.add("print", 0, 200);
+    r.ed.connect(PortRef{a, 0}, PortRef{b, 0});
+    r.step();
+    const auto lay = layout_connections(r.ed);
+    const Vec2 on{(lay[0].from.x + lay[0].to.x) / 2, (lay[0].from.y + lay[0].to.y) / 2};
+    r.cv.press(on, Button::Left, {}, true);
+    REQUIRE(r.cv.box_edit.has_value());
+    REQUIRE(r.cv.box_edit->insert_into == std::pair{PortRef{a, 0}, PortRef{b, 0}});
+    r.cv.commit_box_edit("+ 1");
+    for (int i = 0; i < 4; ++i)
+        r.step();
+    // metro -> + -> print, the direct wire gone
+    REQUIRE(r.s.snapshot.nodes.size() == 3);
+    REQUIRE(r.s.snapshot.connections.size() == 2);
+    NodeId plus{};
+    for (const auto &n : r.s.snapshot.nodes)
+        if (n.ty == "+")
+            plus = n.id;
+    for (const Connection &c : r.s.snapshot.connections)
+        REQUIRE(
+            ((c.from.node == a && c.to.node == plus) || (c.from.node == plus && c.to.node == b)));
+    // N with a wire selected: into it as well
+    r.ed.select_connection(PortRef{plus, 0}, PortRef{b, 0});
+    REQUIRE(r.cv.key(Key::N, {}, {0, 0}));
+    REQUIRE(r.cv.box_edit->insert_into == std::pair{PortRef{plus, 0}, PortRef{b, 0}});
+    r.cv.cancel_box_edit();
+}
+
 TEST_CASE("a rubber band selects what it touches and adds to the selection", "[canvas]")
 {
     Rig r;
@@ -276,10 +338,13 @@ TEST_CASE("double click: a new box on empty space, a text editor on a node, into
     r.step();
     REQUIRE(r.s.snapshot.nodes.size() == 1);
 
+    // a subpatch: its text too, as every box (the middle button opens it, in the view)
     const NodeId sp = r.add("p inner", 0, 0);
     r.cv.press(r.centre(sp), Button::Left, {}, true);
     r.step();
-    REQUIRE(r.s.snapshot.scope.size() == 1);
+    REQUIRE(r.s.snapshot.scope.empty());
+    REQUIRE(r.cv.box_edit->node == sp);
+    r.cv.cancel_box_edit();
 }
 
 TEST_CASE("keys: N, Enter, Ctrl combinations", "[canvas]")

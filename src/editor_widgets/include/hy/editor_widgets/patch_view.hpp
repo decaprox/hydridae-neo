@@ -62,7 +62,7 @@ public:
 Q_SIGNALS:
     /// A double click is about to open a subpatch: the view still shows its parent.
     void entering_subpatch();
-    /// A double click on a `py` box: its code in the large editor.
+    /// A click with the middle button on a `py` box: its code in the large editor.
     void code_requested(NodeId node);
 
 protected:

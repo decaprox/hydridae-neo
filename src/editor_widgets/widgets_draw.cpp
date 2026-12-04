@@ -594,10 +594,12 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
     }
     if (c.state)
         note_plot_frame(c.n.id, PlotFrame{plot, PlotRange{x0, x1, y0, y1}});
-    if (chosen) { // zoomed or panned: a small mark says so (a double click follows again)
-        c.p.setPen(qc(c.look.dim));
-        c.p.drawText(QRectF(plot.right() - 40 * c.z, c.r.top() + 1, 38 * c.z, 8 * c.z),
-                     Qt::AlignRight | Qt::AlignTop, QStringLiteral("zoom"));
+    if (const auto band = c.state ? plot_band(c.n.id) : std::nullopt) { // the frame drawn
+        QColor fill = c.accent();
+        fill.setAlphaF(0.15f);
+        c.p.setBrush(fill);
+        c.p.setPen(QPen(c.accent(), thin, Qt::DashLine));
+        c.p.drawRect(band->intersected(plot));
     }
     c.p.save();
     c.p.setClipRect(plot.adjusted(-1, -1, 1, 1));
