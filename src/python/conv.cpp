@@ -22,11 +22,20 @@ py::object borrowed_array(const char *dtype, std::vector<py::ssize_t> shape,
 
 py::object array_to_py(const Array &a)
 {
-    if (!sdk().numpy) {
+    if (!sdk().numpy) { // a hydridae.Array: a list that goes out as an array again
         py::list items;
-        for (std::size_t i = 0; i < a.size(); ++i)
-            items.append(*a.get_f64(i));
-        return items;
+        const bool ints = a.kind() == Array::Kind::I64 || a.kind() == Array::Kind::U8;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            const double x = *a.get_f64(i);
+            if (a.kind() == Array::Kind::Bool)
+                items.append(py::bool_(x != 0));
+            else if (ints)
+                items.append(py::int_(static_cast<std::int64_t>(x)));
+            else
+                items.append(x);
+        }
+        static constexpr const char *kinds[] = {"f64", "f32", "i64", "u8", "bool"};
+        return sdk().array(items, kinds[static_cast<int>(a.kind())]);
     }
     return std::visit(
         [&a](const auto &vec) -> py::object {
@@ -283,6 +292,33 @@ std::expected<std::optional<Value>, std::string> from_py(const py::handle &o)
                                         .dt = o.attr("dt").cast<double>(),
                                         .unit = u,
                                         .samples = std::move(*arr)});
+    }
+    if (py::isinstance(o, s.array)) { // hydridae.Array: out as an array of its kind
+        const std::string kind = o.attr("kind").cast<std::string>();
+        const auto n = static_cast<std::size_t>(py::len(o));
+        std::vector<double> f;
+        f.reserve(n);
+        for (const py::handle x : o) {
+            if (!(py::isinstance<py::int_>(x) || py::isinstance<py::float_>(x) ||
+                  py::isinstance<py::bool_>(x)))
+                return std::unexpected("an Array holds numbers, not " + type_name(x));
+            f.push_back(PyFloat_AsDouble(x.ptr()));
+        }
+        if (kind == "f32")
+            return Value::array(Array::f32(std::vector<float>(f.begin(), f.end())));
+        if (kind == "i64" || kind == "u8" || kind == "bool") {
+            std::vector<std::int64_t> i;
+            for (const double x : f)
+                i.push_back(static_cast<std::int64_t>(x));
+            if (kind == "i64")
+                return Value::array(Array::i64(std::move(i)));
+            std::vector<std::uint8_t> b;
+            for (const std::int64_t x : i)
+                b.push_back(static_cast<std::uint8_t>(kind == "bool" ? x != 0 : x));
+            return Value::array(kind == "u8" ? Array::u8(std::move(b))
+                                             : Array::boolean(std::move(b)));
+        }
+        return Value::array(Array::f64(std::move(f)));
     }
     if (s.numpy) {
         if (py::isinstance(o, s.numpy->attr("ndarray"))) {

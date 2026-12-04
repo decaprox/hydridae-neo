@@ -15,6 +15,8 @@ void register_all(Registry &r)
     register_store(r);
     register_dsp(r);
     register_array(r);
+    register_gen(r);
+    register_lists(r);
     register_bin(r);
     register_ui(r);
 }

@@ -62,6 +62,7 @@ void CodeOverlay::open(const QString &text, int cursor, bool python, PythonLsp *
     edit_->setTabStopDistance(4 * QFontMetricsF(mono).horizontalAdvance(QLatin1Char(' ')));
     if (python) {
         new PythonHighlighter(edit_->document(), qc(look_.bg).lightness() < 128);
+        new PythonIndent(edit_); // before the completion: its list takes the keys first
         if (lsp)
             (new CodeCompleter(edit_, lsp))->set_look(look_);
     }
@@ -177,7 +178,58 @@ void CodeOverlay::show_guide()
             "<p><b>Packages</b> — from the engine's venv (Settings → Engine). Types of your own: "
             "a <code>.py</code> file in a library folder, <code>@hydridae.node</code> "
             "classes.</p>"
-            "<p>On a name: its docstring here.</p></div>")
+            "<p>On a name: its docstring here; the functions one by one below.</p>"
+            // the reference: every name a node sees, with what it takes and gives (owner,
+            // 2026-12-04); below the overview, which fits without scrolling
+            "<hr><p><b>Functions</b></p>"
+            "<p><code>def fire(x, y=0)</code> — called by a message on the first inlet; the "
+            "arguments are the values on the inlets (a cold one: its last value; until one came, "
+            "its default, or None for a parameter without one).</p>"
+            "<p><code>def setup()</code> — once, when the node starts (the patch loads, the code "
+            "is applied).</p>"
+            "<p><code>def on_timer(token)</code> — when a <code>schedule</code> comes due; "
+            "<code>token</code> says which.</p>"
+            "<p><code>emit(outlet, value)</code> — sends <code>value</code> from outlet number "
+            "<code>outlet</code> (0 is the first), after the call returns, in the order of the "
+            "calls.</p>"
+            "<p><code>post(*parts)</code> — a line in the log: the parts as text, with spaces "
+            "between (<code>print</code> does the same).</p>"
+            "<p><code>error(message)</code> — marks the node in error (red, the message under "
+            "it); the next call that ends without one clears it.</p>"
+            "<p><code>schedule(ms, token=0)</code> — calls <code>on_timer(token)</code> after "
+            "<code>ms</code> milliseconds of logical time.</p>"
+            "<p><code>now()</code> — the logical time of this call, seconds since the engine "
+            "started. <code>inlet()</code> — the number of the inlet that called.</p>"
+            "<p><code>bang</code> — the bang value: <code>if x is bang:</code>, "
+            "<code>return bang</code>.</p>"
+            "<p><code>Quantity(value, unit)</code> — a number with a unit: <code>.value</code>, "
+            "<code>.unit</code>, <code>float(q)</code>.</p>"
+            "<p><code>Waveform(samples, dt, t0=0, unit=None)</code> — evenly spaced samples: "
+            "<code>.samples</code> (an array or a list), <code>.dt</code> (s between samples), "
+            "<code>.t0</code> (ns since 1970), <code>.unit</code>; <code>len(w)</code>.</p>"
+            "<p><code>array(values, kind='f64')</code> — an array of the patch from numbers (a "
+            "list, a range, a generator); <code>kind</code>: f64, f32, i64, u8, bool. Without "
+            "NumPy arrays come in as <code>Array</code> (a list with <code>.kind</code>) and go "
+            "out as arrays; a NumPy array goes out as an array too.</p>"
+            "<p><code>state</code> — a dict of the node, kept between calls (not saved with the "
+            "patch). <code>args</code> — the arguments of the box, a list. <code>attrs</code> — "
+            "its @attributes, a dict.</p>"
+            "<p><b>Values</b> — a number comes as <code>int</code> or <code>float</code>, a word "
+            "as <code>str</code>, a list as <code>list</code>, a dict as <code>dict</code>, an "
+            "image as a NumPy array (height, width, channels), bytes as <code>bytes</code>. Going "
+            "out: <code>str</code> is a word, a <code>tuple</code> a list, <code>None</code> sends "
+            "nothing, NumPy numbers are numbers.</p>"
+            "<p><b>A type of your own</b> — in a <code>.py</code> file of a library folder:</p>"
+            "<pre>import hydridae\n\n@hydridae.node(description=\"Doubles\",\n"
+            "               inlets=[\"x\", \"k:cold\"])\nclass double(hydridae.Node):\n"
+            "    def setup(self):\n        self.n = 0\n    def fire(self, x, k=2):\n"
+            "        return x * k</pre>"
+            "<p>The box is <code>&lt;file&gt;.double</code>; <code>self.args</code>, "
+            "<code>self.attrs</code>, <code>self.emit</code>, <code>self.post</code>, "
+            "<code>self.error</code>, <code>self.schedule</code>, <code>self.now</code> as above; "
+            "<code>outlets=[…]</code> names the outlets, <code>asynchronous=True</code> runs it on "
+            "the Python thread.</p>"
+            "</div>")
             .arg(dim, ink));
 }
 

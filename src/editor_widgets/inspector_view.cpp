@@ -654,6 +654,7 @@ void InspectorView::build()
         if (n->ty == "py") {
             new PythonHighlighter(code_->document(),
                                   code_->palette().color(QPalette::Base).lightness() < 128);
+            new PythonIndent(code_); // before the completion: its list takes the keys first
             if (lsp_)
                 (new CodeCompleter(code_, lsp_))->set_look(look_);
         }

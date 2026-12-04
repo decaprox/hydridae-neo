@@ -49,6 +49,40 @@ std::map<Key, QRectF> &bands()
 
 } // namespace
 
+namespace {
+std::map<NodeId, int> &text_scrolls()
+{
+    static std::map<NodeId, int> s;
+    return s;
+}
+} // namespace
+
+int text_scroll(NodeId node)
+{
+    const auto it = text_scrolls().find(node);
+    return it == text_scrolls().end() ? 0 : it->second;
+}
+
+void scroll_text(NodeId node, int lines)
+{
+    const int at = std::max(0, text_scroll(node) + lines); // the top is kept by the drawing
+    if (at == 0)
+        text_scrolls().erase(node);
+    else
+        text_scrolls()[node] = at;
+}
+
+void limit_text_scroll(NodeId node, int most)
+{
+    if (text_scroll(node) > most)
+        scroll_text(node, most - text_scroll(node));
+}
+
+bool is_text_list(const protocol::NodeView &n)
+{
+    return n.widget && (*n.widget == "textlog" || *n.widget == "table");
+}
+
 bool is_plot(const protocol::NodeView &n)
 {
     return n.widget && (*n.widget == "chart" || *n.widget == "plot" || *n.widget == "xy");

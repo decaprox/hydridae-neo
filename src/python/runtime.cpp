@@ -97,6 +97,7 @@ void load()
                               module.attr("Quantity"),
                               module.attr("Waveform"),
                               module.attr("Timeout"),
+                              module.attr("Array"),
                               std::nullopt};
             try {
                 s->numpy = py::module_::import("numpy");

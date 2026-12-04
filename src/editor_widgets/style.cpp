@@ -205,7 +205,7 @@ QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar
              .arg(bg, text, selection, bg)  // 1..4: selected text is canvas on selection
              .arg(border, panel, err, weak) // 5..8
              .arg(hover, rule)              // 11..12 (%9 and %10 are gone with the bars)
-             .arg(px(9), scroll, dim)       // 13..15
+             .arg(px(5), scroll, dim)       // 13..15: thin bars (owner, 2026-12-04)
              .arg(down_arrow_file(QColor(l.weak.r, l.weak.g, l.weak.b))); // 16
     return s;
 }

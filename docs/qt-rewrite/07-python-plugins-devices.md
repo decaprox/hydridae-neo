@@ -11,7 +11,7 @@
 - CPython 3.14 (минимальная и целевая, в том числе free-threaded; Q-H); обёртка — **pybind11 ≥ 3.0** (`pybind11/embed.h`). Интерпретатор создаётся лениво при первом обращении (`hy::python::init()`, идемпотентно, потокобезопасно) и **не финализируется** при выходе,
   пока живы Python-потоки (воркер останавливается заранее, T6).
 - **SDK** — файл `python/hydridae/__init__.py` без изменений. CMake встраивает его в бинарник как строку (`file(READ)` → генерируемый `.cpp`); при старте SDK выполняется как модуль `hydridae` (`exec(compile(src, "hydridae/__init__.py", "exec"))` в новом
-  `types.ModuleType`, затем `sys.modules["hydridae"] = module`), вызывается `module._install_stdout()` (печать внутри вызова узла уходит в консоль движка). `numpy` импортируется, если есть; иначе массивы приходят списками.
+  `types.ModuleType`, затем `sys.modules["hydridae"] = module`), вызывается `module._install_stdout()` (печать внутри вызова узла уходит в консоль движка). `numpy` импортируется, если есть; иначе массивы приходят `hydridae.Array` (список с видом элементов) и уходят обратно массивами.
   Пересборка `hy::python` обязательна после правки SDK.
 - Работа с интерпретатором — только под `py::gil_scoped_acquire`. На сборках с GIL синхронный вызов Python делит время с планировщиком (джиттер); на free-threaded CPython воркеры идут параллельно без изменения модели.
 
@@ -50,7 +50,7 @@
 | `Symbol`, `String` → `str` | `str` → **`Symbol`** (никогда `String`) |
 | `List` → `list`; `Dict` → `dict[str, …]` | `list`/`tuple` → `List`; `dict` → `Dict` |
 | `Quantity`/`Waveform` → `hydridae.Quantity(value, unit)` / `hydridae.Waveform(samples, dt, t0_ns, unit)` | обратно (samples — массив или список чисел, иначе ошибка) |
-| `Array` → `numpy.ndarray` (`<f8 <f4 <i8 u1 ?`) или `list` | `ndarray`: 1-D → `Array` (kind `f`: 8 байт → F64, 4 → F32; `i`/`u` → I64; `b` → Bool; `u1` → U8; прочее приводится к F64); 2-D/3-D `uint8` → `Image` (Gray8 / Bgr8) |
+| `Array` → `numpy.ndarray` (`<f8 <f4 <i8 u1 ?`), без NumPy — `hydridae.Array` (подкласс `list` с `.kind`: `f64`/`f32`/`i64`/`u8`/`bool`; владелец, 2026-12-04) | `hydridae.Array` (и `hydridae.array(values, kind="f64")`) → `Array` своего вида (не число — ошибка ``an Array holds numbers``); проверяется раньше `list` — так массив и без NumPy уходит массивом, а не списком; `ndarray`: 1-D → `Array` (kind `f`: 8 байт → F64, 4 → F32; `i`/`u` → I64; `b` → Bool; `u1` → U8; прочее приводится к F64); 2-D/3-D `uint8` → `Image` (Gray8 / Bgr8) |
 | `Image` → `ndarray` `H×W` или `H×W×C` (`uint8`/`<u2`/`<f4`), BGR как в OpenCV | `ndarray uint8` H×W(×3) → `Image` |
 | `Bytes` → `bytes`; `Digital` → `bytes` (сырые сэмплы); `Timestamp` → `int` нс; `Error` → `str` | `bytes` → `Bytes` |
 

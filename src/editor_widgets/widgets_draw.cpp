@@ -719,11 +719,27 @@ void draw_lines_of_text(Ctx &c, const std::vector<QString> &lines, bool from_bot
     const double lh = 14 * c.z;
     const int fit = std::max(1, static_cast<int>((c.r.height() - 4) / lh));
     const int n = static_cast<int>(lines.size());
-    const int first = std::max(0, n - fit);
-    for (int i = first; i < n; ++i) {
+    // scrolled up by the wheel (0: the newest at the bottom, following what comes); never past
+    // the oldest line
+    if (c.state)
+        limit_text_scroll(c.n.id, std::max(0, n - fit));
+    const int up = c.state ? text_scroll(c.n.id) : 0;
+    const int first = std::max(0, n - fit - up);
+    const int last = std::min(n, first + fit);
+    for (int i = first; i < last; ++i) {
         const double y = c.r.top() + 2 + (i - first) * lh;
-        c.text(QRectF(c.r.left() + 4, y, c.r.width() - 8, lh), lines[static_cast<std::size_t>(i)],
+        c.text(QRectF(c.r.left() + 4, y, c.r.width() - 12, lh), lines[static_cast<std::size_t>(i)],
                Qt::AlignVCenter | Qt::AlignLeft, 10.5);
+    }
+    if (n > fit) { // a thin bar: where the lines shown are among all of them
+        const double track = c.r.height() - 4;
+        const double h = std::max(8.0, track * fit / n);
+        const double y = c.r.top() + 2 + (track - h) * first / std::max(1, n - fit);
+        c.p.setPen(Qt::NoPen);
+        QColor bar = qc(c.look.weak);
+        bar.setAlphaF(0.6f);
+        c.p.setBrush(bar);
+        c.p.drawRect(QRectF(c.r.right() - 4, y, 2.5, h));
     }
     (void)from_bottom;
 }

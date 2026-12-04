@@ -103,12 +103,12 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 268-275 · 0.5k · 10. Безопасность
 276-284 · 1.2k · 11. Тесты
 
-### qt-rewrite/05-nodes.md · 227 lines · 27.1k chars · ≈9.7k tok
+### qt-rewrite/05-nodes.md · 235 lines · 29.6k chars · ≈10.6k tok
 Стандартные узлы: карта Rust→C++, нормативные подробности, expr, состояние виджетов
 10-21 · 1.1k · 1. Правила для всех узлов
 22-43 · 1.6k · 2. Карта: файл Rust → файл C++ → узлы (136 типов, 14 категорий)
 44-53 · 0.7k · 3. Общие хелперы (`signal.rs`)
-54-151 · 13.9k · 4. Нормативные подробности
+54-159 · 16.4k · 4. Нормативные подробности
   56-67 · 1.5k · 4.1. `io`, `time`, `store`
   68-73 · 0.6k · 4.2. `math`
   74-91 · 2.8k · 4.3. `dsp`
@@ -116,38 +116,39 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
   110-123 · 2.5k · 4.5. `bus`, `control`
   124-128 · 0.4k · 4.6. `bin`
   129-151 · 3.5k · 4.7. `array`
-152-180 · 3.9k · 5. Виджеты: состояние (`ui_state`) и ввод (`on_ui`)
-181-220 · 4.1k · 6. `expr` и `formula`
-221-227 · 1.2k · 7. Справка и тесты
+  152-159 · 2.5k · 4.8. `gen`, `list`, `wave` (C++, владелец, 2026-12-04; в Rust их нет)
+160-188 · 3.9k · 5. Виджеты: состояние (`ui_state`) и ввод (`on_ui`)
+189-228 · 4.1k · 6. `expr` и `formula`
+229-235 · 1.2k · 7. Справка и тесты
 
-### qt-rewrite/06-editor.md · 343 lines · 73.6k chars · ≈26.3k tok
+### qt-rewrite/06-editor.md · 344 lines · 74.8k chars · ≈26.7k tok
 Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
 10-39 · 2.7k · 1. Решение: Qt Widgets + собственный канвас на `QPainter`
   20-39 · 1.8k · 1.1. Слои и классы
 40-53 · 5.5k · 2. Окна
 54-63 · 3.2k · 3. Подключение и настройки
 64-91 · 3.5k · 4. Канвас патча: геометрия (нормативно)
-92-125 · 5.7k · 5. Канвас: рисование
-126-159 · 8.1k · 6. Канвас: жесты и клавиши
-160-199 · 9.6k · 7. Виджеты: размеры, рисование, жесты
-200-208 · 1.8k · 8. Палитра объектов
-209-224 · 10.9k · 9. Инспектор
-225-229 · 1.1k · 10. Консоль и окно устройств
-230-243 · 6.0k · 11. Панель (фронт-панель)
-244-258 · 2.9k · 12. Меню и горячие клавиши
-259-318 · 8.0k · 13. Темы, шрифты, масштаб
-  293-318 · 4.8k · 13.1. Стиль интерфейса: «чертёж / блок-схема»
-319-325 · 1.1k · 14. Подпатчи в редакторе
-326-336 · 1.6k · 15. Тесты редактора
-337-343 · 1.2k · 16. Улучшения относительно Rust
+92-126 · 6.0k · 5. Канвас: рисование
+127-160 · 8.1k · 6. Канвас: жесты и клавиши
+161-200 · 9.6k · 7. Виджеты: размеры, рисование, жесты
+201-209 · 1.8k · 8. Палитра объектов
+210-225 · 11.8k · 9. Инспектор
+226-230 · 1.1k · 10. Консоль и окно устройств
+231-244 · 6.0k · 11. Панель (фронт-панель)
+245-259 · 2.9k · 12. Меню и горячие клавиши
+260-319 · 8.0k · 13. Темы, шрифты, масштаб
+  294-319 · 4.8k · 13.1. Стиль интерфейса: «чертёж / блок-схема»
+320-326 · 1.1k · 14. Подпатчи в редакторе
+327-337 · 1.6k · 15. Тесты редактора
+338-344 · 1.2k · 16. Улучшения относительно Rust
 
-### qt-rewrite/07-python-plugins-devices.md · 201 lines · 30.2k chars · ≈10.8k tok
+### qt-rewrite/07-python-plugins-devices.md · 201 lines · 30.5k chars · ≈10.9k tok
 Python, плагины (C ABI), устройства, камеры и CV
-7-68 · 8.5k · 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
-  9-21 · 3.1k · 1.1. Встраивание
+7-68 · 8.8k · 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
+  9-21 · 3.2k · 1.1. Встраивание
   22-33 · 1.0k · 1.2. Контракт «движок ⇄ SDK» (функции модуля `hydridae`, которые вызывает C++)
   34-44 · 1.8k · 1.3. Узел `py` и библиотеки
-  45-59 · 1.6k · 1.4. Преобразование значений
+  45-59 · 1.9k · 1.4. Преобразование значений
   60-64 · 0.6k · 1.5. Сторожевой таймер (улучшение, закрывает H-406)
   65-68 · 0.3k · 1.6. Тесты
 69-95 · 4.4k · 2. Плагины (`hy::plugin_api`, цель `HY_WITH_PLUGINS`)
@@ -177,7 +178,7 @@ Python, плагины (C ABI), устройства, камеры и CV
 145-153 · 0.6k · 9. Определение «готово» (DoD) для любого этапа
 154-169 · 1.0k · 10. Матрица паритета с Rust (из `TASKS.md`)
 
-### qt-rewrite/09-roadmap.md · 194 lines · 26.9k chars · ≈9.6k tok
+### qt-rewrite/09-roadmap.md · 195 lines · 27.2k chars · ≈9.7k tok
 Этапы M0–M11 с критериями выхода, реестр отличий от Rust, риски, открытые вопросы, оценка
 5-14 · 1.7k · 1. Стратегия
 15-84 · 7.7k · 2. Этапы
@@ -193,11 +194,11 @@ Python, плагины (C ABI), устройства, камеры и CV
   69-73 · 0.5k · M9. Устройства I: протоколы без Bluetooth/камер (≈ 4 нед.) — [07 §3–4](07-python-plugins-d
   74-78 · 0.5k · M10. Устройства II: BLE/OW18B, sigrok, камеры, CV (≈ 4 нед.) — [07 §4.1, 5, 6](07-python-p
   79-84 · 0.7k · M11. Эксплуатация (≈ 3 нед.)
-85-129 · 11.0k · 3. Реестр «Отличий от Rust»
-130-147 · 2.3k · 4. Риски и меры
-148-163 · 2.1k · 5. Открытые вопросы (по умолчанию принято то, что в спецификации)
-164-176 · 0.5k · 6. Итоговая оценка
-177-194 · 1.3k · Приложение. Заготовка `CLAUDE.md` для C++-дерева
+85-130 · 11.3k · 3. Реестр «Отличий от Rust»
+131-148 · 2.3k · 4. Риски и меры
+149-164 · 2.1k · 5. Открытые вопросы (по умолчанию принято то, что в спецификации)
+165-177 · 0.5k · 6. Итоговая оценка
+178-195 · 1.3k · Приложение. Заготовка `CLAUDE.md` для C++-дерева
 
 ### qt-rewrite/golden/README.md · 62 lines · 4.3k chars · ≈1.6k tok
 Золотые трассы: состав, генерация, check.sh, правила изменения эталона
@@ -292,22 +293,25 @@ DreamSourceLab DSLogic Plus (логический анализатор)
 ### devices/ow18b.md · 30 lines · 1.6k chars · ≈0.6k tok
 OWON OW18B (BLE мультиметр)
 
-### nodes.md · 3135 lines · 70.1k chars · ≈25.0k tok
+### nodes.md · 3571 lines · 81.4k chars · ≈29.1k tok
 Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
 (entry ends at the next entry's start − 1)
-7-22 · Categories
-23-288 · array: array.deriv@27 array.fft@45 array.from@63 array.get@81 array.integ@100 array.len@118 array.peaks@136 array.resample@155 array.slice@174 array.stats@194 array.tolist@216 collect@234 ring@252 waveform@270
-289-1125 · cv: camera@293 cv.absdiff@311 cv.adaptive@330 cv.bgsub@348 cv.bilateral@367 cv.blend@385 cv.blur@404 cv.canny@423 cv.channel@442 cv.circles@460 cv.clahe@478 cv.contours@496 cv.convert@515 cv.corners@533 cv.coverage@551 cv.crop@569 cv.diff@588 cv.dilate@607 cv.draw@626 cv.edges@645 cv.equalize@663 cv.erode@681 cv.flip@700 cv.flow@718 cv.gaussian@736 cv.gray@755 cv.histogram@773 cv.inrange@791 cv.laplacian@809 cv.lines@827 cv.mask@845 cv.match@864 cv.median@883 cv.morph@902 cv.otsu@921 cv.qr@940 cv.resize@958 cv.rotate@978 cv.sharpen@996 cv.sobel@1015 cv.stats@1033 cv.text@1053 cv.threshold@1071 image.record@1090 image.save@1108
-1126-1300 · device: ble.scan@1130 gpio.in@1148 gpio.lines@1160 gpio.out@1178 modbus@1190 ow18b@1198 scpi@1218 serial@1226 serial.ports@1245 sigrok.capture@1263 sigrok.scan@1283
-1301-1674 · flow: case@1305 change@1324 counter@1342 for@1362 gate@1384 get@1405 iter@1425 join@1445 pack@1464 pack.bin@1483 receive@1491 route@1511 select@1530 send@1551 trigger@1566 unpack@1587 unpack.bin@1606 uzi@1614 value@1635 while@1655
-1675-1728 · io: bang@1679 loadbang@1699 print@1717
-1729-2326 · math: !=@1733 %@1752 &&@1771 *@1790 +@1809 -@1828 /@1847 <@1866 <=@1885 ==@1904 >@1923 >=@1942 clip@1961 deriv@1981 ema@1999 expr@2018 formula@2036 integ@2054 line@2072 max@2091 mean@2110 median@2129 min@2148 minmax@2167 pid@2187 pow@2209 random@2228 rms@2248 scale@2267 std@2289 ||@2308
-2327-2404 · midi: midi.ports@2331 midiin@2350 midiout@2369 midiparse@2381
-2405-2545 · net: http.request@2409 http.server@2428 mdns.advertise@2448 mdns.browse@2456 mqtt.pub@2469 mqtt.sub@2488 osc.recv@2502 osc.send@2514 ws.client@2527
-2546-2624 · python: lab.ema@2550 lab.sine@2569 lab.stats@2588 py@2607
-2625-2670 · store: float@2629 int@2650
-2671-2726 · structure: clone@2675 inlet@2683 outlet@2701 p@2719
-2727-2770 · time: delay@2731 metro@2752
-2771-3135 · ui: bar@2775 button@2787 chart@2805 display@2817 gauge@2829 histogram@2841 knob@2853 led@2872 logic@2884 menu@2896 message@2915 note@2935 number@2943 plot@2962 radio@2974 scope@2993 slider@3005 table@3024 textedit@3036 textlog@3054 toggle@3066 valve@3086 video@3107 xy@3125
+7-25 · Categories
+26-291 · array: array.deriv@30 array.fft@48 array.from@66 array.get@84 array.integ@103 array.len@121 array.peaks@139 array.resample@158 array.slice@177 array.stats@197 array.tolist@219 collect@237 ring@255 waveform@273
+292-1128 · cv: camera@296 cv.absdiff@314 cv.adaptive@333 cv.bgsub@351 cv.bilateral@370 cv.blend@388 cv.blur@407 cv.canny@426 cv.channel@445 cv.circles@463 cv.clahe@481 cv.contours@499 cv.convert@518 cv.corners@536 cv.coverage@554 cv.crop@572 cv.diff@591 cv.dilate@610 cv.draw@629 cv.edges@648 cv.equalize@666 cv.erode@684 cv.flip@703 cv.flow@721 cv.gaussian@739 cv.gray@758 cv.histogram@776 cv.inrange@794 cv.laplacian@812 cv.lines@830 cv.mask@848 cv.match@867 cv.median@886 cv.morph@905 cv.otsu@924 cv.qr@943 cv.resize@961 cv.rotate@981 cv.sharpen@999 cv.sobel@1018 cv.stats@1036 cv.text@1056 cv.threshold@1074 image.record@1093 image.save@1111
+1129-1303 · device: ble.scan@1133 gpio.in@1151 gpio.lines@1163 gpio.out@1181 modbus@1193 ow18b@1201 scpi@1221 serial@1229 serial.ports@1248 sigrok.capture@1266 sigrok.scan@1286
+1304-1677 · flow: case@1308 change@1327 counter@1345 for@1365 gate@1387 get@1408 iter@1428 join@1448 pack@1467 pack.bin@1486 receive@1494 route@1514 select@1533 send@1554 trigger@1569 unpack@1590 unpack.bin@1609 uzi@1617 value@1638 while@1658
+1678-1777 · gen: gen.phase@1682 gen.sin@1701 gen.square@1720 gen.tri@1740 gen.waveform@1759
+1778-1831 · io: bang@1782 loadbang@1802 print@1820
+1832-2044 · list: list.append@1836 list.concat@1855 list.find@1874 list.get@1893 list.len@1912 list.prepend@1930 list.range@1949 list.reverse@1969 list.set@1987 list.slice@2007 list.sort@2027
+2045-2642 · math: !=@2049 %@2068 &&@2087 *@2106 +@2125 -@2144 /@2163 <@2182 <=@2201 ==@2220 >@2239 >=@2258 clip@2277 deriv@2297 ema@2315 expr@2334 formula@2352 integ@2370 line@2388 max@2407 mean@2426 median@2445 min@2464 minmax@2483 pid@2503 pow@2525 random@2544 rms@2564 scale@2583 std@2605 ||@2624
+2643-2720 · midi: midi.ports@2647 midiin@2666 midiout@2685 midiparse@2697
+2721-2861 · net: http.request@2725 http.server@2744 mdns.advertise@2764 mdns.browse@2772 mqtt.pub@2785 mqtt.sub@2804 osc.recv@2818 osc.send@2830 ws.client@2843
+2862-2940 · python: lab.ema@2866 lab.sine@2885 lab.stats@2904 py@2923
+2941-2986 · store: float@2945 int@2966
+2987-3042 · structure: clone@2991 inlet@2999 outlet@3017 p@3035
+3043-3086 · time: delay@3047 metro@3068
+3087-3452 · ui: bar@3091 button@3103 chart@3121 display@3133 gauge@3145 histogram@3157 knob@3169 led@3188 logic@3200 menu@3212 message@3231 note@3251 number@3259 plot@3278 radio@3290 scope@3309 slider@3321 table@3340 textedit@3352 textlog@3370 toggle@3382 valve@3402 video@3423 xy@3441
+3453-3571 · wave: wave.concat@3457 wave.dt@3476 wave.info@3495 wave.samples@3517 wave.slice@3535 wave.times@3555
 
-total: 28 files · 437.4k chars · ≈156k tok
+total: 28 files · 453.2k chars · ≈162k tok

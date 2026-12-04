@@ -871,6 +871,13 @@ void PatchView::wheelEvent(QWheelEvent *e)
     const float up_x =
         px.isNull() ? static_cast<float>(deg.x()) / 120.0f * 40.0f : static_cast<float>(px.x());
     const Mods m = mods_of(e->modifiers());
+    if (ed_->locked()) // a text list in run mode scrolls its lines
+        if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
+            i && is_text_list(ed_->nodes()[*i])) {
+            scroll_text(ed_->nodes()[*i].id, static_cast<int>(std::round(up_y / 40.0f * 3)));
+            update();
+            return;
+        }
     if (ed_->locked()) // over a plot in run mode: a mouse wheel zooms, a touchpad pans (X-37)
         if (const NodeView *n = plot_at(e->position())) {
             const bool touchpad = !px.isNull() && !m.ctrl;

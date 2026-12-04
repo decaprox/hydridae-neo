@@ -21,6 +21,27 @@
 
 namespace hy::editor_widgets {
 
+/// Indentation of Python as in a code editor (owner, 2026-12-04): Enter keeps the indent of the
+/// line, one more after a `:`; Tab puts in four spaces, or with a selection moves its lines four
+/// to the right; Shift+Tab moves the line (the selected lines) back; Backspace in the leading
+/// spaces goes back to the indent before. Attached to `edit` before a `CodeCompleter` is, so that
+/// the list takes its keys first.
+class PythonIndent : public QObject
+{
+    Q_OBJECT
+public:
+    explicit PythonIndent(QPlainTextEdit *edit);
+    static constexpr int width = 4;
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
+
+private:
+    /// Moves the lines of the selection (or the line of the cursor) by `by` indents.
+    void shift_lines(int by);
+    QPlainTextEdit *edit_;
+};
+
 class CodeCompleter : public QObject
 {
     Q_OBJECT

@@ -3,6 +3,7 @@
 #include <thread>
 
 #include "catch_amalgamated.hpp"
+#include "hy/python/conv.hpp"
 #include "hy/python/runtime.hpp"
 
 using namespace hy;
@@ -72,4 +73,27 @@ TEST_CASE("the SDK works without NumPy", "[python]")
         python::create_inline("def fire(x):\n    return [x, x]\n", py::list(), py::dict());
     const py::tuple r = python::invoke(made[0], "fire", py::make_tuple(1), 0, 0.0);
     REQUIRE(py::str(r[0]).cast<std::string>() == "[1, 1]");
+}
+
+TEST_CASE("arrays go out as arrays without NumPy: hydridae.Array", "[python]")
+{
+    REQUIRE(python::init().has_value());
+    py::gil_scoped_acquire gil;
+    python::forget_numpy();
+    // an array comes in as an Array (a list with its kind) and goes out as an array again
+    const py::object in = python::to_py(hy::Value::array(hy::Array::i64({1, 2, 3})));
+    REQUIRE(py::isinstance(in, python::sdk().array));
+    REQUIRE(in.attr("kind").cast<std::string>() == "i64");
+    REQUIRE(python::from_py(in).value() == hy::Value::array(hy::Array::i64({1, 2, 3})));
+    // made in Python: array(…) of numbers, of a kind
+    const py::tuple made = python::create_inline(
+        "def fire(x):\n    return array([v * 2 for v in range(x)]), array([1, 0], 'bool')\n",
+        py::list(), py::dict());
+    const py::tuple r = python::invoke(made[0], "fire", py::make_tuple(3), 0, 0.0);
+    const py::tuple both = r[0];
+    REQUIRE(python::from_py(both[0]).value() == hy::Value::array(hy::Array::f64({0, 2, 4})));
+    REQUIRE(python::from_py(both[1]).value() == hy::Value::array(hy::Array::boolean({1, 0})));
+    // a list is a list, an Array of something else is refused
+    REQUIRE(python::from_py(py::list(py::make_tuple(1, 2))).value()->get_if<hy::ListPtr>());
+    REQUIRE(!python::from_py(python::sdk().array(py::make_tuple("a"))).has_value());
 }

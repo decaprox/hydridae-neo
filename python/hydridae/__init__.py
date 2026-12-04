@@ -25,7 +25,7 @@ import inspect
 import traceback
 
 __all__ = [
-    "bang", "Quantity", "Waveform", "Node", "node",
+    "bang", "Quantity", "Waveform", "Array", "array", "Node", "node",
     "emit", "post", "error", "schedule", "now",
 ]
 
@@ -84,6 +84,31 @@ class Waveform:
 
     def __repr__(self):
         return f"Waveform({len(self.samples)} samples, dt={self.dt})"
+
+
+class Array(list):
+    """An array of the patch: a list of numbers that goes out as an array, not as a list.
+
+    ``kind`` is the type of its elements: ``"f64"`` (the default), ``"f32"``, ``"i64"``, ``"u8"``
+    or ``"bool"``. Arrays come in as NumPy arrays when NumPy is there, else as ``Array``; a NumPy
+    array returned goes out as an array too.
+    """
+
+    __slots__ = ("kind",)
+
+    def __init__(self, values=(), kind="f64"):
+        super().__init__(values)
+        if kind not in ("f64", "f32", "i64", "u8", "bool"):
+            raise ValueError(f"Array kind must be f64, f32, i64, u8 or bool, not {kind!r}")
+        self.kind = kind
+
+    def __repr__(self):
+        return f"Array({list.__repr__(self)}, kind={self.kind!r})"
+
+
+def array(values=(), kind="f64"):
+    """An array of the patch from numbers (a list, a range, a generator): ``return array(xs)``."""
+    return Array(values, kind)
 
 
 # ---------------------------------------------------------------- call context
@@ -230,7 +255,7 @@ class _Inline:
             "__name__": "__py_node__",
             "emit": emit, "post": post, "error": error, "schedule": schedule,
             "now": now, "inlet": inlet, "bang": bang,
-            "Quantity": Quantity, "Waveform": Waveform,
+            "Quantity": Quantity, "Waveform": Waveform, "Array": Array, "array": array,
             "args": args, "attrs": attrs, "state": {},
         }
         exec(compile(code, "<py node>", "exec"), self.ns)

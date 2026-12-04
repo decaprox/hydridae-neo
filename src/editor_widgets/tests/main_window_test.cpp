@@ -556,11 +556,47 @@ private Q_SLOTS:
             QTest::qWait(600);
             QVERIFY2(!cc->open(), typed);
         }
-        // the start of a line: an indent, nothing asked
-        edit.setPlainText("def f():\n");
+    }
+
+    // indentation as in a code editor (owner, 2026-12-04)
+    void python_is_indented_as_in_a_code_editor()
+    {
+        QPlainTextEdit edit;
+        new PythonIndent(&edit);
+        edit.show();
+        edit.setFocus();
+        // Enter keeps the indent, one more after a colon
+        QTest::keyClicks(&edit, "def f(x):");
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QTest::keyClicks(&edit, "if x:  # yes");
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QTest::keyClicks(&edit, "return 1");
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QCOMPARE(edit.toPlainText(),
+                 QString("def f(x):\n    if x:  # yes\n        return 1\n        "));
+        // Backspace in the indent: back a level
+        QTest::keyClick(&edit, Qt::Key_Backspace);
+        QCOMPARE(edit.toPlainText().split('\n').last(), QString("    "));
+        // Tab: to the next stop; Shift+Tab: back
+        edit.setPlainText("ab");
         edit.moveCursor(QTextCursor::End);
         QTest::keyClick(&edit, Qt::Key_Tab);
-        QCOMPARE(edit.toPlainText(), QString("def f():\n\t"));
+        QCOMPARE(edit.toPlainText(), QString("ab  "));
+        QTest::keyClick(&edit, Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(edit.toPlainText(), QString("ab  ")); // no indent to take back
+        // a selection of lines: Tab moves them right, Shift+Tab left, they stay selected
+        edit.setPlainText("a = 1\nb = 2\n\nc = 3");
+        edit.selectAll();
+        QTest::keyClick(&edit, Qt::Key_Tab);
+        QCOMPARE(edit.toPlainText(), QString("    a = 1\n    b = 2\n\n    c = 3"));
+        QVERIFY(edit.textCursor().hasSelection());
+        QTest::keyClick(&edit, Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(edit.toPlainText(), QString("a = 1\nb = 2\n\nc = 3"));
+        // the line of the cursor moves back with Shift+Tab
+        edit.setPlainText("        x");
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(edit.toPlainText(), QString("    x"));
     }
 
     void a_double_click_edits_the_code_large_and_a_click_outside_puts_it_back()
@@ -1147,7 +1183,13 @@ private Q_SLOTS:
         QTest::qWait(50);
         if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
             w->grab().save(dir + QStringLiteral("/code-guide.png"));
-        QTRY_COMPARE(w->code_overlay()->doc_view()->verticalScrollBar()->maximum(), 0);
+        // the overview fits; the reference of the functions comes below it
+        QVERIFY(w->code_overlay()->doc_view()->toPlainText().contains("schedule(ms, token=0)"));
+        const QTextDocument *doc = w->code_overlay()->doc_view()->document();
+        const QTextCursor ref = doc->find(QStringLiteral("Functions"));
+        QVERIFY(!ref.isNull());
+        QTextBrowser *view = w->code_overlay()->doc_view();
+        QVERIFY(view->cursorRect(ref).top() > view->viewport()->height() * 0.7);
         QTest::keyClick(w->code_overlay()->editor(), Qt::Key_Escape);
     }
 

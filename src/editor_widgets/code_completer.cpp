@@ -66,6 +66,117 @@ private:
 
 } // namespace
 
+// ------------------------------------------------------------------ indentation
+
+PythonIndent::PythonIndent(QPlainTextEdit *edit)
+    : QObject(edit)
+    , edit_(edit)
+{
+    edit_->installEventFilter(this);
+}
+
+void PythonIndent::shift_lines(int by)
+{
+    QTextCursor c = edit_->textCursor();
+    QTextDocument *doc = edit_->document();
+    const QTextBlock first = doc->findBlock(std::min(c.selectionStart(), c.selectionEnd()));
+    QTextBlock last = doc->findBlock(std::max(c.selectionStart(), c.selectionEnd()));
+    // a selection that ends at the start of a line leaves that line alone
+    if (c.hasSelection() && last != first &&
+        std::max(c.selectionStart(), c.selectionEnd()) == last.position())
+        last = last.previous();
+    QTextCursor e(doc);
+    e.beginEditBlock(); // one step of undo
+    for (QTextBlock b = first; b.isValid(); b = b.next()) {
+        QTextCursor at(b);
+        if (by > 0) {
+            if (!b.text().trimmed().isEmpty() || first == last)
+                at.insertText(QString(width * by, QLatin1Char(' ')));
+        } else {
+            const QString t = b.text();
+            int lead = 0;
+            while (lead < t.size() && lead < width * -by &&
+                   (t[lead] == QLatin1Char(' ') || t[lead] == QLatin1Char('	')))
+                lead += t[lead] == QLatin1Char('	') ? width : 1;
+            int chars = 0;
+            for (int k = 0, seen = 0; k < t.size() && seen < lead; ++k, ++chars)
+                seen += t[k] == QLatin1Char('	') ? width : 1;
+            at.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, chars);
+            at.removeSelectedText();
+        }
+        if (b == last)
+            break;
+    }
+    e.endEditBlock();
+    // the whole lines stay selected when there was a selection
+    if (c.hasSelection()) {
+        QTextCursor sel(doc);
+        sel.setPosition(first.position());
+        sel.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+        edit_->setTextCursor(sel);
+    }
+}
+
+bool PythonIndent::eventFilter(QObject *o, QEvent *e)
+{
+    if (o != edit_ || e->type() != QEvent::KeyPress)
+        return false;
+    auto *k = static_cast<QKeyEvent *>(e);
+    const auto mods = k->modifiers() & ~Qt::KeypadModifier;
+    QTextCursor c = edit_->textCursor();
+    if (k->key() == Qt::Key_Backtab || (k->key() == Qt::Key_Tab && mods == Qt::ShiftModifier)) {
+        shift_lines(-1);
+        return true;
+    }
+    if (k->key() == Qt::Key_Tab && mods == Qt::NoModifier) {
+        if (c.hasSelection() && edit_->document()->findBlock(c.selectionStart()) !=
+                                    edit_->document()->findBlock(c.selectionEnd())) {
+            shift_lines(1); // several lines: they move
+            return true;
+        }
+        // spaces up to the next indent stop
+        const int col = c.positionInBlock();
+        c.insertText(QString(width - col % width, QLatin1Char(' ')));
+        return true;
+    }
+    if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) &&
+        (mods == Qt::NoModifier || mods == Qt::ShiftModifier)) {
+        // the indent of this line; one more after a `:` (a comment after it is allowed)
+        const QString line = c.block().text();
+        const QString before = line.left(c.positionInBlock());
+        int lead = 0;
+        while (lead < line.size() &&
+               (line[lead] == QLatin1Char(' ') || line[lead] == QLatin1Char('	')))
+            ++lead;
+        QString indent = line.left(std::min<qsizetype>(lead, before.size()));
+        QString code = before;
+        if (const qsizetype hash = code.indexOf(QLatin1Char('#')); hash >= 0)
+            code = code.left(hash);
+        if (code.trimmed().endsWith(QLatin1Char(':')))
+            indent += QString(width, QLatin1Char(' '));
+        c.beginEditBlock();
+        c.insertText(QStringLiteral("\n") + indent);
+        c.endEditBlock();
+        edit_->ensureCursorVisible();
+        return true;
+    }
+    if (k->key() == Qt::Key_Backspace && mods == Qt::NoModifier && !c.hasSelection()) {
+        // in the leading spaces: back to the indent stop before
+        const QString before = c.block().text().left(c.positionInBlock());
+        if (!before.isEmpty() && before.trimmed().isEmpty() &&
+            !before.contains(QLatin1Char('\t'))) {
+            const int col = static_cast<int>(before.size());
+            const int back = col % width == 0 ? width : col % width;
+            c.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, back);
+            c.removeSelectedText();
+            return true;
+        }
+    }
+    return false;
+}
+
+// ------------------------------------------------------------------ completion
+
 CodeCompleter::CodeCompleter(QPlainTextEdit *edit, PythonLsp *lsp)
     : QObject(edit)
     , edit_(edit)
@@ -360,7 +471,7 @@ bool CodeCompleter::eventFilter(QObject *o, QEvent *e)
         default:
             break;
         }
-    } else if (k->key() == Qt::Key_Tab && plain) {
+    } else if (k->key() == Qt::Key_Tab && plain && !edit_->textCursor().hasSelection()) {
         // after a name or a dot: complete (one candidate goes in, several open the list); at the
         // start of a line or after a space: an indent
         const QTextCursor c = edit_->textCursor();

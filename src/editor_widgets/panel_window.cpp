@@ -463,6 +463,15 @@ void PanelView::wheelEvent(QWheelEvent *e)
     // the panel neither scrolls nor zooms (owner, 2026-12-03): the sheet is the window at 1:1;
     // a plot under the pointer zooms (X-37)
     e->accept();
+    if (!pc_->arrange) // a text list scrolls its lines
+        if (const protocol::NodeView *n = pc_->widget_at(v2(e->position()));
+            n && is_text_list(*n)) {
+            const QPoint px = e->pixelDelta();
+            const double up = px.isNull() ? e->angleDelta().y() / 120.0 * 3 : px.y() / 14.0;
+            scroll_text(n->id, static_cast<int>(std::round(up)));
+            update();
+            return;
+        }
     if (const protocol::NodeView *n = plot_at(e->position())) {
         const QPoint px = e->pixelDelta();
         const bool ctrl = e->modifiers().testFlag(Qt::ControlModifier);

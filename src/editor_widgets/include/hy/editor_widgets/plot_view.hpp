@@ -25,6 +25,14 @@ struct PlotRange
     double x0 = 0, x1 = 1, y0 = 0, y1 = 1;
 };
 
+/// How many lines a `textlog` (or a `table`) is scrolled up from its newest (0: it follows what
+/// comes); the wheel over it in run mode and on the panel moves it (owner, 2026-12-04).
+int text_scroll(NodeId node);
+void scroll_text(NodeId node, int lines);
+/// No further up than `most` lines (the drawing says how many there are to scroll).
+void limit_text_scroll(NodeId node, int most);
+bool is_text_list(const protocol::NodeView &n);
+
 /// The widgets these gestures are for.
 bool is_plot(const protocol::NodeView &n);
 /// The range the user chose for a plot; nullopt: it follows its data.
