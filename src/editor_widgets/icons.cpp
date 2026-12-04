@@ -67,6 +67,19 @@ void icon_toggle(Pen &k)
     k.p.drawLine(QPointF(8.5, 8.5), QPointF(19.5, 19.5));
     k.p.drawLine(QPointF(19.5, 8.5), QPointF(8.5, 19.5));
 }
+// the gate with a switch: a track with its knob to the right, the track lit (open)
+void icon_valve(Pen &k)
+{
+    k.stroke(1.6);
+    k.p.drawRoundedRect(QRectF(3, 7, 22, 14), 2, 2);
+    k.p.setPen(QPen(k.accent, 1.4));
+    QColor lit = k.accent;
+    lit.setAlphaF(0.35f);
+    k.p.setBrush(lit);
+    k.p.drawRoundedRect(QRectF(6.5, 10.5, 15, 7), 3.5, 3.5);
+    k.fill(k.accent);
+    k.p.drawEllipse(QPointF(18, 14), 2.6, 2.6);
+}
 void icon_number(Pen &k)
 {
     box(k);
@@ -283,9 +296,38 @@ void icon_unknown(Pen &k)
 
 } // namespace
 
+namespace {
+
+using Fn = void (*)(Pen &);
+
+/// The drawing of every kind, by its name (not by its place in `widget_order()`: a kind added
+/// there must not shift the others onto the wrong pictures).
+Fn icon_of(std::string_view kind) noexcept
+{
+    static constexpr std::pair<std::string_view, Fn> table[] = {
+        {"button", icon_button},   {"message", icon_message},
+        {"toggle", icon_toggle},   {"valve", icon_valve},
+        {"number", icon_number},   {"slider", icon_slider},
+        {"knob", icon_knob},       {"textedit", icon_textedit},
+        {"menu", icon_menu},       {"radio", icon_radio},
+        {"display", icon_display}, {"led", icon_led},
+        {"gauge", icon_gauge},     {"bar", icon_bar},
+        {"chart", icon_chart},     {"plot", icon_plot},
+        {"xy", icon_xy},           {"histogram", icon_histogram},
+        {"scope", icon_scope},     {"table", icon_table},
+        {"textlog", icon_textlog}, {"logic", icon_logic},
+        {"video", icon_video},     {"note", icon_note}};
+    for (const auto &[name, fn] : table)
+        if (name == kind)
+            return fn;
+    return nullptr;
+}
+
+} // namespace
+
 bool has_icon(std::string_view kind) noexcept
 {
-    return editor::widget_rank(kind) < editor::widget_order().size();
+    return icon_of(kind) != nullptr;
 }
 
 void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const Look &look)
@@ -301,16 +343,8 @@ void draw_icon(QPainter &p, std::string_view kind, const QRectF &rect, const Loo
           qc(look.selection),
           qc(look.series[0]),
           qc(look.series[1])};
-    using Fn = void (*)(Pen &);
-    // in the order of `widget_order()`
-    static const Fn fns[] = {icon_button, icon_message,   icon_toggle, icon_number, icon_slider,
-                             icon_knob,   icon_textedit,  icon_menu,   icon_radio,  icon_display,
-                             icon_led,    icon_gauge,     icon_bar,    icon_chart,  icon_plot,
-                             icon_xy,     icon_histogram, icon_scope,  icon_table,  icon_textlog,
-                             icon_logic,  icon_video,     icon_note};
-    static_assert(std::size(fns) == 23, "one drawing per kind of widget_order()");
-    const std::size_t i = editor::widget_rank(kind);
-    (i < std::size(fns) ? fns[i] : icon_unknown)(k);
+    const Fn fn = icon_of(kind);
+    (fn ? fn : icon_unknown)(k);
     p.restore();
 }
 

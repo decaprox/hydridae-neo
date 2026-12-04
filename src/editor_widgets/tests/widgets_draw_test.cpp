@@ -126,6 +126,23 @@ private Q_SLOTS:
                 QVERIFY2(has_icon(d->name), d->name.c_str());
             }
         QVERIFY(widgets >= 18);
+        for (const std::string_view k : widget_order()) // every kind of the palette, by name
+            QVERIFY2(has_icon(k), std::string(k).c_str());
+    }
+
+    void each_kind_has_its_own_picture()
+    {
+        // a kind added in the middle of the order must not shift the others (owner, 2026-12-04):
+        // the toggle is still the cross, the gate its switch, the number box its own
+        const Look look = Look::dark();
+        const auto img = [&](std::string_view k) {
+            return widget_icon(k, 28, look).pixmap(28).toImage();
+        };
+        QVERIFY(lit(img("toggle"), img("valve")) > 10);
+        QVERIFY(lit(img("valve"), img("number")) > 10);
+        // the toggle's picture has the cross: its two diagonals are lit at the middle
+        const QImage t = img("toggle");
+        QVERIFY(qAlpha(t.pixel(t.width() / 2, t.height() / 2)) > 0);
     }
 
     void icons_are_drawn_and_differ()
