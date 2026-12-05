@@ -29,6 +29,7 @@ include(HyRules)        # hy_check_module_rules()
 
 add_subdirectory(third_party)
 add_subdirectory(src)
+include(HyPackaging)    # install rules, the .deb (CPack)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()

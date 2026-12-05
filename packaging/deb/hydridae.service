@@ -1,0 +1,19 @@
+# hyd serve as a system service (H-902). Options: /etc/default/hydridae; the user it runs as is
+# HYD_USER there (root by default): hyd-service drops to it before starting hyd.
+[Unit]
+Description=Hydridae engine server (hyd serve)
+Documentation=file:///usr/share/doc/hydridae/README.Debian
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/hydridae
+ExecStart=/usr/lib/hydridae/hyd-service
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

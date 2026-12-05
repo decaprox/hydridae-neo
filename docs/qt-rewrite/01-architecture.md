@@ -241,6 +241,14 @@ cmake --preset dev && cmake --build --preset dev && ctest --preset dev    # make
 - `make check` (обёртка): `clang-format --dry-run -Werror`, сборка `dev`, `ctest`, затем `core-only`. Обязателен перед коммитом.
 - Установка: `cmake --install` кладёт `hyd`, `hy-editor`, `python/hydridae`, `libs/`, `docs/` в префикс; пакеты `.deb`
   через CPack — этап M11.
+- Пакет сервера (X-14, сделан раньше M11 по просьбе владельца, 2026-12-05): `cmake/HyPackaging.cmake` + `packaging/deb/`.
+  На Pi: `cmake --preset rpi -DHY_PACKAGE_VERSION=…`, `cmake --build build/rpi --target hyd`, `cd build/rpi && cpack`
+  → `hydridae_<версия>_arm64.deb` (зависимости — `dpkg-shlibdeps`). В пакете: `/usr/bin/hyd`, `hydridae.service`
+  (включается и стартует при установке), `/etc/default/hydridae` (conffile), обёртка `/usr/lib/hydridae/hyd-service`.
+  Служба по умолчанию работает от `root`; `HYD_USER=<имя>` в `/etc/default/hydridae` — от другого пользователя
+  (обёртка сбрасывает права через `setpriv` с его группами и `HOME`). Слушает `0.0.0.0:7477`, корень патчей
+  `/var/lib/hydridae`; токен делает `postinst` в `/etc/hydridae/token` (только root), `HYD_TOKEN_FILE=` — без токена.
+  Python в пакете для trixie нет (там Python 3.13, нужен 3.14).
 - Генерация справки: `make docs` = `hyd docs --out docs/nodes.md --patches examples/help`; CI проверяет, что
   результат не меняет git-дерево (так узел без справки ловится сразу).
 

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    install -d -m 0755 /var/lib/hydridae
+    install -d -m 0755 /etc/hydridae
+    if [ ! -e /etc/hydridae/token ]; then
+        (umask 077; head -c 18 /dev/urandom | base64 | tr '+/' '-_' > /etc/hydridae/token)
+        echo "hydridae: editors connect with the token in /etc/hydridae/token (hy-editor --token)"
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl enable hydridae.service >/dev/null 2>&1 || true
+        systemctl restart hydridae.service || true
+    fi
+fi
+exit 0

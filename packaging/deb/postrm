@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+# the token goes with a purge; the patches in /var/lib/hydridae stay (they are the user's)
+if [ "$1" = purge ]; then
+    rm -rf /etc/hydridae
+fi
+exit 0

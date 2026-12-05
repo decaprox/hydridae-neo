@@ -10,6 +10,9 @@
 
 namespace hy::cv {
 
+// TurboJPEG 3 (the tj3* API) where it is there; TurboJPEG 2 (Debian trixie, Raspberry Pi OS:
+// libturbojpeg 2.1) otherwise. TJ_NUMINIT is defined from 3.0 on.
+#ifdef TJ_NUMINIT
 std::expected<std::vector<std::uint8_t>, std::string> encode_jpeg(const Frame &rgb, int quality)
 {
     tjhandle h = tj3Init(TJINIT_COMPRESS);
@@ -50,6 +53,50 @@ std::expected<Frame, std::string> decode_jpeg(const std::vector<std::uint8_t> &j
     tj3Destroy(h);
     return out;
 }
+
+#else
+std::expected<std::vector<std::uint8_t>, std::string> encode_jpeg(const Frame &rgb, int quality)
+{
+    tjhandle h = tjInitCompress();
+    if (!h)
+        return std::unexpected("jpeg: cannot initialize");
+    unsigned char *buf = nullptr;
+    unsigned long size = 0;
+    const int rc =
+        tjCompress2(h, rgb.data.data(), static_cast<int>(rgb.w), 0, static_cast<int>(rgb.h),
+                    TJPF_RGB, &buf, &size, TJSAMP_420, quality, 0);
+    std::expected<std::vector<std::uint8_t>, std::string> out;
+    if (rc != 0)
+        out = std::unexpected(std::string("jpeg: ") + tjGetErrorStr2(h));
+    else
+        out = std::vector<std::uint8_t>(buf, buf + size);
+    tjFree(buf);
+    tjDestroy(h);
+    return out;
+}
+
+std::expected<Frame, std::string> decode_jpeg(const std::vector<std::uint8_t> &jpeg)
+{
+    tjhandle h = tjInitDecompress();
+    if (!h)
+        return std::unexpected("jpeg: cannot initialize");
+    std::expected<Frame, std::string> out;
+    int w = 0, hgt = 0, subsamp = 0, colorspace = 0;
+    if (tjDecompressHeader3(h, jpeg.data(), static_cast<unsigned long>(jpeg.size()), &w, &hgt,
+                            &subsamp, &colorspace) != 0) {
+        out = std::unexpected(std::string("jpeg: ") + tjGetErrorStr2(h));
+    } else {
+        Frame f(static_cast<std::size_t>(w), static_cast<std::size_t>(hgt), 3);
+        if (tjDecompress2(h, jpeg.data(), static_cast<unsigned long>(jpeg.size()), f.data.data(), w,
+                          0, hgt, TJPF_RGB, 0) != 0)
+            out = std::unexpected(std::string("jpeg: ") + tjGetErrorStr2(h));
+        else
+            out = std::move(f);
+    }
+    tjDestroy(h);
+    return out;
+}
+#endif
 
 std::expected<void, std::string> save_image(const Image &img, const std::string &path)
 {

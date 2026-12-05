@@ -1,0 +1,23 @@
+hydridae for Debian / Raspberry Pi OS
+=====================================
+
+The package installs `hyd` (/usr/bin/hyd) and the service hydridae.service, enabled and started
+at installation: `hyd serve` listening on 0.0.0.0:7477 with the patches in /var/lib/hydridae.
+
+Options: /etc/default/hydridae, then `systemctl restart hydridae`.
+
+  HYD_USER        the user the server runs as: root by default. Another one, e.g. HYD_USER=pi,
+                  runs hyd as that user with its groups (gpio, dialout, video, ...): add the
+                  user to the groups of the devices it needs (`usermod -aG gpio,dialout pi`).
+  HYD_LISTEN      ADDR:PORT; 127.0.0.1:7477 keeps the server to this machine.
+  HYD_ROOT        the directory of patches (and of libs/), /var/lib/hydridae by default.
+  HYD_PATCH       a patch to load at start.
+  HYD_TOKEN_FILE  the access token, /etc/hydridae/token (made at installation); empty: none.
+  HYD_ARGS        more options of hyd (`hyd --help`).
+
+Connect an editor:  hy-editor ws://<pi>:7477 --token "$(ssh root@<pi> cat /etc/hydridae/token)"
+
+Log:     journalctl -u hydridae -f
+Status:  systemctl status hydridae
+
+A purge removes /etc/hydridae (the token) but keeps the patches in /var/lib/hydridae.

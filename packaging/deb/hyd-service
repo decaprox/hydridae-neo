@@ -1,0 +1,50 @@
+#!/bin/sh
+# Starts `hyd serve` for hydridae.service with the options of /etc/default/hydridae (already in
+# the environment), as HYD_USER: root by default, any other user by dropping to it with setpriv.
+set -eu
+
+HYD_USER=${HYD_USER:-root}
+HYD_LISTEN=${HYD_LISTEN:-0.0.0.0:7477}
+HYD_ROOT=${HYD_ROOT:-/var/lib/hydridae}
+HYD_PATCH=${HYD_PATCH:-}
+HYD_TOKEN_FILE=${HYD_TOKEN_FILE-/etc/hydridae/token}
+HYD_ARGS=${HYD_ARGS:-}
+
+if ! entry=$(getent passwd "$HYD_USER"); then
+    echo "hydridae: no user '$HYD_USER' (HYD_USER in /etc/default/hydridae)" >&2
+    exit 1
+fi
+uid=$(echo "$entry" | cut -d: -f3)
+gid=$(echo "$entry" | cut -d: -f4)
+home=$(echo "$entry" | cut -d: -f6)
+
+if [ ! -d "$HYD_ROOT" ]; then
+    install -d -m 0755 -o "$uid" -g "$gid" "$HYD_ROOT"
+elif [ "$HYD_ROOT" = /var/lib/hydridae ] && [ "$(stat -c %u "$HYD_ROOT")" != "$uid" ]; then
+    chown -R "$uid:$gid" "$HYD_ROOT"
+fi
+
+# the token goes in the environment, not on the command line (visible in ps)
+if [ -z "${HYD_TOKEN:-}" ] && [ -n "$HYD_TOKEN_FILE" ]; then
+    if [ -s "$HYD_TOKEN_FILE" ]; then
+        HYD_TOKEN=$(head -n 1 "$HYD_TOKEN_FILE")
+        export HYD_TOKEN
+    else
+        echo "hydridae: token file $HYD_TOKEN_FILE is missing or empty: no token" >&2
+    fi
+fi
+
+cd "$HYD_ROOT"
+set -- serve --listen "$HYD_LISTEN" --root "$HYD_ROOT"
+if [ -n "$HYD_PATCH" ]; then
+    set -- "$@" "$HYD_PATCH"
+fi
+# shellcheck disable=SC2086 # HYD_ARGS is a list of options, split on spaces
+set -- "$@" $HYD_ARGS
+
+# a system service has no HOME: the engine settings go to ~/.config/hydridae/ of HYD_USER
+export HOME="$home" USER="$HYD_USER" LOGNAME="$HYD_USER"
+if [ "$uid" = 0 ]; then
+    exec /usr/bin/hyd "$@"
+fi
+exec setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all /usr/bin/hyd "$@"

@@ -29,7 +29,7 @@
 90-105 · 0.9k · 5. Объём
 106-114 · 0.6k · 6. Глоссарий
 
-### qt-rewrite/01-architecture.md · 287 lines · 18.8k chars · ≈6.7k tok
+### qt-rewrite/01-architecture.md · 295 lines · 19.7k chars · ≈7.0k tok
 Модули, потоки, зависимости, Qt и лицензии, сборка, стиль, CI, нефункциональные требования
 6-17 · 0.8k · 1. Принципы (наследуются без изменений)
 18-95 · 4.6k · 2. Процессы и потоки
@@ -38,10 +38,10 @@
 150-176 · 1.7k · 4. Qt: что используем
 177-202 · 1.6k · 5. Сторонние библиотеки
 203-229 · 1.8k · 6. Владение, ошибки, память
-230-246 · 0.9k · 7. Сборка
-247-258 · 1.0k · 8. Стиль кода
-259-273 · 0.9k · 9. CI
-274-287 · 0.8k · 10. Нефункциональные требования
+230-254 · 1.8k · 7. Сборка
+255-266 · 1.0k · 8. Стиль кода
+267-281 · 0.9k · 9. CI
+282-295 · 0.8k · 10. Нефункциональные требования
 
 ### qt-rewrite/02-core.md · 335 lines · 22.1k chars · ≈7.9k tok
 Value, Symbol, граф, формат патча .hyp (побайтно), текст бокса, подпатчи
@@ -315,4 +315,4 @@ OWON OW18B (BLE мультиметр)
 3099-3464 · ui: bar@3103 button@3115 chart@3133 display@3145 gauge@3157 histogram@3169 knob@3181 led@3200 logic@3212 menu@3224 message@3243 note@3263 number@3271 plot@3290 radio@3302 scope@3321 slider@3333 table@3352 textedit@3364 textlog@3382 toggle@3394 valve@3414 video@3435 xy@3453
 3465-3583 · wave: wave.concat@3469 wave.dt@3488 wave.info@3507 wave.samples@3529 wave.slice@3547 wave.times@3567
 
-total: 28 files · 460.3k chars · ≈164k tok
+total: 28 files · 461.2k chars · ≈165k tok

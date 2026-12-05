@@ -1,0 +1,25 @@
+# Options of hydridae.service (`hyd serve`). After a change: systemctl restart hydridae
+
+# The user the server runs as. root by default; any existing user works (e.g. HYD_USER=pi): the
+# service drops to that user, with its groups (gpio, dialout, video, ... as `id USER` shows) and
+# its home (the engine settings live in ~/.config/hydridae/).
+HYD_USER=root
+
+# Address and port the editors connect to (ws://ADDR:PORT). 127.0.0.1:7477: this machine only.
+HYD_LISTEN=0.0.0.0:7477
+
+# The directory of patches the editors see (Open/Save) and the working directory; `libs/` in it
+# holds libraries and abstractions. Created if missing; when HYD_USER is not root and the
+# directory is the default one, it is given to that user.
+HYD_ROOT=/var/lib/hydridae
+
+# A patch to load at start (relative to HYD_ROOT or absolute); empty: an empty patch.
+HYD_PATCH=
+
+# Access token the editors must give (hy-editor --token T, or HYD_TOKEN). Read from this file,
+# made at installation (only root can read it). Empty: no token - anyone in the network can edit
+# the patch, and with it run code as HYD_USER.
+HYD_TOKEN_FILE=/etc/hydridae/token
+
+# More options of hyd, e.g. "--viewers-control --python-timeout 2000 --lib /opt/mylibs".
+HYD_ARGS=
