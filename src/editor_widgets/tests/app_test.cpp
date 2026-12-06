@@ -11,8 +11,10 @@
 #include <optional>
 
 #include "hy/editor_core/settings.hpp"
+#include "hy/editor_widgets/firmware_designer.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
 #include "hy/editor_widgets/main_window.hpp"
+#include "hy/esp32/config.hpp"
 #include <QRegularExpression>
 #include <QtTest/QtTest>
 
@@ -148,6 +150,66 @@ private Q_SLOTS:
         hyd.terminate();
         hyd.waitForFinished(3000);
         fs::remove_all(venv);
+    }
+
+    // the firmware designer on a real `esp32` node of a real daemon (with steppers and a sensor)
+    void the_firmware_designer_opens_on_a_real_esp32_node()
+    {
+        QProcess hyd;
+        hyd.setProcessChannelMode(QProcess::MergedChannels);
+        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--fresh", "--listen", "127.0.0.1:0"});
+        QVERIFY(hyd.waitForStarted(5000));
+        QString log;
+        quint16 port = 0;
+        for (int i = 0; i < 100 && port == 0; ++i) {
+            hyd.waitForReadyRead(100);
+            log += QString::fromLocal8Bit(hyd.readAll());
+            const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+            if (m.hasMatch())
+                port = static_cast<quint16>(m.captured(1).toUInt());
+        }
+        QVERIFY2(port != 0, qPrintable(log));
+        hy::editor_widgets::MainWindow w(hy::editor::Settings{}, false);
+        w.resize(1400, 860);
+        w.show();
+        w.connect_to(QStringLiteral("127.0.0.1:%1").arg(port));
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session() && w.session()->welcomed), 5000);
+        if (!w.session()->doc_for("esp32"))
+            QSKIP("a build without hy::io_esp32");
+        QVERIFY(w.editor()->add_object("esp32", {80, 80}));
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session()->snapshot.nodes.size() == 1), 5000);
+        const hy::NodeId id = w.session()->snapshot.nodes[0].id;
+        for (int round = 0; round < 2; ++round) {
+            w.open_firmware(id);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                (w.poll(), w.firmware_designer() && w.firmware_designer()->isVisible()), 5000);
+            auto *d = w.firmware_designer();
+            if (round == 0)
+                d->edit([](hy::esp32::Config &c) {
+                    hy::esp32::BusConfig st;
+                    st.kind = "stepper";
+                    st.name = "x";
+                    st.step = 25;
+                    st.dir = 26;
+                    st.en = 27;
+                    st.home = 34;
+                    st.home_pull = hy::esp32::Pull::None;
+                    c.buses.push_back(st);
+                    hy::esp32::BusConfig i2c;
+                    i2c.devices.push_back({"bmp180", "", -1, 2});
+                    c.buses.push_back(i2c);
+                });
+            for (int i = 0; i < 20; ++i) {
+                w.poll();
+                QTest::qWait(25);
+            }
+            QVERIFY(d->apply());
+            d->close_back(false);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                (w.poll(), w.session()->snapshot.node(id)->ports.outlets.size() >= 4), 5000);
+        }
+        hyd.terminate();
+        hyd.waitForFinished(5000);
     }
 
     // X-46: the engine goes away and comes back; the window waits, read-only, and is the

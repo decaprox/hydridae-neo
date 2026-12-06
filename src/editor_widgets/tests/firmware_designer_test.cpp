@@ -209,6 +209,68 @@ private Q_SLOTS:
         QVERIFY(!d->apply());
         d->close_back(false);
     }
+
+    // X-42: a stepper's card, its pins and options, with a sensor bus next to it
+    void a_stepper_card_is_made_and_edited()
+    {
+        auto w = std::make_unique<MainWindow>(Settings{}, false);
+        w->resize(1400, 860);
+        w->show();
+        w->attach(std::make_unique<LoopbackTransport>(hub, engine, 1, protocol::Role::Editor),
+                  "loop");
+        w->poll();
+        w->session()->req(protocol::req::New{});
+        w->poll();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->editor()->add_object("esp32 /dev/ttyUSB0", {80, 80}));
+        w->poll();
+        const editor::Rect r = node_rect(w->session()->snapshot.nodes[0], w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->firmware_designer() && w->firmware_designer()->isVisible());
+        FirmwareDesigner *d = w->firmware_designer();
+        const auto button = [d](const QString &text) -> QPushButton * {
+            for (QPushButton *b : d->findChildren<QPushButton *>())
+                if (b->text() == text && b->isVisible())
+                    return b;
+            return nullptr;
+        };
+        QTRY_VERIFY(button(QStringLiteral("+ stepper")) != nullptr);
+        button(QStringLiteral("+ stepper"))->click();
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.size(), std::size_t{1});
+        QCOMPARE(d->config().buses[0].kind, std::string("stepper"));
+        QVERIFY(d->config().buses[0].step >= 0 && d->config().buses[0].dir >= 0);
+        // EN and HOME on: the card is made again with their options
+        d->edit([](esp32::Config &c) {
+            c.buses[0].en = 27;
+            c.buses[0].home = 34; // no pull there
+            c.buses[0].home_pull = esp32::Pull::None;
+        });
+        QApplication::processEvents();
+        d->edit([](esp32::Config &c) { c.buses[0].max_speed = 2500; }, false);
+        QApplication::processEvents();
+        button(QStringLiteral("+ bus"))->click();
+        QApplication::processEvents();
+        button(QStringLiteral("+ sensor"))->click();
+        QApplication::processEvents();
+        button(QStringLiteral("+ stepper"))->click();
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.size(), std::size_t{3});
+        // a pad of the stepper: its role on the board
+        const auto pad = d->board()->pad_of(27);
+        QVERIFY(pad);
+        QTest::mouseClick(d->board(), Qt::LeftButton, {}, pad->toPoint());
+        QApplication::processEvents();
+        QVERIFY(esp32::problems(d->config()).empty());
+        // close and open again: loaded from the node
+        QTest::keyClick(d, Qt::Key_Escape);
+        w->poll();
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(d->isVisible());
+        QCOMPARE(d->config().buses.size(), std::size_t{3});
+        d->close_back(false);
+    }
 };
 
 QTEST_MAIN(FirmwareDesignerTest)
