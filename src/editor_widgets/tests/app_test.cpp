@@ -72,13 +72,41 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(s.engine_settings->file),
                  QString::fromLocal8Bit(qgetenv("HYD_SETTINGS")));
         QVERIFY(s.engine_settings->settings.python_venv.empty());
+        // library folders: a folder of the engine's machine, used from the next start
+        const fs::path libdir = fs::temp_directory_path() / "hy-settings-libs";
+        fs::create_directories(libdir);
+        s.set_engine_settings({"", 0, "", {"/no/such/folder"}});
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings_error.has_value()), 5000);
+        QVERIFY(s.engine_settings_error->find("not a folder") != std::string::npos);
+        s.engine_settings.reset();
+        s.engine_settings_error.reset();
+        s.set_engine_settings({"", 0, "", {libdir.string()}});
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings.has_value()), 5000);
+        QCOMPARE(s.engine_settings->settings.lib_dirs, std::vector<std::string>{libdir.string()});
+        QVERIFY(s.engine_settings->restart);
+        {
+            QProcess libs; // a new hyd reads them
+            libs.start(QString::fromUtf8(HYD_BIN), {"libs"});
+            QVERIFY(libs.waitForFinished(10000));
+            const QString out = QString::fromLocal8Bit(libs.readAll());
+            QVERIFY2(out.contains(QString::fromStdString(libdir.string())), qPrintable(out));
+        }
+        s.engine_settings.reset();
+        s.set_engine_settings({"", 0, "", {}});
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings.has_value()), 5000);
+        fs::remove_all(libdir);
+        if (s.engine_settings->python.empty()) { // e.g. Raspberry Pi OS: no Python 3.14
+            hyd.terminate();
+            hyd.waitForFinished(3000);
+            QSKIP("the engine is built without Python: it does not check a venv");
+        }
         // not a venv: refused with the reason
-        s.set_engine_settings({"/nowhere", 0, ""});
+        s.set_engine_settings({"/nowhere", 0, "", {}});
         QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings_error.has_value()), 5000);
         QVERIFY(s.engine_settings_error->find("virtual environment") != std::string::npos);
         // a venv: saved, used from the next start
         s.engine_settings.reset();
-        s.set_engine_settings({venv.string(), 300, ""});
+        s.set_engine_settings({venv.string(), 300, "", {}});
         QTRY_VERIFY_WITH_TIMEOUT((s.poll(), s.engine_settings.has_value()), 5000);
         QCOMPARE(s.engine_settings->settings.python_timeout_ms, 300u);
         if (!s.engine_settings->python.empty())
@@ -142,10 +170,14 @@ private Q_SLOTS:
                              l << c.label;
                          got = l;
                      });
-        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), lsp.poll(), got.has_value()), 20000);
-        QVERIFY(lsp.remote());
-        if (s.lsp_refused)
+        // no language server on the engine's machine (no jedi): refused, and nothing answers here
+        QTRY_VERIFY_WITH_TIMEOUT((s.poll(), lsp.poll(), got.has_value() || s.lsp_refused), 20000);
+        if (s.lsp_refused) {
+            hyd.terminate();
+            hyd.waitForFinished(3000);
             QSKIP("no language server on this machine");
+        }
+        QVERIFY(lsp.remote());
         QVERIFY2(got->contains("hy_remote_probe"), qPrintable(got->join(' ')));
         hyd.terminate();
         hyd.waitForFinished(3000);
@@ -415,6 +447,12 @@ private Q_SLOTS:
             QTest::qWait(150); // replies, repaints, timers
         }
         QTRY_VERIFY_WITH_TIMEOUT(count() > before, 3000);
+        // File > New, by Ctrl+N and in run mode too: an empty untitled document
+        w.trigger(QStringLiteral("view.run_mode"));
+        QVERIFY(w.editor()->locked());
+        QTest::keyClick(&w, Qt::Key_N, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(count() == 0, 3000);
+        QVERIFY(!w.session()->snapshot.doc.path);
         hyd.terminate();
         hyd.waitForFinished(3000);
     }

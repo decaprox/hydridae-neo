@@ -74,6 +74,11 @@ function(_hy_add_test_impl module kind)
   if(kind STREQUAL "qt")
     target_link_libraries(${target} PRIVATE Qt6::Test)
     set_target_properties(${target} PROPERTIES AUTOMOC ON)
+    # Qt before 6.9: QTRY_* turns a std::chrono count (long) into int inside the macro itself,
+    # which -Werror=conversion refuses (Debian trixie / Raspberry Pi OS have Qt 6.8)
+    if(Qt6Test_VERSION VERSION_LESS 6.9 AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${target} PRIVATE -Wno-error=conversion)
+    endif()
   else()
     target_link_libraries(${target} PRIVATE third_party::catch2)
     # HY_SKIP (07 §7): tests/support/hy_test_skip.hpp

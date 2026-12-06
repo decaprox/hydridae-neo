@@ -436,7 +436,7 @@ void PatchView::draw_nodes(QPainter &p)
                             (*n.widget == "button" || *n.widget == "message")
                                 ? flash_.level(n.id.v, st)
                                 : 0.0,
-                            *n.widget == "video" ? &vo : nullptr);
+                            *n.widget == "video" ? &vo : nullptr, ed_->locked());
                 if (failing) {
                     p.setBrush(Qt::NoBrush);
                     p.setPen(QPen(qc(look_.error), static_cast<qreal>(line_heavy)));

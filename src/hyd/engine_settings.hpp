@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace hy::hyd {
 
@@ -14,6 +15,7 @@ struct EngineFile
     std::string python_venv;             // "": none
     std::uint32_t python_timeout_ms = 0; // 0: never
     std::string lsp_command;             // "": the usual servers
+    std::vector<std::string> lib_dirs;   // more library folders (after --lib, HYDRIDAE_LIB_PATH)
     friend bool operator==(const EngineFile &, const EngineFile &) = default;
 };
 

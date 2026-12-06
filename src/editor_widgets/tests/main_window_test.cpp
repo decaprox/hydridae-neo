@@ -143,6 +143,13 @@ private Q_SLOTS:
         QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{2});
         pal->search_field()->setText("zzzzzz");
         QCOMPARE(pal->visible_types().size(), 0);
+        // Esc leaves the search: the query is gone, the canvas has the keyboard
+        w->activateWindow();
+        pal->search_field()->setFocus();
+        QTest::keyClick(pal->search_field(), Qt::Key_Escape);
+        QVERIFY(pal->search_field()->text().isEmpty());
+        QVERIFY(pal->visible_types().size() > 10);
+        QTRY_VERIFY(w->view()->hasFocus());
     }
 
     void the_palette_collapses_a_category()
@@ -2971,6 +2978,119 @@ private Q_SLOTS:
         w->poll();
         QCOMPARE(QString::fromStdString(w->session()->snapshot.nodes[0].text),
                  QString("metro 250"));
+    }
+
+    // Settings: a folder of the engine's machine, chosen in its own file dialog
+    void the_file_dialog_chooses_a_folder()
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "hy-folder-dialog-test";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "libs");
+        std::ofstream(dir / "notes.txt") << "x";
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{hub::HubConfig{dir, "t", false}, e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        const QString top = QString::fromStdString(fs::weakly_canonical(dir).string());
+        const auto ready = [&](FileDialog &d) {
+            for (int i = 0; i < 4; ++i) {
+                s.poll();
+                d.refresh();
+            }
+        };
+        FileDialog dlg(s, false);
+        dlg.choose_folder(QStringLiteral("Add a library folder"));
+        ready(dlg);
+        QVERIFY(dlg.choosing_folder());
+        QCOMPARE(dlg.windowTitle(), QString("Add a library folder"));
+        QCOMPARE(dlg.ok_button()->text(), QString("Choose"));
+        QVERIFY(!dlg.preview()->isVisibleTo(&dlg));
+        QVERIFY(!dlg.filter()->isVisibleTo(&dlg));
+        QTreeWidget *f = dlg.files();
+        QCOMPARE(f->topLevelItemCount(), 2); // the files are shown, for the eyes
+        QCOMPARE(f->topLevelItem(1)->text(0), QString("notes.txt"));
+        dlg.activate(f->topLevelItem(1)); // but a file is not taken
+        QVERIFY(dlg.accepted_path().isEmpty());
+        // the selected folder is taken, by its absolute path
+        f->setCurrentItem(f->topLevelItem(0));
+        QCOMPARE(dlg.name_edit()->text(), QString("libs"));
+        dlg.accept_name();
+        QCOMPARE(dlg.result(), int(QDialog::Accepted));
+        QCOMPARE(dlg.accepted_path(), top + "/libs");
+        // nothing selected: the folder that is open
+        FileDialog here(s, false);
+        here.choose_folder(QStringLiteral("Choose the Python venv"));
+        ready(here);
+        here.files()->clearSelection();
+        here.accept_name();
+        QCOMPARE(here.accepted_path(), top);
+        fs::remove_all(dir);
+    }
+
+    // X-35: the library folders and the venv are chosen in the engine's file dialog
+    void the_settings_dialog_sets_the_engines_library_folders()
+    {
+        auto saved = std::make_shared<protocol::EngineSettings>();
+        hub::HubConfig c{std::filesystem::temp_directory_path(), "t", false};
+        const auto get = [saved] {
+            protocol::res::EngineSettings r;
+            r.settings = *saved;
+            r.file = "/tmp/hyd.json";
+            r.restart = !saved->lib_dirs.empty();
+            return r;
+        };
+        c.settings = hub::HubConfig::Settings{
+            get,
+            [saved, get](const protocol::EngineSettings &st)
+                -> std::expected<protocol::res::EngineSettings, std::string> {
+                *saved = st;
+                return get();
+            }};
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{std::move(c), e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        SettingsDialog dlg(Settings{}, &s, QString());
+        QStringList asked;
+        dlg.set_browse_folder([&](const QString &title, const QString &) {
+            asked << title;
+            return title.contains("venv") ? QStringLiteral("/home/u/venv")
+                                          : QStringLiteral("/opt/hy-libs");
+        });
+        for (int i = 0; i < 5; ++i) {
+            s.poll();
+            dlg.refresh();
+        }
+        QVERIFY(dlg.libs_list()->isEnabled());
+        QVERIFY(dlg.lib_add_button()->isEnabled());
+        QVERIFY(!dlg.lib_remove_button()->isEnabled()); // nothing selected
+        QVERIFY(!dlg.engine_dirty());
+        dlg.lib_add_button()->click();
+        dlg.lib_add_button()->click(); // the same folder twice: once
+        QCOMPARE(dlg.lib_dirs(), QStringList{"/opt/hy-libs"});
+        dlg.venv_browse_button()->click();
+        QCOMPARE(dlg.venv_edit()->text(), QString("/home/u/venv"));
+        QCOMPARE(asked.size(), 3);
+        QVERIFY(dlg.engine_dirty());
+        QVERIFY(dlg.engine_button()->isEnabled());
+        dlg.send_engine();
+        for (int i = 0; i < 5; ++i) {
+            s.poll();
+            dlg.refresh();
+        }
+        QCOMPARE(saved->lib_dirs, std::vector<std::string>{"/opt/hy-libs"});
+        QCOMPARE(saved->python_venv, std::string("/home/u/venv"));
+        QVERIFY(!dlg.engine_dirty());
+        // removed again (the engine's answer filled the list anew: nothing is selected)
+        QVERIFY(!dlg.lib_remove_button()->isEnabled());
+        dlg.libs_list()->setCurrentRow(0);
+        QVERIFY(dlg.lib_remove_button()->isEnabled());
+        dlg.lib_remove_button()->click();
+        QVERIFY(dlg.lib_dirs().isEmpty());
+        QVERIFY(dlg.engine_dirty());
     }
 
     void the_settings_dialog_edits_the_editor_and_asks_the_engine()

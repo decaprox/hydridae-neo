@@ -42,6 +42,10 @@ EngineFile load_engine_file(const fs::path &path)
             f.python_timeout_ms = j["python_timeout_ms"];
         if (j.contains("lsp_command") && j["lsp_command"].is_string())
             f.lsp_command = j["lsp_command"];
+        if (j.contains("lib_dirs") && j["lib_dirs"].is_array())
+            for (const auto &d : j["lib_dirs"])
+                if (d.is_string() && !d.get<std::string>().empty())
+                    f.lib_dirs.push_back(d);
     } catch (...) {
         return EngineFile{};
     }
@@ -54,6 +58,7 @@ bool save_engine_file(const fs::path &path, const EngineFile &f)
     j["python_venv"] = f.python_venv;
     j["python_timeout_ms"] = f.python_timeout_ms;
     j["lsp_command"] = f.lsp_command;
+    j["lib_dirs"] = f.lib_dirs;
     std::error_code ec;
     if (path.has_parent_path())
         fs::create_directories(path.parent_path(), ec);

@@ -63,6 +63,8 @@ Q_SIGNALS:
     void chosen(const QString &type);
     /// A query was typed or cleared: the window around widens for the hits.
     void searching(bool on);
+    /// `Esc` in the search field: the query is cleared; the canvas takes the keyboard.
+    void left();
 
 protected:
     void resizeEvent(QResizeEvent *) override;

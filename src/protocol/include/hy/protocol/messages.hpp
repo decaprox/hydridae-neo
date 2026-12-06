@@ -36,6 +36,9 @@ struct EngineSettings
     std::uint32_t python_timeout_ms = 0;
     /// The language server for the editors' completion, a command line (empty: the usual ones).
     std::string lsp_command;
+    /// More folders of libraries and abstractions, after `--lib` and HYDRIDAE_LIB_PATH; used from
+    /// the next start.
+    std::vector<std::string> lib_dirs;
     friend bool operator==(const EngineSettings &, const EngineSettings &) = default;
 };
 

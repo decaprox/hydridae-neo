@@ -617,14 +617,14 @@ TEST_CASE("the engine's settings: anyone reads them, the editor changes them (X-
     REQUIRE(std::get<res::EngineSettings>(got).file == "/tmp/hyd.json");
     // a viewer may not change them
     REQUIRE(std::holds_alternative<res::Error>(
-        viewer.req(req::SetEngineSettings{{"/home/u/venv", 0, ""}})));
+        viewer.req(req::SetEngineSettings{{"/home/u/venv", 0, "", {}}})));
     REQUIRE(saved->python_venv.empty());
     // a bad venv is refused with the reason, a good one saved
-    const auto bad = ed.req(req::SetEngineSettings{{"/nowhere", 0, ""}});
+    const auto bad = ed.req(req::SetEngineSettings{{"/nowhere", 0, "", {}}});
     REQUIRE(std::get<res::Error>(bad).message.find("not a virtual") != std::string::npos);
-    const auto ok = ed.req(req::SetEngineSettings{{"/home/u/venv", 250, "pylsp"}});
+    const auto ok = ed.req(req::SetEngineSettings{{"/home/u/venv", 250, "pylsp", {"/opt/libs"}}});
     REQUIRE(std::get<res::EngineSettings>(ok).settings ==
-            EngineSettings{"/home/u/venv", 250, "pylsp"});
+            EngineSettings{"/home/u/venv", 250, "pylsp", {"/opt/libs"}});
     REQUIRE(std::get<res::EngineSettings>(ok).restart);
     // the log says who came and who changed what
     REQUIRE(std::ranges::any_of(lines, [](const std::string &l) {

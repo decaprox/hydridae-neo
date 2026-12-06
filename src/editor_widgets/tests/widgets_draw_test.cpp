@@ -194,6 +194,7 @@ private Q_SLOTS:
             QSizeF size;
             double flash;
             Attrs attrs;
+            bool locked = false; // run mode
         };
         Attrs lbl;
         lbl["label"] = Value::symbol("hi");
@@ -210,24 +211,41 @@ private Q_SLOTS:
         Attrs note;
         note["text"] = Value::string(
             "# Notes\n\nA **note** in *Markdown*:\n\n- never over other objects\n- `code` too");
-        const std::vector<Item> items = {
-            {"button", nullptr, {30, 30}, 0, {}},  {"button", nullptr, {30, 30}, 1, {}},
-            {"toggle", nullptr, {24, 24}, 0, {}},  {"toggle", &on, {24, 24}, 0, {}},
-            {"number", &one, {80, 22}, 0, {}},     {"slider", &one, {140, 22}, 0, {}},
-            {"slider", &one, {24, 90}, 0, {}},     {"knob", &one, {50, 50}, 0, lbl},
-            {"display", &one, {110, 36}, 0, {}},   {"led", &on, {24, 24}, 0, {}},
-            {"gauge", &one, {130, 100}, 0, {}},    {"bar", &one, {22, 100}, 0, {}},
-            {"radio", &n3, {110, 58}, 0, {}},      {"menu", &n3, {130, 22}, 0, {}},
-            {"chart", &s1, {300, 150}, 0, {}},     {"xy", &xy, {200, 150}, 0, {}},
-            {"chart", &s8, {300, 150}, 0, {}},     {"histogram", &hist, {240, 140}, 0, {}},
-            {"table", &rows, {240, 80}, 0, {}},    {"note", nullptr, {240, 100}, 0, note},
-            {"message", nullptr, {80, 22}, 0, {}}, {"message", nullptr, {80, 22}, 1, {}},
-            {"scope", &wave, {300, 200}, 0, trig}};
+        const Value log = Value::list(
+            {Value::string("12:00:01 started"),
+             Value::string("12:00:02 a long line of the log goes on over the next lines of the "
+                           "widget instead of being cut off at its right edge"),
+             Value::string("12:00:03 done")});
+        const std::vector<Item> items = {{"button", nullptr, {30, 30}, 0, {}},
+                                         {"button", nullptr, {30, 30}, 1, {}},
+                                         {"toggle", nullptr, {24, 24}, 0, {}},
+                                         {"toggle", &on, {24, 24}, 0, {}},
+                                         {"number", &one, {80, 22}, 0, {}},
+                                         {"slider", &one, {140, 22}, 0, {}},
+                                         {"slider", &one, {24, 90}, 0, {}},
+                                         {"knob", &one, {50, 50}, 0, lbl},
+                                         {"display", &one, {110, 36}, 0, {}},
+                                         {"led", &on, {24, 24}, 0, {}},
+                                         {"gauge", &one, {130, 100}, 0, {}},
+                                         {"bar", &one, {22, 100}, 0, {}},
+                                         {"radio", &n3, {110, 58}, 0, {}},
+                                         {"menu", &n3, {130, 22}, 0, {}},
+                                         {"chart", &s1, {300, 150}, 0, {}},
+                                         {"xy", &xy, {200, 150}, 0, {}},
+                                         {"chart", &s8, {300, 150}, 0, {}},
+                                         {"histogram", &hist, {240, 140}, 0, {}},
+                                         {"table", &rows, {240, 80}, 0, {}},
+                                         {"note", nullptr, {240, 100}, 0, note},
+                                         {"message", nullptr, {80, 22}, 0, {}},
+                                         {"message", nullptr, {80, 22}, 1, {}},
+                                         {"scope", &wave, {300, 200}, 0, trig},
+                                         {"textlog", &log, {240, 110}, 0, {}},
+                                         {"note", nullptr, {240, 100}, 0, note, true}};
         // one sheet per theme: the pictures are shown to the owner next to the mock-up
         for (const auto &[theme_name, look] :
              {std::pair<const char *, Look>{"dark", Look::dark()},
               std::pair<const char *, Look>{"light", Look::light()}}) {
-            QImage sheet(900, 780, QImage::Format_ARGB32);
+            QImage sheet(900, 900, QImage::Format_ARGB32);
             sheet.fill(QColor(look.bg.r, look.bg.g, look.bg.b));
             QPainter p(&sheet);
             p.setRenderHint(QPainter::Antialiasing);
@@ -242,7 +260,7 @@ private Q_SLOTS:
                             widget(it.k, it.attrs,
                                    {Value::symbol("a"), Value::symbol("b"), Value::symbol("c")}),
                             QRectF(x, y, it.size.width(), it.size.height()), it.st, look, 1.0,
-                            it.flash);
+                            it.flash, nullptr, it.locked);
                 x += it.size.width() + 16;
                 row = std::max(row, it.size.height());
             }
@@ -291,6 +309,83 @@ private Q_SLOTS:
         const QImage big = paint(widget("note", a), nullptr, {160, 100});
         QCOMPARE(big.pixel(2, 2), bg);
         QCOMPARE(big.pixel(175, 115), bg);
+    }
+
+    void a_note_is_dashed_when_editing_and_bare_when_locked()
+    {
+        const Look look = Look::dark();
+        Attrs a;
+        a["text"] = Value::string("hello");
+        const auto n = widget("note", a);
+        {
+            PenSpy spy({200, 200});
+            QPainter p(&spy);
+            draw_widget(p, n, QRectF(0, 0, 160, 100), nullptr, look, 1.0);
+            p.end();
+            QVERIFY(spy.dashed()); // edit mode: a dashed frame
+        }
+        {
+            PenSpy spy({200, 200});
+            QPainter p(&spy);
+            draw_widget(p, n, QRectF(0, 0, 160, 100), nullptr, look, 1.0, 0, nullptr, true);
+            p.end();
+            QVERIFY(!spy.dashed());
+        }
+        // locked: no frame, no fill - an empty note leaves the background as it was
+        QImage img(180, 120, QImage::Format_ARGB32);
+        const QColor bg(look.bg.r, look.bg.g, look.bg.b);
+        img.fill(bg);
+        QImage before = img;
+        {
+            QPainter p(&img);
+            draw_widget(p, widget("note"), QRectF(10, 10, 160, 100), nullptr, look, 1.0, 0, nullptr,
+                        true);
+        }
+        QCOMPARE(img, before);
+        // with text: only the text is drawn, the frame's place stays background
+        {
+            QPainter p(&img);
+            draw_widget(p, n, QRectF(10, 10, 160, 100), nullptr, look, 1.0, 0, nullptr, true);
+        }
+        QVERIFY(lit(img, before) > 10);
+        for (int x = 10; x < 170; ++x) {
+            QCOMPARE(img.pixel(x, 10), bg.rgb());
+            QCOMPARE(img.pixel(x, 109), bg.rgb());
+        }
+        // edit mode: the frame is there
+        QImage edit = before;
+        {
+            QPainter p(&edit);
+            draw_widget(p, n, QRectF(10, 10, 160, 100), nullptr, look, 1.0);
+        }
+        QVERIFY(lit(edit, img) > 200);
+    }
+
+    void a_textlog_wraps_long_lines()
+    {
+        // one entry far wider than the widget: it goes on over the next lines, not cut off
+        const Value one = Value::list({Value::string(std::string(60, 'w'))});
+        const QImage img = paint(widget("textlog"), &one, {160, 100});
+        const QImage empty = paint(widget("textlog"), nullptr, {160, 100});
+        const auto inked_rows = [&](int y0, int y1) {
+            int d = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = 14; x < 160; ++x)
+                    d += img.pixel(x, y) != empty.pixel(x, y);
+            return d;
+        };
+        // rows of text: 14 px each from the top + 2 (the widget starts at 10)
+        QVERIFY(inked_rows(12, 26) > 20);
+        QVERIFY(inked_rows(26, 40) > 20);
+        QVERIFY(inked_rows(40, 54) > 20);
+        // words break at the space; a short line is one row
+        const Value words = Value::list({Value::string("short")});
+        const QImage s = paint(widget("textlog"), &words, {160, 100});
+        int second = 0;
+        for (int y = 26; y < 40; ++y)
+            for (int x = 14; x < 160; ++x)
+                second += s.pixel(x, y) != empty.pixel(x, y);
+        QCOMPARE(second, 0);
     }
 
     void message_and_scope_render_and_react()

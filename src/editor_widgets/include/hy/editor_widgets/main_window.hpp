@@ -95,6 +95,9 @@ public:
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
     /// Asks the engine for the path of a file to open or save (a modal dialog); empty: cancelled.
     QString ask_path(bool saving);
+    /// A folder of the engine's machine, in its file dialog (Settings: libraries, venv); `start`:
+    /// where it opens (empty: the engine's working folder). "" when cancelled.
+    QString ask_folder(const QString &title, const QString &start);
     /// File → Settings…: the editor's and the engine's settings (a modal dialog).
     void open_settings();
     /// The editor's settings from the Settings dialog: the theme, the scale, the completion, at

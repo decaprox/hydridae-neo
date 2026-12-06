@@ -376,6 +376,7 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
             [this](QTreeWidgetItem *i, QTreeWidgetItem *) { show_preview(i); });
     split->addWidget(files_);
     auto *right = new QWidget(split);
+    preview_box_ = right;
     auto *rl = new QVBoxLayout(right);
     rl->setContentsMargins(0, 0, 0, 0);
     rl->addWidget(preview_, 1);
@@ -394,6 +395,7 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     auto *cancel = new QPushButton(QStringLiteral("Cancel"), this);
     cancel->setObjectName(QStringLiteral("plain"));
     auto *ok = new QPushButton(saving ? QStringLiteral("Save") : QStringLiteral("Open"), this);
+    ok_ = ok;
     ok->setObjectName(QStringLiteral("accent"));
     ok->setDefault(true);
     for (QPushButton *b : {cancel, ok})
@@ -761,8 +763,27 @@ void FileDialog::refresh()
     s_->files.reset();
 }
 
+void FileDialog::choose_folder(const QString &title)
+{
+    folder_mode_ = true;
+    saving_ = false;
+    title_->setText(title);
+    setWindowTitle(title);
+    ok_->setText(QStringLiteral("Choose"));
+    filter_->setCurrentIndex(0); // every file, for the eyes: they are not taken
+    filter_->hide();
+    name_->clear();
+    name_->setReadOnly(true);
+    name_->setPlaceholderText(QStringLiteral("the folder that is open"));
+    preview_box_->hide();
+}
+
 void FileDialog::show_preview(QTreeWidgetItem *item)
 {
+    if (folder_mode_) { // the name field says which folder the button takes
+        name_->setText(item && item->data(0, Qt::UserRole).toBool() ? item->text(0) : QString());
+        return;
+    }
     preview_shown_.clear();
     if (!item || item->data(0, Qt::UserRole).toBool()) { // a folder: nothing to picture
         preview_->clear();
@@ -807,6 +828,8 @@ void FileDialog::activate(QTreeWidgetItem *item)
         go_to(target);
         return;
     }
+    if (folder_mode_)
+        return; // a file is not a folder
     if (!saving_ && !is_patch(target))
         return; // only a patch opens
     path_out_ = target;
@@ -815,6 +838,13 @@ void FileDialog::activate(QTreeWidgetItem *item)
 
 void FileDialog::accept_name()
 {
+    if (folder_mode_) { // the selected folder, else the one that is open
+        const QTreeWidgetItem *item = files_->currentItem();
+        const bool folder = item && item->isSelected() && item->data(0, Qt::UserRole).toBool();
+        path_out_ = absolute(folder ? item->data(0, Qt::UserRole + 1).toString() : dir_);
+        accept();
+        return;
+    }
     QString name = name_->text().trimmed();
     if (name.isEmpty()) {
         if (!saving_ && files_->currentItem())
@@ -931,7 +961,16 @@ SettingsDialog::SettingsDialog(const editor::Settings &settings, client::Session
     venv_ = new QLineEdit(en);
     venv_->setObjectName(QStringLiteral("field"));
     venv_->setPlaceholderText(QStringLiteral("a venv on the engine's machine: /home/me/venv"));
-    nf->addRow(QStringLiteral("Python venv"), venv_);
+    auto *venv_row = new QHBoxLayout();
+    venv_row->setSpacing(4);
+    venv_row->addWidget(venv_, 1);
+    venv_browse_ = new QPushButton(QStringLiteral("…"), en);
+    venv_browse_->setObjectName(QStringLiteral("plain"));
+    venv_browse_->setToolTip(QStringLiteral("Choose the venv's folder on the engine's machine"));
+    venv_browse_->setAutoDefault(false);
+    venv_browse_->setFixedWidth(32);
+    venv_row->addWidget(venv_browse_);
+    nf->addRow(QStringLiteral("Python venv"), venv_row);
     timeout_ = new QSpinBox(en);
     timeout_->setRange(0, 3600000);
     timeout_->setSingleStep(100);
@@ -943,6 +982,26 @@ SettingsDialog::SettingsDialog(const editor::Settings &settings, client::Session
     engine_lsp_->setPlaceholderText(QStringLiteral("the venv's pylsp, pylsp, jedi-language-server, "
                                                    "python3 with jedi"));
     nf->addRow(QStringLiteral("Language server"), engine_lsp_);
+    // folders of libraries and abstractions on the engine's machine, chosen in its file dialog
+    libs_ = new QListWidget(en);
+    libs_->setObjectName(QStringLiteral("places"));
+    libs_->setSelectionMode(QAbstractItemView::SingleSelection);
+    libs_->setFixedHeight(84);
+    libs_->setToolTip(QStringLiteral("Searched after --lib and HYDRIDAE_LIB_PATH"));
+    auto *libs_box = new QVBoxLayout();
+    libs_box->setSpacing(4);
+    libs_box->addWidget(libs_);
+    auto *libs_buttons = new QHBoxLayout();
+    lib_add_ = new QPushButton(QStringLiteral("Add…"), en);
+    lib_remove_ = new QPushButton(QStringLiteral("Remove"), en);
+    for (QPushButton *b : {lib_add_, lib_remove_}) {
+        b->setObjectName(QStringLiteral("plain"));
+        b->setAutoDefault(false);
+        libs_buttons->addWidget(b);
+    }
+    libs_buttons->addStretch();
+    libs_box->addLayout(libs_buttons);
+    nf->addRow(QStringLiteral("Libraries"), libs_box);
     nl->addLayout(nf);
     engine_info_ = new QLabel(en);
     engine_info_->setObjectName(QStringLiteral("weak"));
@@ -958,6 +1017,33 @@ SettingsDialog::SettingsDialog(const editor::Settings &settings, client::Session
     engine_apply_->setAutoDefault(false);
     nl->addWidget(engine_apply_, 0, Qt::AlignRight);
     connect(engine_apply_, &QPushButton::clicked, this, [this] { send_engine(); });
+    connect(venv_browse_, &QPushButton::clicked, this, [this] {
+        if (!browse_)
+            return;
+        const QString d =
+            browse_(QStringLiteral("Choose the Python venv"), venv_->text().trimmed());
+        if (!d.isEmpty()) {
+            venv_->setText(d);
+            update_engine_state();
+        }
+    });
+    connect(lib_add_, &QPushButton::clicked, this, [this] {
+        if (!browse_)
+            return;
+        const QListWidgetItem *cur = libs_->currentItem();
+        const QString d =
+            browse_(QStringLiteral("Add a library folder"), cur ? cur->text() : QString());
+        if (!d.isEmpty() && libs_->findItems(d, Qt::MatchExactly).isEmpty()) {
+            libs_->addItem(d);
+            libs_->setCurrentRow(libs_->count() - 1);
+            update_engine_state();
+        }
+    });
+    connect(lib_remove_, &QPushButton::clicked, this, [this] {
+        delete libs_->takeItem(libs_->currentRow());
+        update_engine_state();
+    });
+    connect(libs_, &QListWidget::currentRowChanged, this, [this] { update_engine_state(); });
     for (QLineEdit *e : {venv_, engine_lsp_})
         connect(e, &QLineEdit::textEdited, this, [this] { update_engine_state(); });
     connect(timeout_, &QSpinBox::valueChanged, this, [this] { update_engine_state(); });
@@ -972,7 +1058,7 @@ SettingsDialog::SettingsDialog(const editor::Settings &settings, client::Session
     root->addWidget(buttons);
 
     for (QWidget *w : {static_cast<QWidget *>(venv_), static_cast<QWidget *>(timeout_),
-                       static_cast<QWidget *>(engine_lsp_)})
+                       static_cast<QWidget *>(engine_lsp_), static_cast<QWidget *>(libs_)})
         w->setEnabled(false); // until the engine has said its settings
     if (session_) {
         session_->engine_settings.reset();
@@ -1022,8 +1108,11 @@ void SettingsDialog::fill_engine(const protocol::res::EngineSettings &s)
     timeout_->setValue(
         static_cast<int>(std::min<std::uint32_t>(s.settings.python_timeout_ms, 3600000)));
     engine_lsp_->setText(QString::fromStdString(s.settings.lsp_command));
+    libs_->clear();
+    for (const std::string &d : s.settings.lib_dirs)
+        libs_->addItem(QString::fromStdString(d));
     for (QWidget *w : {static_cast<QWidget *>(venv_), static_cast<QWidget *>(timeout_),
-                       static_cast<QWidget *>(engine_lsp_)})
+                       static_cast<QWidget *>(engine_lsp_), static_cast<QWidget *>(libs_)})
         w->setEnabled(true);
     QStringList lines;
     lines << QStringLiteral("Settings file: %1").arg(QString::fromStdString(s.file));
@@ -1042,27 +1131,51 @@ void SettingsDialog::fill_engine(const protocol::res::EngineSettings &s)
     engine_info_->setText(lines.join(QLatin1Char('\n')));
 }
 
+void SettingsDialog::set_browse_folder(BrowseFolder f)
+{
+    browse_ = std::move(f);
+    update_engine_state();
+}
+
+QStringList SettingsDialog::lib_dirs() const
+{
+    QStringList out;
+    for (int i = 0; i < libs_->count(); ++i)
+        out << libs_->item(i)->text();
+    return out;
+}
+
+protocol::EngineSettings SettingsDialog::edited() const
+{
+    protocol::EngineSettings now{venv_->text().trimmed().toStdString(),
+                                 static_cast<std::uint32_t>(timeout_->value()),
+                                 engine_lsp_->text().trimmed().toStdString(),
+                                 {}};
+    for (const QString &d : lib_dirs())
+        now.lib_dirs.push_back(d.toStdString());
+    return now;
+}
+
 bool SettingsDialog::engine_dirty() const
 {
-    if (!shown_)
-        return false;
-    const protocol::EngineSettings now{venv_->text().trimmed().toStdString(),
-                                       static_cast<std::uint32_t>(timeout_->value()),
-                                       engine_lsp_->text().trimmed().toStdString()};
-    return now != shown_->settings;
+    return shown_ && edited() != shown_->settings;
 }
 
 void SettingsDialog::update_engine_state()
 {
     const bool can = session_ && session_->can_edit() && shown_;
     engine_apply_->setEnabled(can && engine_dirty() && !sent_);
+    // folders are chosen in the engine's file dialog: connected, and the settings are here
+    venv_browse_->setEnabled(can && browse_);
+    lib_add_->setEnabled(can && browse_);
+    lib_remove_->setEnabled(can && libs_->currentRow() >= 0);
     QString text;
     if (error_shown_)
         text = QStringLiteral("The engine refused: %1").arg(QString::fromStdString(*error_shown_));
     else if (sent_)
         text = QStringLiteral("Saving…");
     else if (shown_ && shown_->restart)
-        text = QStringLiteral("Saved; the venv takes effect when hyd starts again.");
+        text = QStringLiteral("Saved; it takes effect when hyd starts again.");
     else if (session_ && shown_ && !session_->can_edit())
         text = QStringLiteral("Only the client that holds the edit lock may change them.");
     engine_state_->setText(text);
@@ -1072,9 +1185,7 @@ void SettingsDialog::send_engine()
 {
     if (!session_ || !session_->can_edit() || !engine_dirty() || sent_)
         return;
-    session_->set_engine_settings(protocol::EngineSettings{
-        venv_->text().trimmed().toStdString(), static_cast<std::uint32_t>(timeout_->value()),
-        engine_lsp_->text().trimmed().toStdString()});
+    session_->set_engine_settings(edited());
     sent_ = true;
     error_shown_.reset();
     session_->engine_settings_error.reset();

@@ -533,9 +533,39 @@ QString MainWindow::ask_path(bool saving)
     return ok ? dlg.accepted_path() : QString();
 }
 
+QString MainWindow::ask_folder(const QString &title, const QString &start)
+{
+    if (!session_)
+        return {};
+    FileDialog dlg(*session_, false, this);
+    dlg.choose_folder(title);
+    dlg.set_look(Look::of(theme()));
+    dlg.set_bookmarks(settings_.bookmarks);
+    dlg.set_recent(settings_.recent_dirs);
+    if (start.startsWith(QLatin1Char('/')))
+        dlg.start_in(start);
+    QTimer pump; // the listing comes from the engine
+    connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
+        session_->poll();
+        dlg.refresh();
+    });
+    pump.start(10);
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    if (dlg.bookmarks() != settings_.bookmarks) { // kept whatever the answer
+        settings_.bookmarks = dlg.bookmarks();
+        if (persist_)
+            settings_.save(Settings::default_path());
+    }
+    return ok ? dlg.accepted_path() : QString();
+}
+
 void MainWindow::open_settings()
 {
     SettingsDialog dlg(settings_, session_.get(), lsp_ ? lsp_->server() : QString(), this);
+    if (session_)
+        dlg.set_browse_folder([this](const QString &title, const QString &start) {
+            return ask_folder(title, start);
+        });
     // the engine's answer comes through the session: poll until the dialog closes
     QTimer pump;
     connect(&pump, &QTimer::timeout, &dlg, [this, &dlg] {
@@ -714,6 +744,10 @@ void MainWindow::build_windows()
     palette_window_->set_content(palette_);
     connect(palette_, &PaletteView::chosen, this,
             [this](const QString &t) { add_from_palette(t); });
+    connect(palette_, &PaletteView::left, this, [this] {
+        if (view_)
+            view_->setFocus();
+    });
     // a query widens the window to 240 px for the hits; it narrows again when the query is cleared
     connect(palette_, &PaletteView::searching, this, [this, px](bool on) {
         const QRect r = palette_window_->normal_rect();
@@ -1202,7 +1236,7 @@ void MainWindow::trigger(const QString &id)
         return;
     Editor &e = *editor_;
     if (id == QStringLiteral("file.new")) {
-        if (e.free())
+        if (session_->can_edit()) // in run mode too, as Open
             session_->req(protocol::req::New{});
     } else if (id == QStringLiteral("file.open") || id == QStringLiteral("file.save_as")) {
         const bool saving = id == QStringLiteral("file.save_as");

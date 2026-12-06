@@ -93,6 +93,12 @@ public:
     void accept_name();
     /// The absolute path on the engine's machine of a folder under the root.
     QString absolute(const QString &dir) const;
+    /// A folder is chosen instead of a patch (the engine's library folders, its venv): files are
+    /// shown but not taken, a double click goes into a folder, the button takes the selected
+    /// folder or else the one that is open; `accepted_path()` is its absolute path.
+    void choose_folder(const QString &title);
+    bool choosing_folder() const noexcept { return folder_mode_; }
+    QPushButton *ok_button() noexcept { return ok_; }
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -135,6 +141,9 @@ private:
     int shown_filter_ = -1;
     QPoint drag_from_;
     bool dragging_ = false;
+    bool folder_mode_ = false;
+    QPushButton *ok_ = nullptr;
+    QWidget *preview_box_ = nullptr;
 };
 
 /// View → Lock key…: press the key that locks and unlocks the canvas (Settings::lock_key). One
@@ -179,6 +188,12 @@ public:
     void send_engine();
     /// Whether the engine's fields differ from what it said.
     bool engine_dirty() const;
+    /// How a folder of the engine's machine is chosen (the server's file dialog, set by the main
+    /// window): `title`, where it starts (empty: the engine's working folder); "" when cancelled.
+    using BrowseFolder = std::function<QString(const QString &title, const QString &start)>;
+    void set_browse_folder(BrowseFolder f);
+    /// The library folders as edited.
+    QStringList lib_dirs() const;
 
     // for the tests
     QLineEdit *name_edit() noexcept { return name_; }
@@ -188,6 +203,10 @@ public:
     QSpinBox *timeout_box() noexcept { return timeout_; }
     QLineEdit *engine_lsp_edit() noexcept { return engine_lsp_; }
     QPushButton *engine_button() noexcept { return engine_apply_; }
+    QListWidget *libs_list() noexcept { return libs_; }
+    QPushButton *lib_add_button() noexcept { return lib_add_; }
+    QPushButton *lib_remove_button() noexcept { return lib_remove_; }
+    QPushButton *venv_browse_button() noexcept { return venv_browse_; }
     QString engine_info() const { return engine_info_->text(); }
 
 private:
@@ -201,6 +220,10 @@ private:
     QSpinBox *timeout_;
     QLabel *engine_info_, *engine_state_;
     QPushButton *engine_apply_;
+    QListWidget *libs_ = nullptr;
+    QPushButton *lib_add_ = nullptr, *lib_remove_ = nullptr, *venv_browse_ = nullptr;
+    BrowseFolder browse_;
+    protocol::EngineSettings edited() const;
     std::optional<protocol::res::EngineSettings> shown_; // the engine's answer in the fields
     std::optional<std::string> error_shown_;
     bool sent_ = false;

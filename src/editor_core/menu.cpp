@@ -36,7 +36,7 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
     const bool selected = s.selected > 0;
     switch (menu) {
     case Menu::File:
-        return {item("file.new", "New", "", edit),
+        return {item("file.new", "New", "Ctrl+N", edit),
                 item("file.open", "Open…", "Ctrl+O", edit),
                 item("file.save", "Save", "Ctrl+S", edit),
                 item("file.save_as", "Save as…", "Ctrl+Shift+S", edit),

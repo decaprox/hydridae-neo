@@ -1,5 +1,6 @@
 // `hyd`: the engine daemon and CLI (03-engine §13). So far: run, trace, check, fmt, libs and
 // list-nodes; `docs` comes with M3-08 and `serve` with M4.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -60,10 +61,22 @@ struct Startup
     std::string venv_asked;   // what that source gave
     std::string venv_problem; // why it is not used ("": it is, or none was asked)
     bool timeout_flag = false;
+    std::vector<std::string> lib_dirs_at_start; // the settings' library folders hyd runs with
 } g_start;
 
 /// Real time on a PREEMPT_RT kernel (X-04, X-47): the plan made at start, what came of it.
 hy::hyd::RtOutcome g_rt;
+
+/// The library folders: `--lib` (or ./libs), HYDRIDAE_LIB_PATH, then those of the engine's
+/// settings (`lib_dirs`; read at start, so a change waits for the next one).
+std::vector<fs::path> all_lib_dirs(const std::vector<fs::path> &given)
+{
+    std::vector<fs::path> dirs = hy::hyd::lib_dirs(given);
+    for (const std::string &d : g_start.settings.lib_dirs)
+        if (std::ranges::find(dirs, fs::path(d)) == dirs.end())
+            dirs.emplace_back(d);
+    return dirs;
+}
 
 #ifdef HYD_WITH_SERVER
 /// $XDG_STATE_HOME/hydridae/session-<root and address>.json (~/.local/state when unset): one per
@@ -417,7 +430,7 @@ std::expected<bool, std::string> cmd_run(const Args &a)
     }
     if (auto rt = start_rt(a); !rt)
         return std::unexpected(rt.error());
-    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    hy::hyd::Loaded loaded = hy::hyd::build_registry(all_lib_dirs(a.libs));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
 #ifdef HYD_WITH_IO_RUNTIME
@@ -519,7 +532,7 @@ std::expected<bool, std::string> cmd_check(const Args &a)
     if (a.positional.size() != 1)
         return std::unexpected("check: expected one PATCH argument");
     hy::hyd::Loaded loaded =
-        hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
+        hy::hyd::build_registry(all_lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     auto r = hy::hyd::check(std::move(loaded.registry), a.positional[0]);
@@ -562,7 +575,7 @@ std::expected<bool, std::string> cmd_docs(const Args &a)
 std::expected<bool, std::string> cmd_libs(const Args &a)
 {
     std::fputs(
-        hy::hyd::describe_libs(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins)).c_str(),
+        hy::hyd::describe_libs(all_lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins)).c_str(),
         stdout);
     return true;
 }
@@ -570,7 +583,7 @@ std::expected<bool, std::string> cmd_libs(const Args &a)
 std::expected<bool, std::string> cmd_list_nodes(const Args &a)
 {
     hy::hyd::Loaded loaded =
-        hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
+        hy::hyd::build_registry(all_lib_dirs(a.libs), hy::hyd::plugin_paths(a.plugins));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     std::fputs(hy::hyd::list_nodes(loaded.registry, a.category).c_str(), stdout);
@@ -638,7 +651,7 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
 #else
     log("python: built without Python");
 #endif
-    hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
+    hy::hyd::Loaded loaded = hy::hyd::build_registry(all_lib_dirs(a.libs));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     log("nodes: " + std::to_string(loaded.registry.docs().size()) + " types");
@@ -673,7 +686,12 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         namespace pr = hy::protocol;
         pr::res::EngineSettings out;
         const hy::hyd::EngineFile &f = g_start.settings;
-        out.settings = pr::EngineSettings{f.python_venv, f.python_timeout_ms, f.lsp_command};
+        out.settings =
+            pr::EngineSettings{f.python_venv, f.python_timeout_ms, f.lsp_command, f.lib_dirs};
+        if (f.lib_dirs != g_start.lib_dirs_at_start) {
+            out.restart = true;
+            out.notes.push_back("the library folders change when hyd starts again");
+        }
         out.file = g_start.file.string();
 #ifdef HYD_WITH_PYTHON
         out.python = hy::python::version();
@@ -711,7 +729,16 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         describe,
         [describe, log](const hy::protocol::EngineSettings &s)
             -> std::expected<hy::protocol::res::EngineSettings, std::string> {
-            hy::hyd::EngineFile f{s.python_venv, s.python_timeout_ms, s.lsp_command};
+            hy::hyd::EngineFile f{s.python_venv, s.python_timeout_ms, s.lsp_command, {}};
+            for (const std::string &d : s.lib_dirs) { // folders of the engine's machine
+                if (d.empty())
+                    continue;
+                std::error_code dec;
+                if (!fs::is_directory(d, dec))
+                    return std::unexpected(d + ": not a folder");
+                if (std::ranges::find(f.lib_dirs, d) == f.lib_dirs.end())
+                    f.lib_dirs.push_back(d);
+            }
 #ifdef HYD_WITH_PYTHON
             if (!f.python_venv.empty()) {
                 auto c = hy::python::check_venv(f.python_venv);
@@ -734,7 +761,7 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
 #endif
             log("settings: saved to " + g_start.file.string() + " (venv '" + f.python_venv +
                 "', timeout " + std::to_string(f.python_timeout_ms) + " ms, lsp '" + f.lsp_command +
-                "')");
+                "', " + std::to_string(f.lib_dirs.size()) + " library folders)");
             return describe();
         }};
     hy::hub::Hub hub(std::move(hub_config), engine);
@@ -881,6 +908,7 @@ int main(int argc, char **argv)
         g_start.file_found = fs::exists(g_start.file, ec);
     }
     g_start.settings = hy::hyd::load_engine_file(g_start.file);
+    g_start.lib_dirs_at_start = g_start.settings.lib_dirs;
     g_start.timeout_flag = args->python_timeout.has_value();
 #ifdef HYD_WITH_PYTHON
     if (!args->python_timeout && g_start.settings.python_timeout_ms > 0)

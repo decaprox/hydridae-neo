@@ -444,6 +444,12 @@ bool PaletteView::eventFilter(QObject *o, QEvent *e)
 {
     if (o == scroll_->viewport() && e->type() == QEvent::Resize)
         fit();
+    if (o == search_ && e->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        search_->clear();
+        Q_EMIT left();
+        return true;
+    }
     if (o == search_ && e->type() == QEvent::KeyPress && results_) {
         const int key = static_cast<QKeyEvent *>(e)->key();
         if (key == Qt::Key_Down || key == Qt::Key_Up) {

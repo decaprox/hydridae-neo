@@ -20,8 +20,10 @@ QCoreApplication &app()
     static int argc = 1;
     static char name[] = "mdns_test";
     static char *argv[] = {name, nullptr};
-    static QCoreApplication a(argc, argv);
-    return a;
+    // never destroyed: at exit it would outlive Qt Network's own objects, and Qt 6.8 crashes in
+    // its destructor (a signal to an object already gone)
+    static auto *a = new QCoreApplication(argc, argv);
+    return *a;
 }
 
 } // namespace

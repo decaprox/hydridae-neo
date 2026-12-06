@@ -419,7 +419,7 @@ HY_FIELDS(req::LspSend)
 }
 HY_FIELDS(EngineSettings)
 {
-    io(ar, v.python_venv), io(ar, v.python_timeout_ms), io(ar, v.lsp_command);
+    io(ar, v.python_venv), io(ar, v.python_timeout_ms), io(ar, v.lsp_command), io(ar, v.lib_dirs);
 }
 HY_FIELDS(req::GetEngineSettings) {}
 HY_FIELDS(req::ExportData)

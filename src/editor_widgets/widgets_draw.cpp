@@ -13,6 +13,7 @@
 #include <QPainterPath>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTextLayout>
 
 #include "hy/editor_core/widgets_model.hpp"
 
@@ -59,7 +60,8 @@ struct Ctx
     const Value *state;
     const Look &look;
     double z;
-    double flash = 0; // 0..1: a button that has just been pressed
+    double flash = 0;    // 0..1: a button that has just been pressed
+    bool locked = false; // run mode
     double num(double dflt = 0) const { return state ? state->as_f64().value_or(dflt) : dflt; }
     QFont font(double px) const
     {
@@ -713,9 +715,44 @@ void draw_histogram(Ctx &c)
                  Qt::AlignRight | Qt::AlignVCenter, tick(hi));
 }
 
-void draw_lines_of_text(Ctx &c, const std::vector<QString> &lines, bool from_bottom)
+/// `text` broken into lines no wider than `width` px in `font`: at spaces where it can, inside a
+/// word where it must; a newline in the text starts a line too.
+std::vector<QString> wrap_text(const QString &text, const QFont &font, double width)
+{
+    std::vector<QString> out;
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    for (const QString &para : text.split(QLatin1Char('\n'))) {
+        if (para.isEmpty()) {
+            out.emplace_back();
+            continue;
+        }
+        QTextLayout layout(para, font);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+            line.setLineWidth(std::max(1.0, width));
+            QString piece = para.mid(line.textStart(), line.textLength());
+            while (piece.endsWith(QLatin1Char(' ')) && piece.size() > 1)
+                piece.chop(1); // the space it broke at
+            out.push_back(std::move(piece));
+        }
+        layout.endLayout();
+    }
+    return out;
+}
+
+void draw_lines_of_text(Ctx &c, const std::vector<QString> &entries, bool wrap)
 {
     frame(c);
+    std::vector<QString> wrapped;
+    if (wrap) { // the scroll and the bar count the lines as shown
+        const QFont font = c.font(10.5);
+        for (const QString &e : entries)
+            for (QString &l : wrap_text(e, font, c.r.width() - 12))
+                wrapped.push_back(std::move(l));
+    }
+    const std::vector<QString> &lines = wrap ? wrapped : entries;
     const double lh = 14 * c.z;
     const int fit = std::max(1, static_cast<int>((c.r.height() - 4) / lh));
     const int n = static_cast<int>(lines.size());
@@ -741,7 +778,6 @@ void draw_lines_of_text(Ctx &c, const std::vector<QString> &lines, bool from_bot
         c.p.setBrush(bar);
         c.p.drawRect(QRectF(c.r.right() - 4, y, 2.5, h));
     }
-    (void)from_bottom;
 }
 
 void draw_table(Ctx &c)
@@ -889,15 +925,20 @@ void draw_note_body(QPainter &p, const QRectF &in, const QString &text, const QC
     p.restore();
 }
 
-/// A Markdown note: a solid frame and the rendered text, clipped to the frame (it never
-/// spills over the neighbours; the canvas also draws notes before every other object).
+/// A Markdown note: the rendered text, clipped to its rectangle (it never spills over the
+/// neighbours; the canvas also draws notes before every other object). In edit mode a dashed
+/// frame over a light fill shows where it is; in run mode nothing but the text.
 void draw_note(Ctx &c)
 {
-    QColor fill = qc(c.look.node);
-    fill.setAlpha(110);
-    c.p.setBrush(fill);
-    c.p.setPen(QPen(qc(c.look.frame), heavy));
-    c.p.drawRect(c.r);
+    if (!c.locked) {
+        QColor fill = qc(c.look.node);
+        fill.setAlpha(110);
+        c.p.setBrush(fill);
+        QPen pen(qc(c.look.frame), heavy);
+        pen.setStyle(Qt::DashLine);
+        c.p.setPen(pen);
+        c.p.drawRect(c.r);
+    }
     draw_note_body(c.p, c.r.adjusted(14 * c.z, 12 * c.z, -14 * c.z, -12 * c.z), note_text(c.n),
                    tone_color(c.n, c.look), qc(c.look.selection), c.z);
 }
@@ -1068,9 +1109,10 @@ QImage video_image(const Value &state)
 }
 
 void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value *state,
-                 const Look &look, double zoom, double flash, const VideoOverlay *video)
+                 const Look &look, double zoom, double flash, const VideoOverlay *video,
+                 bool locked)
 {
-    Ctx c{p, n, rect, state, look, zoom, flash};
+    Ctx c{p, n, rect, state, look, zoom, flash, locked};
     p.save();
     const std::string &k = n.widget.value_or("");
     if (k == "button")
