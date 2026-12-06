@@ -318,3 +318,46 @@ TEST_CASE("a move or a resize shows at once and does not jump back while the eng
     v.poll();
     REQUIRE(v.snapshot.node(id)->pos == std::array<float, 2>{40, 50});
 }
+
+TEST_CASE("X-41: a chart as new points ends where the whole states end", "[client]")
+{
+    World w;
+    LoopbackTransport plain_t(w.hub, w.engine, 1, Role::Editor);
+    Session plain(plain_t, "loop");
+    LoopbackTransport series_t(w.hub, w.engine, 2, Role::Viewer);
+    Session series(series_t, "loop");
+    series_t.send(Options{true, false, false, 0});
+    plain.poll();
+    series.poll();
+    plain.request(req::CreateNode{"chart 2 @span 1", {0, 0}}, Pending{Pending::Kind::Select});
+    plain.poll();
+    const NodeId c = plain.select->front();
+    for (int i = 0; i < 300; ++i) { // 3 s at 100 Hz; the chart keeps 1.2 s
+        plain.req(req::SendValue{p(c, std::uint16_t(i % 2)), Value::from(double(i))});
+        w.tick(10ms);
+        if (i % 7 == 0) {
+            plain.poll();
+            series.poll();
+        }
+    }
+    w.tick(40ms);
+    plain.poll();
+    series.poll();
+    REQUIRE(plain.ui_states.contains(c));
+    REQUIRE(series.ui_states.contains(c));
+    REQUIRE(series.ui_states.at(c) == plain.ui_states.at(c));
+}
+
+TEST_CASE("X-41: appended points older than what is held are dropped", "[client]")
+{
+    const auto xy = [](std::vector<double> x, std::vector<double> y) {
+        return Value::list(
+            {Value::array(Array::f64(std::move(x))), Value::array(Array::f64(std::move(y)))});
+    };
+    const Value held = Value::list({xy({1, 2, 3}, {10, 20, 30})});
+    SeriesUpdate u{NodeId{1}, false, 2, {SeriesPoints{{2, 3, 4}, {20, 30, 40}}}};
+    // 2 is older than what is held: dropped; 3 is not older (an equal time may be a new point)
+    REQUIRE(apply_series(&held, u) == Value::list({xy({2, 3, 3, 4}, {20, 30, 30, 40})}));
+    u.reset = true;
+    REQUIRE(apply_series(&held, u) == Value::list({xy({2, 3, 4}, {20, 30, 40})}));
+}

@@ -66,6 +66,10 @@ struct LogLine
     bool error = false;
 };
 
+/// X-41: a strip chart's state after a `UiSeries` change: `held` (the state as `UiStates` has
+/// it, a list of `[x, y]` arrays; null: none) with the new points, or the reset ones.
+Value apply_series(const Value *held, protocol::SeriesUpdate u);
+
 class Session
 {
 public:

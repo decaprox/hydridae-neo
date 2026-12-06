@@ -292,7 +292,23 @@ struct Unsubscribe
     friend bool operator==(const Unsubscribe &, const Unsubscribe &) = default;
 };
 
-using ClientMsg = std::variant<Hello, ClientRequest, Subscribe, Unsubscribe>;
+/// X-41, an extension of protocol v5: what a client of this repository takes besides it, sent
+/// right after `Hello` (an engine that does not know the message skips the frame, and the client
+/// gets plain v5). Until it arrives the engine sends plain v5.
+struct Options
+{
+    /// Strip charts (`chart`) as `UiSeries` with only the new points, not `UiStates`.
+    bool series = false;
+    /// The arrays of widget states (`UiStates`, `UiSeries`) as f32.
+    bool f32 = false;
+    /// Frames worth it as `Packed` (zlib).
+    bool compress = false;
+    /// At most this many sends of values and widget states per second; 0: as the engine goes.
+    float max_rate_hz = 0;
+    friend bool operator==(const Options &, const Options &) = default;
+};
+
+using ClientMsg = std::variant<Hello, ClientRequest, Subscribe, Unsubscribe, Options>;
 
 // ------------------------------------------------------------------ responses
 
@@ -559,7 +575,42 @@ struct LspMessage
     friend bool operator==(const LspMessage &, const LspMessage &) = default;
 };
 
+/// X-41: the points of one series of a strip chart. On the wire: the count n, then x[0] as f64,
+/// then the n offsets x[i] - x[0] and the n values y[i], f32 or f64 as `UiSeries::f32` says.
+struct SeriesPoints
+{
+    std::vector<double> x, y;
+    friend bool operator==(const SeriesPoints &, const SeriesPoints &) = default;
+};
+/// X-41: a strip chart's change. `reset`: the series replace what the client holds (as a
+/// `UiStates` would: thinned); else they are appended (points older than what the client holds
+/// are dropped: a frame may repeat points of a state it already has). Then the client drops the
+/// points with x < `keep_from`. The client keeps the state as `UiStates` has it: a list of
+/// `[x, y]` arrays, one per series.
+struct SeriesUpdate
+{
+    NodeId node;
+    bool reset = false;
+    double keep_from = 0;
+    std::vector<SeriesPoints> series;
+    friend bool operator==(const SeriesUpdate &, const SeriesUpdate &) = default;
+};
+/// X-41: only to a client that asked for `Options::series`.
+struct UiSeries
+{
+    bool f32 = false;
+    std::vector<SeriesUpdate> items;
+    friend bool operator==(const UiSeries &, const UiSeries &) = default;
+};
+/// X-41: another message, encoded and compressed (zlib, as Qt's qCompress has it: the size as a
+/// big-endian u32, then the zlib stream). Only to a client that asked for `Options::compress`.
+struct Packed
+{
+    std::vector<std::uint8_t> zlib;
+    friend bool operator==(const Packed &, const Packed &) = default;
+};
+
 using ServerMsg = std::variant<Welcome, Rejected, Reply, Snapshot, Diff, Values, Log, NodeStatus,
-                               NodeInfo, UiStates, NodeTypes, Lock, LspMessage>;
+                               NodeInfo, UiStates, NodeTypes, Lock, LspMessage, UiSeries, Packed>;
 
 } // namespace hy::protocol

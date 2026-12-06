@@ -83,6 +83,11 @@ Settings Settings::load(const fs::path &path)
                     s.recent_dirs.push_back(b);
         if (j.contains("window") && j["window"].is_string())
             s.window = j["window"];
+        if (j.contains("compress") && j["compress"].is_boolean())
+            s.compress = j["compress"];
+        if (j.contains("max_rate_hz") && j["max_rate_hz"].is_number() &&
+            j["max_rate_hz"].get<double>() >= 0)
+            s.max_rate_hz = j["max_rate_hz"];
     } catch (...) {
         return Settings{};
     }
@@ -123,6 +128,10 @@ bool Settings::save(const fs::path &path) const
         j["recent_dirs"] = recent_dirs;
     if (!window.empty())
         j["window"] = window;
+    if (compress)
+        j["compress"] = compress;
+    if (max_rate_hz > 0)
+        j["max_rate_hz"] = max_rate_hz;
     std::error_code ec;
     if (path.has_parent_path())
         fs::create_directories(path.parent_path(), ec);

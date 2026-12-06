@@ -562,6 +562,101 @@ HY_FIELDS(NodeTypes)
 {
     io(ar, v.items);
 }
+HY_FIELDS(Options)
+{
+    io(ar, v.series), io(ar, v.f32), io(ar, v.compress), io(ar, v.max_rate_hz);
+}
+HY_FIELDS(Packed)
+{
+    io(ar, v.zlib);
+}
+
+/// X-41: x[0], then x as offsets from it and y, each f32 or f64.
+template <class F>
+void put_points(Writer &w, const SeriesPoints &s)
+{
+    const std::size_t n = std::min(s.x.size(), s.y.size());
+    w.varint(n);
+    if (n == 0)
+        return;
+    const double x0 = s.x[0];
+    w.floats(&x0, 1);
+    std::vector<F> buf(n);
+    for (std::size_t i = 0; i < n; ++i)
+        buf[i] = static_cast<F>(s.x[i] - x0);
+    w.floats(buf.data(), n);
+    for (std::size_t i = 0; i < n; ++i)
+        buf[i] = static_cast<F>(s.y[i]);
+    w.floats(buf.data(), n);
+}
+
+template <class F>
+void get_points(Reader &r, SeriesPoints &s)
+{
+    const std::uint64_t n = r.varint();
+    if (!r.ok())
+        return;
+    if (n > r.remaining() / (2 * sizeof(F))) {
+        r.fail("length exceeds the remaining input");
+        return;
+    }
+    if (n == 0)
+        return;
+    double x0 = 0;
+    std::vector<F> buf(static_cast<std::size_t>(n));
+    if (!r.floats(&x0, 1) || !r.floats(buf.data(), buf.size()))
+        return;
+    s.x.resize(buf.size());
+    for (std::size_t i = 0; i < buf.size(); ++i)
+        s.x[i] = x0 + static_cast<double>(buf[i]);
+    if (!r.floats(buf.data(), buf.size()))
+        return;
+    s.y.assign(buf.begin(), buf.end());
+}
+
+template <class Ar, class T>
+    requires std::same_as<std::remove_const_t<T>, UiSeries>
+void io_fields(Ar &ar, T &v)
+{
+    io(ar, v.f32);
+    if constexpr (Ar::writing) {
+        ar.varint(v.items.size());
+        for (const SeriesUpdate &u : v.items) {
+            io(ar, u.node), io(ar, u.reset), io(ar, u.keep_from);
+            ar.varint(u.series.size());
+            for (const SeriesPoints &s : u.series) {
+                if (v.f32)
+                    put_points<float>(ar, s);
+                else
+                    put_points<double>(ar, s);
+            }
+        }
+    } else {
+        const std::uint64_t n = ar.varint();
+        if (n > ar.remaining()) {
+            ar.fail("length exceeds the remaining input");
+            return;
+        }
+        v.items.clear();
+        for (std::uint64_t i = 0; i < n && ar.ok(); ++i) {
+            SeriesUpdate u;
+            io(ar, u.node), io(ar, u.reset), io(ar, u.keep_from);
+            const std::uint64_t k = ar.varint();
+            if (k > ar.remaining()) {
+                ar.fail("length exceeds the remaining input");
+                return;
+            }
+            u.series.resize(static_cast<std::size_t>(k));
+            for (SeriesPoints &s : u.series) {
+                if (v.f32)
+                    get_points<float>(ar, s);
+                else
+                    get_points<double>(ar, s);
+            }
+            v.items.push_back(std::move(u));
+        }
+    }
+}
 HY_FIELDS(Lock)
 {
     io(ar, v.editor), io(ar, v.you);

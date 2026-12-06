@@ -1,8 +1,19 @@
 #include "hy/server/server.hpp"
 
+#include <algorithm>
+#include <cmath>
+
+#include <QAbstractSocket>
 #include <QByteArray>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QWebSocket>
 #include <QWebSocketServer>
+
+#ifdef __linux__
+#include <linux/sockios.h>
+#include <sys/ioctl.h>
+#endif
 
 #include "hy/protocol/codec.hpp"
 
@@ -40,6 +51,28 @@ QByteArray to_qt(const std::vector<std::uint8_t> &bytes)
                       static_cast<qsizetype>(bytes.size()));
 }
 
+/// X-41: what the kernel holds of the socket and has not sent yet. Qt hands everything to the
+/// kernel at once, and its buffer grows to megabytes: on a slow link the frames of charts and
+/// video would wait there (a picture seconds late) instead of in the queue, where the newer
+/// ones replace them. 0 when it cannot be told.
+std::size_t kernel_unsent([[maybe_unused]] qintptr fd)
+{
+#if defined(__linux__) && defined(SIOCOUTQNSD)
+    int n = 0;
+    if (fd < 0 || ioctl(static_cast<int>(fd), SIOCOUTQNSD, &n) != 0 || n < 0)
+        return 0;
+    return static_cast<std::size_t>(n);
+#else
+    return 0;
+#endif
+}
+
+/// Data, series and video wait while the kernel holds more than this unsent (≈ 60 ms at
+/// 4 Mbit/s; a LAN empties it at once).
+constexpr std::size_t unsent_limit = 32 * 1024;
+/// X-41: frames from this size on are compressed for a client that asked for it.
+constexpr std::size_t compress_from = 512;
+
 } // namespace
 
 /// What the engine thread puts messages into and the Qt thread takes them out of.
@@ -53,12 +86,14 @@ public:
     SendQueue queue;
     bool wake_pending = false;
     bool closed = false;
+    bool compress = false; // X-41
 };
 
 struct Server::Conn
 {
     std::uint64_t id = 0;
     QWebSocket *socket = nullptr;
+    qintptr fd = -1; // X-41: of the TCP connection under it (-1: unknown)
     QTimer hello_timer;
     bool joined = false;
     std::shared_ptr<Outbox> outbox;
@@ -71,9 +106,24 @@ Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObj
     , engine_(std::move(engine))
     , config_(std::move(config))
     , ws_(new QWebSocketServer(QStringLiteral("hyd"), QWebSocketServer::NonSecureMode, this))
+    , tcp_(new QTcpServer(this))
 {
     ws_->setMaxPendingConnections(64);
+    tcp_->setMaxPendingConnections(64);
     connect(ws_, &QWebSocketServer::newConnection, this, &Server::on_new_connection);
+    connect(tcp_, &QTcpServer::pendingConnectionAvailable, this, [this] {
+        while (QTcpSocket *t = tcp_->nextPendingConnection()) {
+            const std::pair key{t->peerAddress().toString(), t->peerPort()};
+            const qintptr fd = t->socketDescriptor();
+            accepted_[key] = fd;
+            // a connection that never finishes the handshake leaves no entry behind
+            connect(t, &QTcpSocket::disconnected, this, [this, key, fd] {
+                if (const auto it = accepted_.find(key); it != accepted_.end() && it->second == fd)
+                    accepted_.erase(it);
+            });
+            ws_->handleConnection(t);
+        }
+    });
     ticker_.setInterval(static_cast<int>(flush_period.count()));
     ticker_.setTimerType(Qt::PreciseTimer);
     connect(&ticker_, &QTimer::timeout, this, [this] {
@@ -81,6 +131,15 @@ Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObj
         hub::Hub *h = hub_;
         if (!engine_.call([h](Engine &e) { h->flush(e); }))
             ticker_.stop();
+        // what waits for the kernel to send, or for the next round of a slow client (X-41)
+        std::vector<std::uint64_t> waiting;
+        for (const auto &[id, c] : conns_) {
+            const std::lock_guard lock(c->outbox->mutex);
+            if (c->outbox->queue.has_updates())
+                waiting.push_back(id);
+        }
+        for (const std::uint64_t id : waiting)
+            drain(id);
     });
 }
 
@@ -92,6 +151,7 @@ Server::~Server()
 void Server::close_clients()
 {
     ticker_.stop();
+    tcp_->close();
     ws_->close();
     for (auto &[id, c] : conns_) {
         {
@@ -113,7 +173,7 @@ void Server::close_clients()
 
 bool Server::listen(const QHostAddress &address, quint16 port)
 {
-    if (!ws_->listen(address, port))
+    if (!tcp_->listen(address, port))
         return false;
     ticker_.start();
     return true;
@@ -121,12 +181,12 @@ bool Server::listen(const QHostAddress &address, quint16 port)
 
 quint16 Server::port() const
 {
-    return ws_->serverPort();
+    return tcp_->serverPort();
 }
 
 QString Server::error() const
 {
-    return ws_->errorString();
+    return tcp_->errorString();
 }
 
 Server::Conn *Server::find(std::uint64_t id)
@@ -144,6 +204,11 @@ void Server::on_new_connection()
         c->id = next_client_.fetch_add(1);
         c->socket = s;
         c->peer = QStringLiteral("%1:%2").arg(s->peerAddress().toString()).arg(s->peerPort());
+        if (const auto it = accepted_.find({s->peerAddress().toString(), s->peerPort()});
+            it != accepted_.end()) {
+            c->fd = it->second;
+            accepted_.erase(it);
+        }
         c->outbox = std::make_shared<Outbox>(config_.control_limit);
         const std::uint64_t id = c->id;
         Conn *raw = c.get();
@@ -193,6 +258,15 @@ void Server::on_binary(Conn &c, const QByteArray &frame)
         // an undecodable frame is skipped, the connection stays (as in the Rust server)
         qWarning("client %s: %s", qUtf8Printable(c.peer), msg.error().to_string().c_str());
         return;
+    }
+    if (const auto *o = std::get_if<Options>(&*msg)) { // X-41: the hub takes the rest
+        const std::lock_guard lock(c.outbox->mutex);
+        c.outbox->compress = o->compress;
+        const float hz = o->max_rate_hz;
+        c.outbox->queue.set_min_interval(
+            hz > 0 && std::isfinite(hz)
+                ? std::chrono::nanoseconds(static_cast<std::int64_t>(1e9 / std::max(hz, 0.1f)))
+                : std::chrono::nanoseconds(0));
     }
     hub::Hub *hub = hub_;
     const std::uint64_t id = c.id;
@@ -250,10 +324,13 @@ void Server::drain(std::uint64_t id)
     for (;;) {
         std::optional<std::vector<std::uint8_t>> frame;
         bool overflow = false;
+        bool compress = false;
+        const bool idle = c->socket->bytesToWrite() == 0 && kernel_unsent(c->fd) < unsent_limit;
         {
             const std::lock_guard lock(outbox->mutex);
-            frame = outbox->queue.pop(c->socket->bytesToWrite() == 0);
+            frame = outbox->queue.pop(idle, SendQueue::Clock::now());
             overflow = outbox->queue.overflowed();
+            compress = outbox->compress;
             if (!frame)
                 outbox->wake_pending = false;
         }
@@ -263,7 +340,16 @@ void Server::drain(std::uint64_t id)
         }
         if (!frame)
             return;
-        c->socket->sendBinaryMessage(to_qt(*frame));
+        QByteArray bytes = to_qt(*frame);
+        if (compress && frame->size() >= compress_from) {
+            QByteArray z = qCompress(bytes, 6);
+            if (z.size() + 8 < bytes.size()) {
+                Packed p;
+                p.zlib.assign(z.begin(), z.end());
+                bytes = to_qt(encode(ServerMsg(std::move(p))));
+            }
+        }
+        c->socket->sendBinaryMessage(bytes);
     }
 }
 

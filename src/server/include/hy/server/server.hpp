@@ -25,6 +25,7 @@
 #include "hy/hub/hub.hpp"
 #include "hy/server/send_queue.hpp"
 
+class QTcpServer;
 class QWebSocket;
 class QWebSocketServer;
 
@@ -86,6 +87,10 @@ private:
     EngineHandle engine_;
     ServerConfig config_;
     QWebSocketServer *ws_;
+    /// X-41: the server takes the TCP connections itself and hands them to `ws_`, to know each
+    /// one's descriptor (what the kernel has not sent yet); by peer, until the handshake is done.
+    QTcpServer *tcp_;
+    std::map<std::pair<QString, quint16>, qintptr> accepted_;
     QTimer ticker_;
     std::map<std::uint64_t, std::unique_ptr<Conn>> conns_;
     std::size_t clients_ = 0;

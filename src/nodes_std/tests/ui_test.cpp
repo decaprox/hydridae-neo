@@ -362,3 +362,48 @@ TEST_CASE("textedit, textlog, display, led", "[ui]")
     const NodeId disp = hh.add("display");
     REQUIRE(hh.engine.ui_state(disp) == std::optional<Value>(Value::bang()));
 }
+
+TEST_CASE("X-41: a chart's frames are its new points, a thinned reset now and then", "[ui]")
+{
+    Harness hh = h();
+    const NodeId c = hh.add("chart 2 @span 100000");
+    const auto frame = [&]() -> std::optional<SeriesFrame> {
+        for (auto &u : hh.engine.take_ui_frame(false, true))
+            if (u.id == c) {
+                REQUIRE_FALSE(u.state.has_value()); // no plain client: no whole state made
+                return u.series;
+            }
+        return std::nullopt;
+    };
+    auto f = frame();
+    REQUIRE(f.has_value());
+    REQUIRE(f->reset); // the first frame
+    REQUIRE(f->series.size() == 2);
+    for (int i = 0; i < 5; ++i) {
+        hh.send(c, 0, I(i));
+        hh.engine.advance(std::chrono::milliseconds(10));
+    }
+    hh.send(c, 1, I(7));
+    f = frame();
+    REQUIRE_FALSE(f->reset);
+    REQUIRE(f->series[0].y == std::vector<double>{0, 1, 2, 3, 4});
+    REQUIRE(f->series[1].y == std::vector<double>{7});
+    REQUIRE_FALSE(frame().has_value()); // nothing new: the chart is not marked
+    // a clear and too many points at once are resets
+    hh.send(c, 0, Value::symbol("clear"));
+    REQUIRE(frame()->reset);
+    for (int i = 0; i < 1500; ++i)
+        hh.send(c, 0, I(i));
+    f = frame();
+    REQUIRE(f->reset);
+    REQUIRE(f->series[0].x.size() <= 1000);
+    // appended frames until a client would hold too many, then a reset
+    int resets = 0;
+    for (int round = 0; round < 10; ++round) {
+        for (int i = 0; i < 500; ++i)
+            hh.send(c, 0, I(i));
+        resets += frame()->reset ? 1 : 0;
+    }
+    REQUIRE(resets >= 1);
+    REQUIRE(resets <= 2);
+}

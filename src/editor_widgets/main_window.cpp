@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QMenu>
@@ -150,10 +151,23 @@ void MainWindow::build_connect_page()
     token_edit_->setEchoMode(QLineEdit::Password);
     want_edit_ = new QCheckBox(QStringLiteral("want edit"), form_box);
     want_edit_->setChecked(settings_.want_edit);
+    // a slow link (X-41): compression and fewer updates per second
+    compress_ = new QCheckBox(QStringLiteral("compress (slow link)"), form_box);
+    compress_->setChecked(settings_.compress);
+    rate_ = new QComboBox(form_box);
+    for (const int hz : {0, 20, 10, 5, 2, 1})
+        rate_->addItem(hz == 0 ? QStringLiteral("as the engine sends")
+                               : QStringLiteral("%1 per second").arg(hz),
+                       hz);
+    const int rate_at = rate_->findData(static_cast<int>(std::lround(settings_.max_rate_hz)));
+    if (rate_at >= 0)
+        rate_->setCurrentIndex(rate_at);
     form->addRow(QStringLiteral("Address"), addr_edit_);
     form->addRow(QStringLiteral("Name"), name_edit_);
     form->addRow(QStringLiteral("Token"), token_edit_);
     form->addRow(want_edit_);
+    form->addRow(compress_);
+    form->addRow(QStringLiteral("Updates"), rate_);
     auto *go = new QPushButton(QStringLiteral("Connect"), form_box);
     form->addRow(go);
     form_box->setMaximumWidth(420);
@@ -162,6 +176,8 @@ void MainWindow::build_connect_page()
     auto start = [this] {
         settings_.name = name_edit_->text().toStdString();
         settings_.want_edit = want_edit_->isChecked();
+        settings_.compress = compress_->isChecked();
+        settings_.max_rate_hz = rate_->currentData().toDouble();
         connect_to(addr_edit_->text(), token_edit_->text());
     };
     connect(go, &QPushButton::clicked, this, start);
@@ -189,7 +205,15 @@ void MainWindow::connect_to(const QString &addr, const QString &token)
     if (!t.isEmpty())
         hello.token = t.toStdString();
     settings_.addr = addr.toStdString();
-    attach(std::make_unique<client_qt::WebSocketTransport>(addr, hello), addr.toStdString());
+    // X-41: an engine of this repository sends charts as new points and widget arrays as f32;
+    // the rest as the settings say (another engine skips the message)
+    protocol::Options options;
+    options.series = true;
+    options.f32 = true;
+    options.compress = settings_.compress;
+    options.max_rate_hz = static_cast<float>(settings_.max_rate_hz);
+    attach(std::make_unique<client_qt::WebSocketTransport>(addr, hello, options),
+           addr.toStdString());
 }
 
 void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std::string &addr)

@@ -239,7 +239,8 @@ std::optional<std::string> Session::poll(Clock::time_point now)
     while (auto ev = transport_->poll()) {
         ++revision_;
         if (const auto *m = std::get_if<ServerMsg>(&*ev);
-            !m || !(std::holds_alternative<UiStates>(*m) || std::holds_alternative<Values>(*m)))
+            !m || !(std::holds_alternative<UiStates>(*m) || std::holds_alternative<Values>(*m) ||
+                    std::holds_alternative<UiSeries>(*m)))
             ++structure_revision_;
         if (auto *closed = std::get_if<NetClosed>(&*ev))
             return closed->reason;
@@ -247,6 +248,54 @@ std::optional<std::string> Session::poll(Clock::time_point now)
             return reason;
     }
     return std::nullopt;
+}
+
+Value apply_series(const Value *held, SeriesUpdate u)
+{
+    // what the client holds: [[x, y], ...] (any array kind), as UiStates has it
+    std::vector<SeriesPoints> have(u.series.size());
+    if (!u.reset && held) {
+        if (const auto *l = held->get_if<ListPtr>()) {
+            for (std::size_t i = 0; i < have.size() && i < (*l)->size(); ++i) {
+                const auto *xy = (**l)[i].get_if<ListPtr>();
+                if (!xy || (*xy)->size() < 2)
+                    continue;
+                const auto *x = (**xy)[0].get_if<Array>();
+                const auto *y = (**xy)[1].get_if<Array>();
+                if (!x || !y)
+                    continue;
+                const std::size_t n = std::min(x->size(), y->size());
+                have[i].x.resize(n);
+                have[i].y.resize(n);
+                for (std::size_t k = 0; k < n; ++k) {
+                    have[i].x[k] = x->get_f64(k).value_or(0);
+                    have[i].y[k] = y->get_f64(k).value_or(0);
+                }
+            }
+        }
+    }
+    std::vector<Value> out;
+    out.reserve(u.series.size());
+    for (std::size_t i = 0; i < u.series.size(); ++i) {
+        SeriesPoints &h = have[i];
+        SeriesPoints &add = u.series[i];
+        const std::size_t n = std::min(add.x.size(), add.y.size());
+        // a frame may repeat points of a state already held: what is older than it is dropped
+        std::size_t from = 0;
+        if (!h.x.empty())
+            while (from < n && add.x[from] < h.x.back())
+                ++from;
+        h.x.insert(h.x.end(), add.x.begin() + static_cast<std::ptrdiff_t>(from),
+                   add.x.begin() + static_cast<std::ptrdiff_t>(n));
+        h.y.insert(h.y.end(), add.y.begin() + static_cast<std::ptrdiff_t>(from),
+                   add.y.begin() + static_cast<std::ptrdiff_t>(n));
+        const auto keep = std::ranges::lower_bound(h.x, u.keep_from) - h.x.begin();
+        h.x.erase(h.x.begin(), h.x.begin() + keep);
+        h.y.erase(h.y.begin(), h.y.begin() + keep);
+        out.push_back(Value::list(
+            {Value::array(Array::f64(std::move(h.x))), Value::array(Array::f64(std::move(h.y)))}));
+    }
+    return Value::list(std::move(out));
 }
 
 void Session::log(std::optional<NodeId> node, std::string text, bool error)
@@ -318,6 +367,17 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
                     n->status = std::move(msg.status);
             } else if constexpr (std::same_as<T, LspMessage>) {
                 lsp_in.push_back(std::move(msg.body));
+            } else if constexpr (std::same_as<T, UiSeries>) {
+                for (SeriesUpdate &u : msg.items) {
+                    const auto it = ui_states.find(u.node);
+                    Value v =
+                        apply_series(it == ui_states.end() ? nullptr : &it->second, std::move(u));
+                    ui_changed_at_.insert_or_assign(u.node, now);
+                    changed_widgets_.insert(u.node);
+                    ui_states.insert_or_assign(u.node, std::move(v));
+                }
+            } else if constexpr (std::same_as<T, Packed>) {
+                // unpacked by the transport; one that reaches here is not understood
             } else if constexpr (std::same_as<T, UiStates>) {
                 for (auto &[id, v] : msg.items) {
                     const auto it = ui_states.find(id);

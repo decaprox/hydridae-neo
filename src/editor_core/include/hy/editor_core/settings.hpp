@@ -49,6 +49,11 @@ struct Settings
     /// The main window: where and how big, maximized (Qt's saved geometry, base64). A new
     /// optional key, written last and only when not empty.
     std::string window;
+    /// For a slow link (X-41): frames compressed, and at most this many updates of values and
+    /// widgets per second (0: as the engine sends them). New optional keys, written last and only
+    /// when set.
+    bool compress = false;
+    double max_rate_hz = 0;
 
     /// `$XDG_CONFIG_HOME/hydridae/editor.json`; `~/.config` when the variable is empty or relative.
     static std::filesystem::path default_path();

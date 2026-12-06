@@ -16,6 +16,45 @@ using namespace protocol;
 
 namespace {
 
+/// X-41: a widget state with its f64 arrays as f32 (for a client that asked `Options::f32`).
+Value arrays_to_f32(const Value &v)
+{
+    if (const auto *a = v.get_if<Array>()) {
+        if (a->kind() != Array::Kind::F64)
+            return v;
+        const auto &d = std::get<std::vector<double>>(a->data());
+        std::vector<float> f(d.size());
+        std::ranges::transform(d, f.begin(), [](double x) { return static_cast<float>(x); });
+        return Value::array(Array::f32(std::move(f)));
+    }
+    if (const auto *l = v.get_if<ListPtr>()) {
+        std::vector<Value> out;
+        out.reserve((*l)->size());
+        for (const Value &x : **l)
+            out.push_back(arrays_to_f32(x));
+        return Value::list(std::move(out));
+    }
+    return v;
+}
+
+UiStates states_to_f32(const UiStates &u)
+{
+    UiStates out;
+    out.items.reserve(u.items.size());
+    for (const auto &[id, v] : u.items)
+        out.items.emplace_back(id, arrays_to_f32(v));
+    return out;
+}
+
+SeriesUpdate series_update(NodeId id, SeriesFrame f)
+{
+    SeriesUpdate u{id, f.reset, f.keep_from, {}};
+    u.series.reserve(f.series.size());
+    for (auto &p : f.series)
+        u.series.push_back(SeriesPoints{std::move(p.x), std::move(p.y)});
+    return u;
+}
+
 constexpr std::size_t undo_depth = 200;
 constexpr std::size_t max_logs_per_flush = 200;
 constexpr std::string_view patch_ext = ".hyp";
@@ -297,14 +336,26 @@ void Hub::push_snapshot(Engine &e, std::uint64_t client)
 
 void Hub::broadcast(const ServerMsg &msg) const
 {
-    for (const auto &[id, c] : clients_)
-        c.sink(msg);
+    const auto *ui = std::get_if<UiStates>(&msg);
+    std::optional<UiStates> narrow; // made once, for every client that takes f32
+    for (const auto &[id, c] : clients_) {
+        if (ui && c.f32) {
+            if (!narrow)
+                narrow = states_to_f32(*ui);
+            c.sink(*narrow);
+        } else {
+            c.sink(msg);
+        }
+    }
 }
 
 void Hub::send(std::uint64_t client, ServerMsg msg) const
 {
-    if (const auto it = clients_.find(client); it != clients_.end())
+    if (const auto it = clients_.find(client); it != clients_.end()) {
+        if (const auto *ui = std::get_if<UiStates>(&msg); ui && it->second.f32)
+            msg = states_to_f32(*ui);
         it->second.sink(std::move(msg));
+    }
 }
 
 void Hub::broadcast_lock() const
@@ -391,6 +442,12 @@ void Hub::handle(Engine &e, std::uint64_t client, ClientMsg msg)
             result = out ? std::move(*out) : Response(res::Error{out.error()});
         }
         send(client, Reply{r->id, std::move(result)});
+    } else if (const auto *o = std::get_if<Options>(&msg)) {
+        // X-41 (compression and the rate are the server's)
+        if (const auto it = clients_.find(client); it != clients_.end()) {
+            it->second.series = o->series;
+            it->second.f32 = o->f32;
+        }
     } else if (const auto *s = std::get_if<Subscribe>(&msg)) {
         subscribe(e, client, s->sub, s->outlet, s->max_rate_hz);
     } else if (const auto *u = std::get_if<Unsubscribe>(&msg)) {
@@ -465,9 +522,7 @@ void Hub::flush(Engine &e, Clock::time_point now)
     }
     if (!last_ui_flush_ || now - *last_ui_flush_ >= ui_period) {
         last_ui_flush_ = now;
-        auto states = e.take_ui_updates();
-        if (!states.empty())
-            broadcast(UiStates{std::move(states)});
+        flush_ui(e);
     }
     for (const ServerMsg &m : std::exchange(logs_, {}))
         broadcast(m);
@@ -475,6 +530,48 @@ void Hub::flush(Engine &e, Clock::time_point now)
         broadcast(Log{std::nullopt,
                       "... " + std::to_string(dropped_logs_) + " log lines dropped (too many)"});
         dropped_logs_ = 0;
+    }
+}
+
+void Hub::flush_ui(Engine &e)
+{
+    bool plain = false, series = false;
+    for (const auto &[id, c] : clients_)
+        (c.series ? series : plain) = true;
+    if (!series) {
+        auto states = e.take_ui_updates();
+        if (!states.empty())
+            broadcast(UiStates{std::move(states)});
+        return;
+    }
+    // X-41: strip charts go to the clients that take series as their new points only
+    UiStates all, rest; // every state (plain clients); those of nodes without series
+    UiSeries frames;
+    for (Engine::UiUpdate &u : e.take_ui_frame(plain, true)) {
+        if (u.state && plain)
+            all.items.emplace_back(u.id, *u.state);
+        if (u.series)
+            frames.items.push_back(series_update(u.id, std::move(*u.series)));
+        else if (u.state)
+            rest.items.emplace_back(u.id, std::move(*u.state));
+    }
+    std::optional<UiStates> rest32;
+    for (const auto &[id, c] : clients_) {
+        if (!c.series) {
+            if (!all.items.empty())
+                c.sink(c.f32 ? states_to_f32(all) : all);
+            continue;
+        }
+        if (!rest.items.empty()) {
+            if (c.f32 && !rest32)
+                rest32 = states_to_f32(rest);
+            c.sink(c.f32 ? *rest32 : rest);
+        }
+        if (!frames.items.empty()) {
+            UiSeries m = frames;
+            m.f32 = c.f32;
+            c.sink(std::move(m));
+        }
     }
 }
 

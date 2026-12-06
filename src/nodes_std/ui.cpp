@@ -9,6 +9,7 @@
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <tuple>
 
 #include "common.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
@@ -512,6 +513,8 @@ class Chart final : public Node
 public:
     Chart(std::size_t n, double span, bool keep_all)
         : series_(n)
+        , total_(n)
+        , sent_(n)
         , span_(span)
         , all_(keep_all)
     {}
@@ -520,6 +523,7 @@ public:
         if (is_clear(value)) {
             for (auto &s : series_)
                 s.clear();
+            reset_ = true;
             ctx.ui_changed();
             return;
         }
@@ -532,8 +536,10 @@ public:
         if (inlet >= series_.size())
             return;
         series_[inlet].emplace_back(t, *v);
+        ++total_[inlet];
         // `@keep span` (the default) scrolls: the last @span seconds; `@keep all` keeps everything
         const double keep_from = all_ ? -std::numeric_limits<double>::infinity() : t - span_ * 1.2;
+        keep_from_ = keep_from;
         const std::size_t most = all_ ? kMaxAllPoints : kMaxKeepPoints;
         for (auto &s : series_)
             while (!s.empty() && (s.front().first < keep_from || s.size() > most))
@@ -548,6 +554,38 @@ public:
             out.push_back(xy_value(std::move(t), std::move(v)));
         }
         return Value::list(std::move(out));
+    }
+    /// X-41: the points since the last frame; the whole thinned state after a `clear`, a change
+    /// of @span or @keep, and once a client would hold too many points (it keeps the appended
+    /// ones as they are).
+    std::optional<SeriesFrame> ui_series() override
+    {
+        SeriesFrame f;
+        f.keep_from = all_ ? -std::numeric_limits<double>::infinity() : keep_from_;
+        std::size_t fresh = 0;
+        for (std::size_t i = 0; i < series_.size(); ++i)
+            fresh += static_cast<std::size_t>(
+                std::min<std::uint64_t>(total_[i] - sent_[i], series_[i].size()));
+        f.reset = reset_ || fresh > kMaxSendPoints || since_reset_ + fresh > kResetAfterPoints;
+        for (std::size_t i = 0; i < series_.size(); ++i) {
+            SeriesFrame::Points p;
+            if (f.reset) {
+                std::tie(p.x, p.y) = decimate(series_[i]);
+            } else {
+                const auto n = static_cast<std::size_t>(
+                    std::min<std::uint64_t>(total_[i] - sent_[i], series_[i].size()));
+                for (auto it = series_[i].end() - static_cast<std::ptrdiff_t>(n);
+                     it != series_[i].end(); ++it) {
+                    p.x.push_back(it->first);
+                    p.y.push_back(it->second);
+                }
+            }
+            f.series.push_back(std::move(p));
+        }
+        since_reset_ = f.reset ? 0 : since_reset_ + fresh;
+        reset_ = false;
+        sent_ = total_;
+        return f;
     }
     std::optional<Value> export_data() override // every point kept, not thinned (X-37)
     {
@@ -568,13 +606,22 @@ public:
             span_ = std::fmax(value.as_f64().value_or(10.0), 0.001);
         if (name == "keep")
             all_ = keeps_all(value);
+        reset_ = true;
         ctx.ui_changed();
         return is_presentation(name) || name == "span" || name == "min" || name == "max" ||
                name == "keep";
     }
 
 private:
+    /// X-41: after this many points appended to what a client holds, a thinned state again.
+    static constexpr std::size_t kResetAfterPoints = 3 * kMaxSendPoints;
+
     std::vector<std::deque<Point>> series_;
+    std::vector<std::uint64_t> total_; // points ever added, per series
+    std::vector<std::uint64_t> sent_;  // total_ at the last ui_series
+    std::size_t since_reset_ = 0;
+    bool reset_ = true;
+    double keep_from_ = -std::numeric_limits<double>::infinity();
     double span_;
     bool all_;
 };

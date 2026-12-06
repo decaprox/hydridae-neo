@@ -3,6 +3,7 @@
 // garbage. A decoder that must not crash is also fed every prefix and random bytes.
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <random>
 #include <sstream>
@@ -458,7 +459,8 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     REQUIRE_FALSE(needs_editor(req::ExportData{}));
     REQUIRE(needs_editor(req::SendAndSet{}));
     // X-34: the server's side, a message of its own after Lock
-    REQUIRE(std::variant_size_v<ServerMsg> == 13);
+    // UiSeries 13 and Packed 14 (X-41)
+    REQUIRE(std::variant_size_v<ServerMsg> == 15);
     const ServerMsg lsp = LspMessage{R"({"id":1,"result":[]})"};
     REQUIRE(decode_server(encode(lsp)).value() == lsp);
     REQUIRE(needs_editor(req::LspSend{})); // it runs a process on the engine's machine
@@ -478,4 +480,35 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     REQUIRE(back.has_value());
     const auto &got = std::get<req::SetPanels>(std::get<ClientRequest>(*back).req);
     REQUIRE(got == sp);
+}
+
+TEST_CASE("X-41: options, chart series in f64 and f32, packed frames", "[proto]")
+{
+    const ClientMsg o = Options{true, true, false, 10.0f};
+    REQUIRE(decode_client(encode(o)).value() == o);
+    // the options come after the four v5 messages: their numbers hold
+    REQUIRE(encode(o).front() == 4);
+
+    SeriesUpdate u{NodeId{7}, false, -std::numeric_limits<double>::infinity(), {}};
+    u.series.push_back(SeriesPoints{{86400.25, 86400.5, 86401.0}, {1.0, -2.5, 3.0}});
+    u.series.push_back(SeriesPoints{});
+    const ServerMsg wide = UiSeries{false, {u}};
+    REQUIRE(decode_server(encode(wide)).value() == wide);
+    // f32: x as offsets from x[0], so a day of engine time keeps its milliseconds
+    const ServerMsg narrow = UiSeries{true, {u}};
+    const auto back = std::get<UiSeries>(decode_server(encode(narrow)).value());
+    REQUIRE(back.f32);
+    REQUIRE(back.items.size() == 1);
+    REQUIRE(back.items[0].series[0].x == u.series[0].x);
+    REQUIRE(back.items[0].series[0].y == u.series[0].y);
+    REQUIRE(back.items[0].series[1].x.empty());
+    REQUIRE(encode(narrow).size() < encode(wide).size());
+
+    const ServerMsg p = Packed{{1, 2, 3, 250}};
+    REQUIRE(decode_server(encode(p)).value() == p);
+
+    // a count larger than what follows fails cleanly
+    auto bytes = encode(wide);
+    bytes.resize(bytes.size() - 5);
+    REQUIRE_FALSE(decode_server(bytes).has_value());
 }

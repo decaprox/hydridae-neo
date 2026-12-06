@@ -9,8 +9,12 @@
 //   data     the same with arrays, waveforms, captures and lists of them: merged, sent only when
 //            the socket is idle;
 //   video    the same with images: merged, last, only when the socket is idle.
+// X-41: strip chart changes (`UiSeries`) go with `data`, after it; the new points of a chart are
+// added to those still waiting, a reset replaces them. A client may ask for fewer sends: values,
+// data, series and video then go in rounds at most `min_interval` apart.
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -36,13 +40,20 @@ public:
         : control_limit_(control_limit)
     {}
 
+    using Clock = std::chrono::steady_clock;
+
     void push(protocol::ServerMsg msg);
 
     /// The next frame to send, or nullopt. `socket_idle`: nothing is waiting in the socket's own
-    /// buffer, so `data` and `video` may go.
-    std::optional<std::vector<std::uint8_t>> pop(bool socket_idle);
+    /// buffer, so `data`, series and `video` may go.
+    std::optional<std::vector<std::uint8_t>> pop(bool socket_idle, Clock::time_point now = {});
+
+    /// X-41: rounds of values and widget states at least this far apart (0: no limit).
+    void set_min_interval(std::chrono::nanoseconds d) noexcept { min_interval_ = d; }
 
     bool empty() const noexcept;
+    /// Something other than control messages waits (the server polls the socket for it).
+    bool has_updates() const noexcept;
     bool overflowed() const noexcept { return control_bytes_ > control_limit_; }
     std::size_t control_bytes() const noexcept { return control_bytes_; }
     /// Values waiting in a class (merged), for tests and statistics.
@@ -58,11 +69,18 @@ private:
     };
     Merged &merged(SendClass c);
     std::optional<std::vector<std::uint8_t>> pop_merged(Merged &m);
+    std::optional<std::vector<std::uint8_t>> pop_updates(bool socket_idle);
+    void push_series(protocol::UiSeries msg);
 
     std::deque<std::vector<std::uint8_t>> control_;
     std::size_t control_bytes_ = 0;
     std::size_t control_limit_;
     Merged values_, data_, video_;
+    std::map<NodeId, protocol::SeriesUpdate> series_; // X-41
+    bool series_f32_ = false;
+    std::chrono::nanoseconds min_interval_{0};
+    std::optional<Clock::time_point> round_start_;
+    bool in_round_ = false;
 };
 
 } // namespace hy::server

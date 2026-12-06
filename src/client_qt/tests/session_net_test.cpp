@@ -129,6 +129,57 @@ private Q_SLOTS:
         edit_session(QStringLiteral("127.0.0.1:%1").arg(srv->port()), true);
     }
 
+    // X-41: a client for a slow link (chart points only, f32, compressed, 10 rounds a second)
+    // ends with the chart a plain client sees
+    void a_slow_link_client_sees_the_same_chart()
+    {
+        start();
+        const QString addr = QStringLiteral("127.0.0.1:%1").arg(srv->port());
+        client_qt::WebSocketTransport pt(
+            addr, Hello{protocol_version, "plain", std::nullopt, Role::Editor});
+        client::Session plain(pt, addr.toStdString());
+        client_qt::WebSocketTransport st(
+            addr, Hello{protocol_version, "slow", std::nullopt, Role::Viewer},
+            Options{true, true, true, 10.0f});
+        client::Session slow(st, addr.toStdString());
+        QVERIFY(wait(plain, [&] { return plain.welcomed; }));
+        QVERIFY(wait(slow, [&] { return slow.welcomed; }));
+        NodeId ids[3];
+        const char *boxes[] = {"metro 1 @autostart", "counter", "chart @span 1000"};
+        for (int i = 0; i < 3; ++i) {
+            plain.request(req::CreateNode{boxes[i], {10, 60.0f * float(i)}},
+                          client::Pending{client::Pending::Kind::Select});
+            QVERIFY(wait(plain, [&] { return plain.select.has_value(); }));
+            ids[i] = plain.select->front();
+            plain.select.reset();
+        }
+        plain.req(req::Connect{PortRef{ids[0], 0}, PortRef{ids[1], 0}});
+        plain.req(req::Connect{PortRef{ids[1], 0}, PortRef{ids[2], 0}});
+        // about 1000 points a second: appended frames, and thinned resets worth compressing
+        const auto points = [](const client::Session &s, NodeId c) -> std::size_t {
+            const auto it = s.ui_states.find(c);
+            if (it == s.ui_states.end())
+                return 0;
+            const auto *l = it->second.get_if<ListPtr>();
+            if (!l || (*l)->empty())
+                return 0;
+            const auto *xy = (**l)[0].get_if<ListPtr>();
+            return xy && (*xy)->size() == 2 ? (**xy)[1].get_if<Array>()->size() : 0;
+        };
+        QVERIFY(wait(slow, [&] { return points(slow, ids[2]) > 500; }, 5000));
+        plain.req(req::DeleteNodes{{ids[0]}}); // the chart stops
+        const auto last = [&](const client::Session &s) {
+            const auto &xy = **(**s.ui_states.at(ids[2]).get_if<ListPtr>())[0].get_if<ListPtr>();
+            const Array &y = *xy[1].get_if<Array>();
+            return y.get_f64(y.size() - 1).value_or(-1);
+        };
+        QVERIFY(wait(plain, [&] {
+            slow.poll();
+            return plain.snapshot.nodes.size() == 2 && points(plain, ids[2]) > 0 &&
+                   points(slow, ids[2]) > 0 && last(plain) == last(slow);
+        }));
+    }
+
     void a_refused_connection_ends_the_session()
     {
         client_qt::WebSocketTransport t(QStringLiteral("127.0.0.1:1"),

@@ -105,3 +105,51 @@ TEST_CASE("a client that does not read is cut off at the control limit", "[serve
     REQUIRE_FALSE(q.overflowed());
     REQUIRE(q.control_bytes() == 0);
 }
+
+TEST_CASE("X-41: chart points waiting are joined, a reset replaces them", "[server][queue]")
+{
+    SendQueue q;
+    const auto upd = [](bool reset, double keep_from, std::vector<double> x) {
+        std::vector<double> y(x.size(), 1.0);
+        return UiSeries{false, {SeriesUpdate{NodeId{3}, reset, keep_from, {{x, y}}}}};
+    };
+    q.push(upd(false, 0, {1, 2}));
+    q.push(upd(false, 2, {3, 4})); // the older points scroll out while they wait
+    REQUIRE(q.pending(SendClass::Data) == 1);
+    REQUIRE_FALSE(q.pop(false).has_value()); // like data: only to an idle socket
+    auto m = std::get<UiSeries>(decoded(*q.pop(true)));
+    REQUIRE(m.items.size() == 1);
+    REQUIRE_FALSE(m.items[0].reset);
+    REQUIRE(m.items[0].series[0].x == std::vector<double>{2, 3, 4});
+    REQUIRE(m.items[0].keep_from == 2);
+
+    q.push(upd(false, 0, {5}));
+    q.push(upd(true, 0, {1, 9}));
+    q.push(upd(false, 0, {10})); // after a reset: still a reset, with the new point
+    m = std::get<UiSeries>(decoded(*q.pop(true)));
+    REQUIRE(m.items[0].reset);
+    REQUIRE(m.items[0].series[0].x == std::vector<double>{1, 9, 10});
+    REQUIRE(q.empty());
+}
+
+TEST_CASE("X-41: a slow client gets values and widgets in rounds", "[server][queue]")
+{
+    using namespace std::chrono_literals;
+    SendQueue q;
+    q.set_min_interval(100ms);
+    const auto t0 = SendQueue::Clock::now();
+    q.push(Values{{{1, Value::from(1.0)}}});
+    q.push(UiStates{{{NodeId{2}, big_array()}}});
+    REQUIRE(std::holds_alternative<Values>(decoded(*q.pop(true, t0))));
+    REQUIRE(std::holds_alternative<UiStates>(decoded(*q.pop(true, t0)))); // the same round
+    REQUIRE_FALSE(q.pop(true, t0).has_value());
+    q.push(Values{{{1, Value::from(2.0)}}});
+    q.push(Values{{{1, Value::from(3.0)}}});
+    REQUIRE_FALSE(q.pop(true, t0 + 50ms).has_value()); // too early: merged meanwhile
+    q.push(Log{std::nullopt, "control is never held"});
+    REQUIRE(std::holds_alternative<Log>(decoded(*q.pop(true, t0 + 50ms))));
+    REQUIRE(q.has_updates());
+    const auto v = std::get<Values>(decoded(*q.pop(true, t0 + 100ms)));
+    REQUIRE(v.items.size() == 1);
+    REQUIRE(v.items[0].second == Value::from(3.0));
+}

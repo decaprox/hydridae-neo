@@ -561,6 +561,30 @@ std::vector<std::pair<NodeId, Value>> Engine::take_ui_updates()
     return out;
 }
 
+std::vector<Engine::UiUpdate> Engine::take_ui_frame(bool states, bool series)
+{
+    std::vector<UiUpdate> out;
+    for (const NodeId id : std::exchange(ui_dirty_, {})) {
+        UiUpdate u{id, std::nullopt, std::nullopt};
+        if (series) {
+            if (Slot *s = slots_.find(id)) {
+                try {
+                    u.series = s->node->ui_series();
+                } catch (const std::exception &e) { // T7
+                    set_error(id, e.what());
+                } catch (...) {
+                    set_error(id, "unknown exception");
+                }
+            }
+        }
+        if (states || !u.series)
+            u.state = ui_state(id);
+        if (u.state || u.series)
+            out.push_back(std::move(u));
+    }
+    return out;
+}
+
 std::vector<std::pair<NodeId, Value>> Engine::all_ui_states()
 {
     std::vector<NodeId> ids; // ascending: for_each walks the ids in order

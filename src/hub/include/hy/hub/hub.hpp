@@ -98,6 +98,9 @@ private:
         std::vector<NodeId> scope;
         /// What this client has been told (diffs are made against it).
         protocol::Snapshot last;
+        /// X-41 (`Options`): strip charts as `UiSeries`; widget arrays as f32.
+        bool series = false;
+        bool f32 = false;
     };
 
     // snapshots
@@ -116,6 +119,8 @@ private:
     void publish_snapshot(Engine &e);
     void push_snapshot(Engine &e, std::uint64_t client);
     void broadcast(const protocol::ServerMsg &msg) const;
+    /// The widget states marked since the last frame, to every client as it takes them.
+    void flush_ui(Engine &e);
     void send(std::uint64_t client, protocol::ServerMsg msg) const;
     void broadcast_lock() const;
 

@@ -22,8 +22,11 @@ class WebSocketTransport : public QObject, public client::Transport
 {
     Q_OBJECT
 public:
-    /// Connects to `addr` and sends `hello` as soon as the socket is open.
-    WebSocketTransport(const QString &addr, protocol::Hello hello, QObject *parent = nullptr);
+    /// Connects to `addr` and sends `hello` as soon as the socket is open, then `options` (X-41)
+    /// when given. `Packed` frames are unpacked here: the session never sees them.
+    WebSocketTransport(const QString &addr, protocol::Hello hello,
+                       std::optional<protocol::Options> options = std::nullopt,
+                       QObject *parent = nullptr);
     ~WebSocketTransport() override;
 
     /// Sends now, or when the connection is up (messages sent before it are kept in order).
@@ -40,7 +43,10 @@ private:
     void flush_out();
 
     QWebSocket socket_;
+    void on_frame(const QByteArray &b);
+
     protocol::Hello hello_;
+    std::optional<protocol::Options> options_;
     std::deque<std::vector<std::uint8_t>> outbox_; // before the socket is open
     std::deque<client::NetEvent> inbox_;
     bool closed_ = false;

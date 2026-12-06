@@ -140,6 +140,15 @@ public:
     Timestamp wall_base() const noexcept { return sched_.wall_base(); }
     /// States of the widgets marked by Ctx::ui_changed (or just installed) since the last call.
     std::vector<std::pair<NodeId, Value>> take_ui_updates();
+    /// X-41: take_ui_updates for clients of two kinds. For every marked node: its series frame
+    /// when `series` (Node::ui_series), and its state when `states` or it gave no frame.
+    struct UiUpdate
+    {
+        NodeId id;
+        std::optional<Value> state;
+        std::optional<SeriesFrame> series;
+    };
+    std::vector<UiUpdate> take_ui_frame(bool states, bool series);
     /// States of every widget node (for a newly connected client).
     std::vector<std::pair<NodeId, Value>> all_ui_states();
 

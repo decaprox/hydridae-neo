@@ -33,6 +33,7 @@ class QLineEdit;
 class QScrollArea;
 class QShortcut;
 class QCheckBox;
+class QComboBox;
 class QMenu;
 class QAction;
 
@@ -172,6 +173,8 @@ private:
     QWidget *connect_page_ = nullptr;
     QLineEdit *addr_edit_ = nullptr, *name_edit_ = nullptr, *token_edit_ = nullptr;
     QCheckBox *want_edit_ = nullptr;
+    QCheckBox *compress_ = nullptr; // X-41
+    QComboBox *rate_ = nullptr;
     QLabel *error_label_ = nullptr;
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;

@@ -22,6 +22,21 @@
 
 namespace hy {
 
+/// X-41: the change of a widget whose state is series of (x, y) points that grow at the end (a
+/// strip chart), for clients that take changes instead of the whole state.
+struct SeriesFrame
+{
+    /// The series replace what a client holds (thinned like ui_state); else they are appended.
+    bool reset = false;
+    /// After that a client drops the points with x < keep_from.
+    double keep_from = 0;
+    struct Points
+    {
+        std::vector<double> x, y;
+    };
+    std::vector<Points> series;
+};
+
 /// A node instance; lives on the scheduler thread. Callbacks must not block or do IO (ADR-0002) and
 /// report errors through Ctx::error. An exception that escapes a callback is caught by the engine
 /// (guarded_call) and becomes the node's error with the text of what().
@@ -66,6 +81,10 @@ public:
     /// Widget state for clients; called outside callbacks, after Ctx::ui_changed, at most once per
     /// client frame.
     virtual std::optional<Value> ui_state() { return std::nullopt; }
+    /// X-41: what changed since the last call, for a widget whose state is series that grow at
+    /// the end (nullopt: the node has no such state, clients get ui_state). Called like
+    /// ui_state, once per frame after Ctx::ui_changed, for every client at once.
+    virtual std::optional<SeriesFrame> ui_series() { return std::nullopt; }
     /// All the data the widget holds, not thinned for the screen (a chart's series, for a CSV
     /// file; X-37). Called outside callbacks.
     virtual std::optional<Value> export_data() { return std::nullopt; }
