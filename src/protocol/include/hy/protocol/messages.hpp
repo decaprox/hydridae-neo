@@ -257,6 +257,32 @@ struct SetEngineSettings
     friend bool operator==(const SetEngineSettings &, const SetEngineSettings &) = default;
 };
 
+// X-43: presets, the values of the document's input widgets stored under a name in the patch.
+// anyone; the answer is `res::Presets`.
+struct ListPresets
+{
+    friend bool operator==(const ListPresets &, const ListPresets &) = default;
+};
+// editor: the widgets' values now under `name` (replacing a preset of that name); `res::Presets`.
+struct StorePreset
+{
+    std::string name;
+    friend bool operator==(const StorePreset &, const StorePreset &) = default;
+};
+// as WidgetInput (the editor, viewers with --viewers-control): every widget of the preset that is
+// still there gets its value, as if the user set it; `res::Ok`.
+struct RecallPreset
+{
+    std::string name;
+    friend bool operator==(const RecallPreset &, const RecallPreset &) = default;
+};
+// editor; `res::Presets`.
+struct DeletePreset
+{
+    std::string name;
+    friend bool operator==(const DeletePreset &, const DeletePreset &) = default;
+};
+
 } // namespace req
 
 /// The wire variant number is the position here.
@@ -267,7 +293,8 @@ using Request =
                  req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
                  req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
                  req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings,
-                 req::SetEngineSettings, req::SendAndSet, req::ExportData>;
+                 req::SetEngineSettings, req::SendAndSet, req::ExportData, req::ListPresets,
+                 req::StorePreset, req::RecallPreset, req::DeletePreset>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -409,6 +436,12 @@ struct NodeData
     Value data;
     friend bool operator==(const NodeData &, const NodeData &) = default;
 };
+/// The answer to the preset requests (X-43): the names of the document's presets, in order.
+struct Presets
+{
+    std::vector<std::string> names;
+    friend bool operator==(const Presets &, const Presets &) = default;
+};
 /// The answer to `ReadPatch` (X-31).
 struct PatchText
 {
@@ -428,7 +461,7 @@ struct Choices
 
 using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
                               res::Files, res::Choices, res::PatchText, res::Dir, res::Places,
-                              res::EngineSettings, res::NodeData>;
+                              res::EngineSettings, res::NodeData, res::Presets>;
 
 // ------------------------------------------------------------------ engine -> client
 

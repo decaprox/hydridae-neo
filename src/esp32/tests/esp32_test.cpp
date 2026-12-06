@@ -198,6 +198,65 @@ TEST_CASE("the generated project", "[esp32][firmware]")
     CHECK(ss.str() == hylink_source());
 }
 
+TEST_CASE("link v2: ping, pong, the boot in INFO; a v1 INFO still decodes (X-45)", "[esp32][wire]")
+{
+    for (const wire::Type t : {wire::Type::Ping, wire::Type::Pong}) {
+        wire::Message m;
+        m.type = t;
+        const auto frames = wire::Deframer().push(wire::encode(m));
+        REQUIRE(frames.size() == 1);
+        REQUIRE(wire::decode(frames[0]) == m);
+    }
+    wire::Message info;
+    info.type = wire::Type::Info;
+    info.info = {wire::version, 0xDEADBEEF, 9, 0x01020304, 7};
+    auto frames = wire::Deframer().push(wire::encode(info));
+    REQUIRE(wire::decode(frames.at(0)) == info);
+    CHECK(wire::reset_name(info.info.reset) == "brownout");
+    // the board's own INFO
+    const auto board = board_frame(hylink::T_INFO, [](hylink::Frame &f) {
+        f.u8(hylink::VERSION);
+        f.u32(0xDEADBEEF);
+        f.u8(9);
+        f.u32(0x01020304);
+        f.u8(7);
+    });
+    frames = wire::Deframer().push(board);
+    REQUIRE(wire::decode(frames.at(0)) == info);
+    // version 1: no boot, no reason
+    info.info = {1, 0x11223344, 3, 0, 0};
+    frames = wire::Deframer().push(wire::encode(info));
+    REQUIRE(wire::decode(frames.at(0)) == info);
+}
+
+TEST_CASE("the failsafe: config, safe values, the generated function (X-45)", "[esp32]")
+{
+    auto c = parse_config(R"({"failsafe":3000,"pins":[
+        {"gpio":2,"mode":"out","name":"heater","initial":1,"safe":0},
+        {"gpio":5,"mode":"pwm","bits":8,"initial":0.5},
+        {"gpio":34,"mode":"adc"}],
+      "buses":[{"kind":"stepper","name":"x","step":25,"dir":26,"en":27}]})");
+    REQUIRE(c);
+    REQUIRE(problems(*c).empty());
+    REQUIRE(c->failsafe_ms == 3000);
+    REQUIRE(c->pins[0].safe == 0.0);
+    REQUIRE(!c->pins[1].safe);
+    REQUIRE(*parse_config(to_json(*c)) == *c);
+    REQUIRE(parse_config("{}")->failsafe_ms == 2000);
+    const std::string m = generate(*c).main_cpp;
+    const auto f = m.find("static void hy_failsafe()");
+    REQUIRE(f != std::string::npos);
+    const std::string body = m.substr(f, m.find('}', f) - f);
+    CHECK(body.contains("hy_set(0, 0u); // heater")); // its safe value
+    CHECK(body.contains("hy_set(1, 128u);"));         // no safe value: the initial one
+    CHECK(body.contains("hylink::stepper_halt(steppers[0]); // x"));
+    CHECK(m.contains("hy_setup, hy_set, 3000u, hy_failsafe};"));
+    c->failsafe_ms = 200;
+    CHECK(!problems(*c).empty());
+    c->failsafe_ms = 0; // off
+    CHECK(problems(*c).empty());
+}
+
 TEST_CASE("BMP180: the datasheet's example", "[esp32][bmp180]")
 {
     // BMP180 datasheet §3.5: AC1..MD, UT 27898, UP 23843, oss 0 -> 15.0 °C, 69964 Pa

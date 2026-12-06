@@ -110,11 +110,17 @@ Bytes encode(const Message &m)
     Bytes raw{static_cast<std::uint8_t>(m.type)};
     switch (m.type) {
     case Type::Hello:
+    case Type::Ping:
+    case Type::Pong:
         break;
     case Type::Info:
         raw.push_back(m.info.version);
         put_u32(raw, m.info.hash);
         raw.push_back(m.info.channels);
+        if (m.info.version >= 2) {
+            put_u32(raw, m.info.boot);
+            raw.push_back(m.info.reset);
+        }
         break;
     case Type::Set:
     case Type::Values:
@@ -156,13 +162,20 @@ std::optional<Message> decode(std::span<const std::uint8_t> frame)
     std::span<const std::uint8_t> body = all.subspan(1, all.size() - 2);
     switch (m.type) {
     case Type::Hello:
+    case Type::Ping:
+    case Type::Pong:
         return body.empty() ? std::optional(m) : std::nullopt;
     case Type::Info:
-        if (body.size() != 6)
+        // version 1 (6 bytes) still decodes: the node then says "another firmware"
+        if (body.size() != 6 && body.size() != 11)
             return std::nullopt;
         m.info.version = body[0];
         m.info.hash = get_u32(body.subspan(1));
         m.info.channels = body[5];
+        if (body.size() == 11) {
+            m.info.boot = get_u32(body.subspan(6));
+            m.info.reset = body[10];
+        }
         return m;
     case Type::Set:
     case Type::Values:
@@ -186,6 +199,29 @@ std::optional<Message> decode(std::span<const std::uint8_t> frame)
         return m;
     }
     return std::nullopt; // an unknown type
+}
+
+std::string_view reset_name(std::uint8_t reason) noexcept
+{
+    switch (static_cast<ResetReason>(reason)) {
+    case ResetReason::PowerOn:
+        return "power on";
+    case ResetReason::External:
+        return "reset pin";
+    case ResetReason::Software:
+        return "software";
+    case ResetReason::Panic:
+        return "crash";
+    case ResetReason::Watchdog:
+        return "watchdog";
+    case ResetReason::DeepSleep:
+        return "deep sleep";
+    case ResetReason::Brownout:
+        return "brownout";
+    case ResetReason::Unknown:
+        break;
+    }
+    return "unknown";
 }
 
 std::vector<Bytes> Deframer::push(std::span<const std::uint8_t> data)

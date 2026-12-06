@@ -159,9 +159,11 @@ TEST_CASE("esp32: ports come from the firmware config", "[esp32]")
     REQUIRE(p->inlets.size() == 2);
     REQUIRE(p->inlets[0].name == "led");
     REQUIRE(p->inlets[1].name == "fan");
-    REQUIRE(p->outlets.size() == 3);
+    REQUIRE(p->outlets.size() == 5);
     REQUIRE(p->outlets[0].name == "button");
     REQUIRE(p->outlets[2].name == "light.lux");
+    REQUIRE(p->outlets[3].name == "link"); // then the node's own two
+    REQUIRE(p->outlets[4].name == "reset");
 
     NodeDef plain("esp32"); // no config: the on-board LED
     const NodeId d = h.engine.add_node(plain);
@@ -276,4 +278,95 @@ TEST_CASE("esp32: another firmware on the board", "[esp32]")
     peer.write(board(v));
     testing::run_until(e, 200ms, [] { return false; });
     REQUIRE(button.len() == 0); // nothing goes through
+}
+
+TEST_CASE("esp32: pings, a silent board, a reboot (X-45)", "[esp32]")
+{
+    HY_REQUIRE_PROGRAM(socat, "socat");
+    app();
+    PtyPair pair(socat);
+    Peer peer(pair.b);
+    io::QtIoRuntime rt;
+    Engine e(registry(), ClockMode::Real);
+    e.set_runtime(&rt);
+    constexpr const char *cfg_json =
+        R"({"baud":115200,"pins":[{"gpio":2,"mode":"out","name":"led"}],
+      "buses":[{"kind":"stepper","name":"x","step":25,"dir":26}]})";
+    NodeDef def("esp32");
+    def.args = {Value::string(pair.a.string())};
+    def.attrs["code"] = Value::string(cfg_json);
+    const NodeId n = e.add_node(def);
+    // inlets: led, x.target, x.speed, x.zero; outlets: x.position, link, reset
+    const auto link = testing::probe(e, n, 1);
+    const auto reset = testing::probe(e, n, 2);
+    const esp32::Config cfg = *esp32::parse_config(cfg_json);
+    using esp32::wire::Type;
+    testing::wait_for(e, 3000ms, [&] { return status_is(e, n, "open"); });
+
+    e.send(PortRef{n, 0}, Value::from(1));    // led
+    e.send(PortRef{n, 1}, Value::from(-500)); // x.target
+    esp32::wire::Message info;
+    info.type = Type::Info;
+    info.info = {esp32::wire::version, esp32::config_hash(cfg), 5, 0xABCD, 1};
+    const auto ready_and_sets = [&](std::size_t want) {
+        peer.write(board(info));
+        std::vector<esp32::wire::Sample> got;
+        testing::wait_for(e, 3000ms, [&] {
+            if (auto m = peer.frame([](auto &x) { return x.type == Type::Set; }, 50ms))
+                got.insert(got.end(), m->values.begin(), m->values.end());
+            return got.size() >= want;
+        });
+        testing::run_until(e, 200ms, [] { return false; }); // a late one would show
+        while (auto m = peer.frame([](auto &x) { return x.type == Type::Set; }, 20ms))
+            got.insert(got.end(), m->values.begin(), m->values.end());
+        return got;
+    };
+    auto sets = ready_and_sets(2);
+    REQUIRE(status_is(e, n, "ready"));
+    REQUIRE(sets ==
+            std::vector<esp32::wire::Sample>{{0, 1}, {1, static_cast<std::uint32_t>(-500)}});
+    // 0 while the port opened, 1 once the board answered
+    testing::wait_for(e, 1000ms, [&] { return link.len() >= 2; });
+    REQUIRE(link.values() == (std::vector{Value::from(0), Value::from(1)}));
+
+    // the engine pings; the board answers
+    bool pinged = false;
+    for (int i = 0; i < 3; ++i) {
+        testing::wait_for(e, 1000ms, [&] {
+            pinged = peer.frame([](auto &x) { return x.type == Type::Ping; }, 50ms).has_value();
+            return pinged;
+        });
+        REQUIRE(pinged);
+        esp32::wire::Message pong;
+        pong.type = Type::Pong;
+        peer.write(board(pong));
+    }
+    REQUIRE(!e.node_error(n));
+
+    // silence: an error, link 0, HELLO again
+    testing::wait_for(e, 4000ms, [&] { return e.node_error(n) != nullptr; });
+    REQUIRE(e.node_error(n));
+    REQUIRE(e.node_error(n)->contains("silent"));
+    REQUIRE(link.values() == (std::vector{Value::from(0), Value::from(1), Value::from(0)}));
+    bool hello = false;
+    testing::wait_for(e, 2000ms, [&] {
+        hello = peer.frame([](auto &x) { return x.type == Type::Hello; }, 50ms).has_value();
+        return hello;
+    });
+    REQUIRE(hello);
+
+    // the same boot answers again: everything is sent again, the target too; no reset
+    sets = ready_and_sets(2);
+    REQUIRE(!e.node_error(n));
+    REQUIRE(sets.size() == 2);
+    REQUIRE(link.values().back() == Value::from(1));
+    REQUIRE(reset.len() == 0);
+
+    // a new boot (a brownout): reset says why; the old target is not sent again
+    info.info.boot = 0x1234;
+    info.info.reset = static_cast<std::uint8_t>(esp32::wire::ResetReason::Brownout);
+    sets = ready_and_sets(1);
+    REQUIRE(sets == std::vector<esp32::wire::Sample>{{0, 1}});
+    testing::wait_for(e, 1000ms, [&] { return reset.len() >= 1; });
+    REQUIRE(reset.values() == std::vector{Value::symbol("brownout")});
 }

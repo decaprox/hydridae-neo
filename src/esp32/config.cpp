@@ -83,6 +83,8 @@ std::expected<PinConfig, std::string> parse_pin(const json &j)
     p.pwm_freq = get_or<int>(j, "freq", 5000);
     p.pwm_bits = get_or<int>(j, "bits", 10);
     p.initial = get_or<double>(j, "initial", 0);
+    if (const auto it = j.find("safe"); it != j.end() && !it->is_null())
+        p.safe = it->get<double>();
     return p;
 }
 
@@ -101,6 +103,8 @@ json pin_json(const PinConfig &p)
     case Mode::Out:
         j["invert"] = p.invert;
         j["initial"] = p.initial;
+        if (p.safe)
+            j["safe"] = *p.safe;
         break;
     case Mode::Adc:
         j["rate"] = p.rate_hz;
@@ -113,10 +117,14 @@ json pin_json(const PinConfig &p)
         j["freq"] = p.pwm_freq;
         j["bits"] = p.pwm_bits;
         j["initial"] = p.initial;
+        if (p.safe)
+            j["safe"] = *p.safe;
         break;
     case Mode::Dac:
     case Mode::Servo:
         j["initial"] = p.initial;
+        if (p.safe)
+            j["safe"] = *p.safe;
         break;
     case Mode::Off:
         break;
@@ -162,6 +170,7 @@ std::expected<Config, std::string> parse_config(std::string_view text)
         Config c;
         c.board = get_or<std::string>(j, "board", "esp32dev");
         c.baud = get_or<std::uint32_t>(j, "baud", 921600);
+        c.failsafe_ms = get_or<std::uint32_t>(j, "failsafe", 2000);
         if (const auto it = j.find("pins"); it != j.end() && it->is_array())
             for (const json &p : *it) {
                 auto pin = parse_pin(p);
@@ -214,8 +223,11 @@ std::expected<Config, std::string> parse_config(std::string_view text)
 
 std::string to_json(const Config &c)
 {
-    json j = {
-        {"board", c.board}, {"baud", c.baud}, {"pins", json::array()}, {"buses", json::array()}};
+    json j = {{"board", c.board},
+              {"baud", c.baud},
+              {"failsafe", c.failsafe_ms},
+              {"pins", json::array()},
+              {"buses", json::array()}};
     for (const PinConfig &p : c.pins)
         j["pins"].push_back(pin_json(p));
     for (const BusConfig &b : c.buses) {
@@ -266,6 +278,10 @@ std::vector<std::string> problems(const Config &c)
     }
     if (c.baud < 9600 || c.baud > 2000000)
         out.push_back(std::format("baud {} is out of 9600..2000000", c.baud));
+    if (c.failsafe_ms != 0 && (c.failsafe_ms < 1000 || c.failsafe_ms > 60000))
+        out.push_back(std::format(
+            "failsafe {} ms is out of 1000..60000 (the engine pings every 500 ms; 0: off)",
+            c.failsafe_ms));
     std::map<int, std::string> used; // gpio -> by what
     const auto take = [&](int gpio, const std::string &what) {
         if (std::ranges::contains(b->reserved, gpio)) {

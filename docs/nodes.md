@@ -1160,6 +1160,13 @@ An ESP32 on a serial port with a firmware made here: a middle click opens the fi
 |---|------|------|-------|-------------|
 | 0 | `led` | int | hot | GPIO 2: 0/1 |
 
+**Outlets**
+
+| # | name | type | description |
+|---|------|------|-------------|
+| 0 | `link` | int | 1 while the board answers, 0 when it does not (on change) |
+| 1 | `reset` | symbol | the board restarted: why (power_on, reset_pin, crash, watchdog, brownout…); stepper targets are not sent again |
+
 ### `gpio.in`
 
 `gpio.in <gpiochipN> <line offset or name> [@bias pull-up] [@debounce 5]`

@@ -5,6 +5,7 @@
 
 #include <QAbstractSocket>
 #include <QByteArray>
+#include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QWebSocket>
@@ -43,6 +44,13 @@ bool same_token(const std::optional<std::string> &want, const std::optional<std:
     for (std::size_t i = 0; i < n; ++i)
         diff |= static_cast<unsigned char>((*want)[i] ^ (*got)[i]);
     return diff == 0;
+}
+
+QHostAddress plain(const QHostAddress &a)
+{
+    bool v4 = false;
+    const quint32 ip = a.toIPv4Address(&v4); // also of ::ffff:a.b.c.d
+    return v4 ? QHostAddress(ip) : a;
 }
 
 QByteArray to_qt(const std::vector<std::uint8_t> &bytes)
@@ -98,6 +106,7 @@ struct Server::Conn
     bool joined = false;
     std::shared_ptr<Outbox> outbox;
     QString peer;
+    QHostAddress addr;
 };
 
 Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObject *parent)
@@ -195,6 +204,38 @@ Server::Conn *Server::find(std::uint64_t id)
     return it == conns_.end() ? nullptr : it->second.get();
 }
 
+std::expected<std::vector<std::pair<QHostAddress, int>>, std::string>
+parse_trusted(std::string_view text)
+{
+    std::vector<std::pair<QHostAddress, int>> out;
+    const QStringList items =
+        QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()))
+            .split(QRegularExpression(QStringLiteral("[\\s,]+")), Qt::SkipEmptyParts);
+    for (const QString &item : items) {
+        if (item == QLatin1String("loopback")) {
+            out.emplace_back(QHostAddress(QStringLiteral("127.0.0.0")), 8);
+            out.emplace_back(QHostAddress::LocalHostIPv6, 128);
+            continue;
+        }
+        auto net = item.contains(QLatin1Char('/'))
+                       ? QHostAddress::parseSubnet(item)
+                       : std::pair<QHostAddress, int>{QHostAddress(item), -1};
+        if (net.first.isNull())
+            return std::unexpected("not an address or a subnet: '" + item.toStdString() + "'");
+        net.first = plain(net.first);
+        if (net.second < 0)
+            net.second = net.first.protocol() == QAbstractSocket::IPv4Protocol ? 32 : 128;
+        out.push_back(net);
+    }
+    return out;
+}
+
+bool is_trusted(const std::vector<std::pair<QHostAddress, int>> &nets, const QHostAddress &addr)
+{
+    const QHostAddress a = plain(addr);
+    return std::ranges::any_of(nets, [&a](const auto &n) { return a.isInSubnet(n); });
+}
+
 void Server::on_new_connection()
 {
     while (QWebSocket *s = ws_->nextPendingConnection()) {
@@ -204,6 +245,7 @@ void Server::on_new_connection()
         c->id = next_client_.fetch_add(1);
         c->socket = s;
         c->peer = QStringLiteral("%1:%2").arg(s->peerAddress().toString()).arg(s->peerPort());
+        c->addr = s->peerAddress();
         if (const auto it = accepted_.find({s->peerAddress().toString(), s->peerPort()});
             it != accepted_.end()) {
             c->fd = it->second;
@@ -282,7 +324,7 @@ void Server::on_hello(Conn &c, Hello hello)
                       ", client " + std::to_string(hello.protocol));
         return;
     }
-    if (!same_token(config_.token, hello.token)) {
+    if (!is_trusted(config_.trusted, c.addr) && !same_token(config_.token, hello.token)) {
         reject(c, "invalid token");
         return;
     }

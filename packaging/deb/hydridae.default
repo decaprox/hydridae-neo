@@ -21,5 +21,9 @@ HYD_PATCH=
 # the patch, and with it run code as HYD_USER.
 HYD_TOKEN_FILE=/etc/hydridae/token
 
+# Editors from these addresses or subnets connect without the token, separated by spaces:
+# "loopback" (this machine), "192.168.1.0/24", "10.0.0.5", "fd00::/8". Empty: everyone needs it.
+HYD_TRUST=
+
 # More options of hyd, e.g. "--viewers-control --python-timeout 2000 --lib /opt/mylibs".
 HYD_ARGS=

@@ -688,3 +688,83 @@ TEST_CASE("a chart's data, every point, for a file (X-37)", "[hub]")
     const NodeId m = ed.create("metro 100");
     REQUIRE(std::holds_alternative<res::Error>(a.req(req::ExportData{m}))); // nothing to give
 }
+
+TEST_CASE("presets: the widgets' values stored, recalled, saved with the patch (X-43)", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    Cl v = fx.join(Role::Viewer);
+    const NodeId s = a.create("slider @max 10");
+    const NodeId t = a.create("toggle");
+    const NodeId txt = a.create("textedit");
+    const NodeId chart = a.create("chart"); // not an input: not kept
+    (void)chart;
+    // a slider inside a subpatch too
+    const NodeId sp = a.create("p inner");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::EnterSub{sp})));
+    const NodeId inner = a.create("knob");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::WidgetInput{inner, F(0.25)})));
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::ExitSub{})));
+
+    REQUIRE(std::get<res::Presets>(v.req(req::ListPresets{})).names.empty());
+    REQUIRE(is_error(a.req(req::StorePreset{"  "}), "needs a name"));
+    a.req(req::WidgetInput{s, F(4.0)});
+    a.req(req::WidgetInput{t, I(1)});
+    a.req(req::WidgetInput{txt, Value::string("hello")});
+    REQUIRE(std::get<res::Presets>(a.req(req::StorePreset{"one"})).names ==
+            std::vector<std::string>{"one"});
+    REQUIRE(is_error(v.req(req::StorePreset{"x"}), "read-only")); // viewers do not store
+    const Preset &stored = fx.engine.presets().at(0);
+    REQUIRE(stored.values.size() == 4); // slider, toggle, textedit, the knob inside
+    REQUIRE(std::ranges::any_of(stored.values, [&](const PresetValue &pv) {
+        return pv.path.size() == 2 && pv.path[0] == sp && pv.value == F(0.25);
+    }));
+
+    // change everything, recall: back as stored
+    a.req(req::WidgetInput{s, F(9.0)});
+    a.req(req::WidgetInput{t, I(0)});
+    a.req(req::WidgetInput{txt, Value::string("bye")});
+    REQUIRE(std::get<res::Presets>(a.req(req::StorePreset{"two"})).names ==
+            std::vector<std::string>{"one", "two"});
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::RecallPreset{"one"})));
+    REQUIRE(fx.engine.ui_state(s) == F(4.0));
+    REQUIRE(fx.engine.ui_state(t) == Value::from(true));
+    REQUIRE(fx.engine.ui_state(txt) == Value::string("hello"));
+    REQUIRE(is_error(a.req(req::RecallPreset{"nope"}), "no preset"));
+    REQUIRE(is_error(v.req(req::RecallPreset{"two"}), "read-only")); // as WidgetInput
+    // the same name again replaces it
+    a.req(req::WidgetInput{s, F(1.0)});
+    REQUIRE(std::get<res::Presets>(a.req(req::StorePreset{"one"})).names.size() == 2);
+    a.req(req::RecallPreset{"two"});
+    REQUIRE(fx.engine.ui_state(s) == F(9.0));
+    a.req(req::RecallPreset{"one"});
+    REQUIRE(fx.engine.ui_state(s) == F(1.0));
+
+    // saved with the patch, and back on Open; a deleted widget is skipped
+    a.absorb();
+    REQUIRE(a.snapshot.doc.dirty);
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Save{"presets.hyp"})));
+    const auto file = Patch::from_json_str([&] {
+        std::ifstream in(fx.root / "presets.hyp");
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    }());
+    REQUIRE(file);
+    // as stored (a text comes back from the file as a symbol: the same text for the widget)
+    REQUIRE(file->presets.size() == 2);
+    REQUIRE(file->presets[0].name == "one");
+    REQUIRE(file->presets[0].values.size() == fx.engine.presets()[0].values.size());
+    REQUIRE(std::get<res::Presets>(a.req(req::DeletePreset{"two"})).names ==
+            std::vector<std::string>{"one"});
+    REQUIRE(is_error(a.req(req::DeletePreset{"two"}), "no preset"));
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Open{"presets.hyp"})));
+    REQUIRE(std::get<res::Presets>(a.req(req::ListPresets{})).names ==
+            std::vector<std::string>{"one", "two"});
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::DeleteNodes{{t}})));
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::RecallPreset{"two"})));
+    REQUIRE(fx.engine.ui_state(s) == F(9.0));
+    REQUIRE(fx.engine.ui_state(txt) == Value::string("bye"));
+    a.req(req::RecallPreset{"one"});
+    REQUIRE(fx.engine.ui_state(txt) == Value::string("hello"));
+}

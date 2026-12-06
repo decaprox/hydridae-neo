@@ -122,6 +122,15 @@ public:
     void set_engine_settings(const protocol::EngineSettings &s);
     std::optional<protocol::res::EngineSettings> engine_settings;
     std::optional<std::string> engine_settings_error;
+    /// The document's presets (X-43): `ask_presets` lists them, `store_preset` and
+    /// `delete_preset` (editor) change them; each answers the names into `presets`.
+    /// `recall_preset` sets the widgets (editor, viewers with --viewers-control). Against an
+    /// engine without them: nothing is sent.
+    void ask_presets();
+    void store_preset(std::string name);
+    void recall_preset(std::string name);
+    void delete_preset(std::string name);
+    std::optional<std::vector<std::string>> presets;
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

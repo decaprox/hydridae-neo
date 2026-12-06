@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "hy/core/graph.hpp"
 
@@ -41,12 +42,31 @@ struct PanelSettings
     friend bool operator==(const PanelSettings &, const PanelSettings &) = default;
 };
 
+/// A named set of widget values (X-43): what the input widgets of the document showed when it was
+/// stored. A widget is found by its path of ids from the document (`[id]`, or `[p, id]` inside
+/// subpatch `p`…); the value is its ui_state.
+struct PresetValue
+{
+    std::vector<NodeId> path;
+    Value value;
+    friend bool operator==(const PresetValue &, const PresetValue &) = default;
+};
+struct Preset
+{
+    std::string name;
+    std::vector<PresetValue> values;
+    friend bool operator==(const Preset &, const Preset &) = default;
+};
+
 /// A patch: the graph plus document-level data.
 struct Patch
 {
     PatchMeta meta;
     std::optional<PanelSettings> panel;
     Graph graph;
+    /// X-43: a new optional key `presets`, written last and only when not empty (the Rust editor
+    /// does not read such files).
+    std::vector<Preset> presets;
 
     /// Parses a patch, applying migrations from older versions. Order of checks: `format`,
     /// `version` (missing/invalid, too new), then the structure (unknown field = error), then the

@@ -1,6 +1,7 @@
 #include "hy/hub/hub.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -103,6 +104,14 @@ std::vector<NodeDoc> docs_of(const Engine &e)
     std::vector<NodeDoc> out;
     for (const NodeDoc *d : const_cast<Engine &>(e).registry().docs())
         out.push_back(*d);
+    return out;
+}
+
+protocol::res::Presets preset_names(const Engine &e)
+{
+    protocol::res::Presets out;
+    for (const Preset &p : e.presets())
+        out.names.push_back(p.name);
     return out;
 }
 
@@ -432,8 +441,9 @@ void Hub::handle(Engine &e, std::uint64_t client, ClientMsg msg)
         return;
     if (auto *r = std::get_if<ClientRequest>(&msg)) {
         const bool is_editor = editor_ == client;
-        const bool widget_denied = std::holds_alternative<req::WidgetInput>(r->req) && !is_editor &&
-                                   !config_.viewers_control;
+        const bool widget_denied = (std::holds_alternative<req::WidgetInput>(r->req) ||
+                                    std::holds_alternative<req::RecallPreset>(r->req)) &&
+                                   !is_editor && !config_.viewers_control;
         Response result;
         if ((needs_editor(r->req) && !is_editor) || widget_denied) {
             result = res::Error{"read-only: you do not hold the edit lock"};
@@ -972,6 +982,41 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return list_dir(r.dir);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
+            } else if constexpr (std::same_as<T, req::ListPresets>) {
+                return preset_names(e);
+            } else if constexpr (std::same_as<T, req::StorePreset>) {
+                std::string name = r.name;
+                while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
+                    name.pop_back();
+                while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front())))
+                    name.erase(name.begin());
+                if (name.empty())
+                    return std::unexpected("a preset needs a name");
+                std::vector<Preset> presets = e.presets();
+                Preset p{name, e.preset_values()};
+                if (auto it = std::ranges::find(presets, name, &Preset::name); it != presets.end())
+                    *it = std::move(p);
+                else
+                    presets.push_back(std::move(p));
+                e.set_presets(std::move(presets));
+                dirty_ = true;
+                publish(e);
+                return preset_names(e);
+            } else if constexpr (std::same_as<T, req::RecallPreset>) {
+                const auto &presets = e.presets();
+                const auto it = std::ranges::find(presets, r.name, &Preset::name);
+                if (it == presets.end())
+                    return std::unexpected("no preset `" + r.name + "`");
+                e.recall(*it);
+                return res::Ok{};
+            } else if constexpr (std::same_as<T, req::DeletePreset>) {
+                std::vector<Preset> presets = e.presets();
+                if (std::erase_if(presets, [&](const Preset &p) { return p.name == r.name; }) == 0)
+                    return std::unexpected("no preset `" + r.name + "`");
+                e.set_presets(std::move(presets));
+                dirty_ = true;
+                publish(e);
+                return preset_names(e);
             } else if constexpr (std::same_as<T, req::ExportData>) {
                 auto data = e.export_data(r.node);
                 if (!data)

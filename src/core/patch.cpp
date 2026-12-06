@@ -573,7 +573,8 @@ std::expected<Patch, PatchError> Patch::from_json_str(std::string_view text)
     const J &j = *migrated;
     if (!j.is_object())
         return invalid("struct PatchFile", j);
-    if (auto r = check_fields(j, {"format", "version", "meta", "nodes", "connections", "panel"});
+    if (auto r = check_fields(
+            j, {"format", "version", "meta", "nodes", "connections", "panel", "presets"});
         !r)
         return std::unexpected(r.error());
 
@@ -617,6 +618,52 @@ std::expected<Patch, PatchError> Patch::from_json_str(std::string_view text)
     if (!g)
         return std::unexpected(g.error());
     p.graph = std::move(*g);
+    if (j.contains("presets") && !j["presets"].is_null()) {
+        const J &ps = j["presets"];
+        if (!ps.is_array())
+            return invalid("a sequence of presets", ps);
+        for (const J &pj : ps) {
+            if (!pj.is_object())
+                return invalid("struct Preset", pj);
+            if (auto r = check_fields(pj, {"name", "values"}); !r)
+                return std::unexpected(r.error());
+            Preset pr;
+            if (pj.contains("name")) {
+                auto s = as_string(pj["name"]);
+                if (!s)
+                    return std::unexpected(s.error());
+                pr.name = std::move(*s);
+            }
+            if (pj.contains("values")) {
+                const J &vs = pj["values"];
+                if (!vs.is_array())
+                    return invalid("a sequence of preset values", vs);
+                for (const J &vj : vs) {
+                    if (!vj.is_object())
+                        return invalid("struct PresetValue", vj);
+                    if (auto r = check_fields(vj, {"node", "value"}); !r)
+                        return std::unexpected(r.error());
+                    if (!vj.contains("node") || !vj["node"].is_array() || vj["node"].empty())
+                        return json_error("a preset value needs `node`: a path of node ids");
+                    PresetValue pv;
+                    for (const J &idj : vj["node"]) {
+                        auto id = as_uint(idj, 0xFFFFFFFFu, "u32");
+                        if (!id)
+                            return std::unexpected(id.error());
+                        pv.path.push_back(NodeId{static_cast<std::uint32_t>(*id)});
+                    }
+                    if (!vj.contains("value"))
+                        return json_error("missing field `value`");
+                    auto v = as_value(vj["value"]);
+                    if (!v)
+                        return std::unexpected(v.error());
+                    pv.value = std::move(*v);
+                    pr.values.push_back(std::move(pv));
+                }
+            }
+            p.presets.push_back(std::move(pr));
+        }
+    }
     return p;
 }
 
@@ -652,6 +699,36 @@ std::expected<std::string, PatchError> Patch::to_json_string() const
         if (auto r = write_f32x2(o, sd, panel->size); !r)
             return std::unexpected(r.error());
         pn.end();
+    }
+    if (!presets.empty()) {
+        const int d = root.key("presets");
+        Arr arr(o, d);
+        for (const Preset &pr : presets) {
+            Obj po(o, arr.item());
+            po.key("name");
+            write_json_string(o.s, pr.name);
+            const int vd = po.key("values");
+            Arr va(o, vd);
+            for (const PresetValue &pv : pr.values) {
+                Obj vo(o, va.item());
+                const int nd = vo.key("node");
+                o.s += '[';
+                for (std::size_t i = 0; i < pv.path.size(); ++i) {
+                    if (i)
+                        o.s += ", ";
+                    o.s += std::to_string(pv.path[i].v);
+                }
+                o.s += ']';
+                (void)nd;
+                const int valued = vo.key("value");
+                if (auto r = write_value(o, valued, pv.value); !r)
+                    return std::unexpected(r.error());
+                vo.end();
+            }
+            va.end();
+            po.end();
+        }
+        arr.end();
     }
     root.end();
     o.s += '\n';

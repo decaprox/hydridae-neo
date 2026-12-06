@@ -599,6 +599,55 @@ std::vector<std::pair<NodeId, Value>> Engine::all_ui_states()
     return out;
 }
 
+bool Engine::is_preset_widget(std::string_view kind) noexcept
+{
+    for (const std::string_view k :
+         {"toggle", "valve", "number", "slider", "knob", "textedit", "menu", "radio"})
+        if (kind == k)
+            return true;
+    return false;
+}
+
+std::vector<PresetValue> Engine::preset_values()
+{
+    std::vector<PresetValue> out;
+    std::vector<NodeId> ids;
+    slots_.for_each([&ids](NodeId id, const Slot &slot) {
+        if (slot.widget && is_preset_widget(*slot.widget))
+            ids.push_back(id);
+    });
+    for (const NodeId id : ids) {
+        auto path = local_path(id);
+        if (!path)
+            continue; // a copy of a clone but the first
+        if (auto v = ui_state(id))
+            out.push_back({std::move(*path), std::move(*v)});
+    }
+    std::ranges::sort(out, {}, &PresetValue::path);
+    return out;
+}
+
+std::size_t Engine::recall(const Preset &preset)
+{
+    std::size_t n = 0;
+    for (const PresetValue &pv : preset.values) {
+        std::optional<NodeId> id;
+        for (const NodeId local : pv.path) {
+            id = visible_id(id, local);
+            if (!id)
+                break;
+        }
+        if (!id)
+            continue;
+        const std::string *kind = widget(*id);
+        if (!kind || !is_preset_widget(*kind))
+            continue;
+        ui_input(*id, pv.value);
+        ++n;
+    }
+    return n;
+}
+
 NodeId Engine::add_node(NodeDef def)
 {
     const NodeId id = patch_.graph.add_node(std::move(def));

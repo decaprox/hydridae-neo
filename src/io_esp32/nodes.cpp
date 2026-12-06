@@ -16,6 +16,7 @@
 #include <mutex>
 #include <string>
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -103,6 +104,11 @@ private:
         }
         hello_ = std::make_unique<QTimer>();
         QObject::connect(hello_.get(), &QTimer::timeout, [this] { send_hello(); });
+        // while the board is ready: a PING every 0.5 s (it keeps the board's failsafe away), and
+        // silence for 2 s means the board is gone (hung, cut off) though the port is open
+        ping_ = std::make_unique<QTimer>();
+        QObject::connect(ping_.get(), &QTimer::timeout, [this] { ping(); });
+        ping_->start(500);
         open();
         drain(); // what came before the task was there (a `flash` right after a new config)
     }
@@ -121,6 +127,7 @@ private:
             proc_.reset();
         }
         hello_.reset();
+        ping_.reset();
         port_.reset();
         wake_.reset();
     }
@@ -169,6 +176,22 @@ private:
         hello_->start(1000); // until the board answers
     }
 
+    void ping()
+    {
+        if (!port_ || flashing_ || !answered_ || !pings_)
+            return;
+        if (heard_.elapsed() > silence_ms) {
+            answered_ = false;
+            status(std::format("silent: no answer for {} s", silence_ms / 1000));
+            send_hello();
+            hello_->start(1000); // until it answers again
+            return;
+        }
+        esp32::wire::Message m;
+        m.type = esp32::wire::Type::Ping;
+        write(esp32::wire::encode(m));
+    }
+
     void send_hello()
     {
         if (answered_) {
@@ -200,9 +223,14 @@ private:
             auto m = esp32::wire::decode(f);
             if (!m)
                 continue;
+            heard_.restart();
+            if (m->type == esp32::wire::Type::Pong)
+                continue;
             if (m->type == esp32::wire::Type::Info) {
                 answered_ = true;
+                pings_ = m->info.version == esp32::wire::version; // an old firmware has no PONG
                 hello_->stop();
+                last_status_.clear(); // the node says "ready": a later status is news again
             }
             Msg out;
             out.kind = Msg::Kind::Frame;
@@ -382,6 +410,10 @@ private:
     std::unique_ptr<QObject> wake_;
     std::unique_ptr<QSerialPort> port_;
     std::unique_ptr<QTimer> hello_;
+    std::unique_ptr<QTimer> ping_;
+    QElapsedTimer heard_; // since the last frame from the board
+    static constexpr qint64 silence_ms = 2000;
+    bool pings_ = false;
     std::unique_ptr<QProcess> proc_;
     QByteArray pending_;
     esp32::wire::Deframer deframer_;
@@ -391,6 +423,8 @@ private:
 };
 
 enum class BoardState { Absent, Open, Ready, Other };
+
+std::string wire_reset_symbol(std::uint8_t reason);
 
 class Esp32 final : public Node
 {
@@ -408,6 +442,7 @@ public:
             outlet_of_.push_back(channels_[i].output ? -1 : outlets_++);
         }
         last_.resize(channels_.size());
+        link_outlet_ = static_cast<std::size_t>(outlets_);
     }
 
     void on_start(Ctx &ctx) override
@@ -450,11 +485,12 @@ public:
             return;
         case Msg::Kind::Status:
             if (m->text.starts_with("error") || m->text.starts_with("closed") ||
-                m->text == "flashing" || m->text == "no port")
+                m->text.starts_with("silent") || m->text == "flashing" || m->text == "no port")
                 board_ = BoardState::Absent;
             else if (m->text == "open")
                 board_ = BoardState::Open;
             show(ctx, m->text);
+            set_link(ctx);
             return;
         case Msg::Kind::Log:
             log_.push_back(m->text);
@@ -547,7 +583,8 @@ private:
         status_ = text;
         if (board_ == BoardState::Other)
             ctx.error("the board runs another firmware: flash it (middle click on the node)");
-        else if (text.starts_with("error") || text.starts_with("closed"))
+        else if (text.starts_with("error") || text.starts_with("closed") ||
+                 text.starts_with("silent"))
             ctx.error(text);
         else if (problems_.empty())
             ctx.clear_error();
@@ -562,9 +599,25 @@ private:
         case Type::Info: {
             const bool same = m.info.version == esp32::wire::version && m.info.hash == hash_;
             board_ = same ? BoardState::Ready : BoardState::Other;
+            // a new boot (not the board heard again after a silence or a reconnection): its
+            // steppers count from 0 now, so their old targets are not sent again
+            const bool rebooted = same && boot_ != 0 && m.info.boot != boot_;
+            if (same)
+                boot_ = m.info.boot;
+            if (rebooted) {
+                const std::string why(esp32::wire::reset_name(m.info.reset));
+                ctx.post("esp32: the board restarted (" + why +
+                         "): stepper positions start from 0");
+                for (std::size_t i = 0; i < channels_.size(); ++i)
+                    if (channels_[i].stepper == esp32::StepperPort::Target)
+                        last_[i].reset();
+            }
             show(ctx, same ? "ready"
                            : std::format("another firmware ({:08x}, this one {:08x})", m.info.hash,
                                          hash_));
+            set_link(ctx);
+            if (rebooted)
+                ctx.emit(link_outlet_ + 1, Value::symbol(wire_reset_symbol(m.info.reset)));
             if (same) { // the board starts from what the patch sent while it was away
                 std::vector<esp32::wire::Sample> all;
                 for (const std::size_t i : inlets_)
@@ -608,6 +661,16 @@ private:
         }
     }
 
+    /// The `link` outlet: 1 while the board answers, 0 when it does not; on change.
+    void set_link(Ctx &ctx)
+    {
+        const bool up = board_ == BoardState::Ready;
+        if (link_ && *link_ == up)
+            return;
+        link_ = up;
+        ctx.emit(link_outlet_, Value::from(static_cast<std::int64_t>(up)));
+    }
+
     std::string port_;
     Config cfg_;
     std::vector<std::string> problems_;
@@ -617,6 +680,9 @@ private:
     std::vector<int> outlet_of_;      // channel index -> outlet, -1 for an output
     int outlets_ = 0;
     std::vector<std::optional<std::uint32_t>> last_; // what the patch last sent, per channel
+    std::size_t link_outlet_ = 0;                    // then `reset`
+    std::optional<bool> link_;
+    std::uint32_t boot_ = 0; // the board's boot id when it was last ready (0: not yet)
     std::shared_ptr<Queue> q_;
     BoardState board_ = BoardState::Absent;
     std::string status_;
@@ -631,6 +697,13 @@ std::string text_of(const Value &v)
     if (const StringPtr *s = v.get_if<StringPtr>())
         return *s ? **s : std::string();
     return to_string(v);
+}
+
+std::string wire_reset_symbol(std::uint8_t reason)
+{
+    std::string s(esp32::wire::reset_name(reason));
+    std::ranges::replace(s, ' ', '_');
+    return s;
 }
 
 PortType port_type(const esp32::Channel &ch, const Config &c)
@@ -764,6 +837,12 @@ void register_nodes(Registry &registry)
                          if (!ch.output)
                              p = std::move(p).outlet(ch.name, port_type(ch, cfg),
                                                      port_doc(ch, cfg));
+                     p = std::move(p)
+                             .outlet("link", PortType::Int,
+                                     "1 while the board answers, 0 when it does not (on change)")
+                             .outlet("reset", PortType::Symbol,
+                                     "the board restarted: why (power_on, reset_pin, crash, "
+                                     "watchdog, brownout…); stepper targets are not sent again");
                      return Instance::make<Esp32>(std::move(p), std::move(port), std::move(cfg),
                                                   std::move(problems))
                          .with_ui();

@@ -10,12 +10,16 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <QHostAddress>
 #include <QObject>
@@ -35,6 +39,8 @@ struct ServerConfig
 {
     /// If set, clients must present this token in `Hello` (compared in constant time).
     std::optional<std::string> token;
+    /// Clients from these networks join without the token (address, prefix length).
+    std::vector<std::pair<QHostAddress, int>> trusted;
     /// At most this many clients at once; the next one is rejected.
     std::size_t max_clients = 32;
     /// How long a new connection may stay silent before its `Hello`.
@@ -46,6 +52,14 @@ struct ServerConfig
     /// Lines for the engine's log: connections refused (empty: none).
     std::function<void(const std::string &)> log{};
 };
+
+/// Networks for ServerConfig::trusted from text: addresses or subnets separated by spaces or
+/// commas ("127.0.0.1 ::1 192.168.1.0/24"); `loopback` is 127.0.0.0/8 and ::1. An error names
+/// the first one that does not parse.
+std::expected<std::vector<std::pair<QHostAddress, int>>, std::string>
+parse_trusted(std::string_view text);
+/// Whether an address is in one of the networks (an IPv4-mapped IPv6 address as IPv4).
+bool is_trusted(const std::vector<std::pair<QHostAddress, int>> &nets, const QHostAddress &addr);
 
 /// How often subscription values and logs are flushed to clients.
 inline constexpr std::chrono::milliseconds flush_period{16};

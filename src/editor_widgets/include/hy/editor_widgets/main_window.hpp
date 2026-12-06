@@ -148,6 +148,9 @@ private:
     QString layout_key(const FloatingWindow *w) const;
     void build_connect_page();
     void update_menus();
+    /// Main menu → Presets (X-43): store, recall, delete; filled from Session::presets.
+    void rebuild_presets_menu();
+    void store_preset();
     void update_palette();
     void update_status();
     void update_shell();
@@ -196,6 +199,8 @@ private:
     std::unique_ptr<PanelWindow> panel_;
     MenuHeader *header_ = nullptr;
     QMenu *main_menu_ = nullptr;
+    QMenu *presets_menu_ = nullptr;
+    std::optional<std::vector<std::string>> shown_presets_; // what presets_menu_ shows
     FloatingWindow *log_window_ = nullptr;
     std::vector<NodeId> shown_scope_;
     PaletteView *palette_ = nullptr;

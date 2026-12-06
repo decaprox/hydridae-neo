@@ -70,9 +70,14 @@ constexpr const char *usage =
     "  run PATCH [--duration SECONDS] [--stats]   Run a patch headless; `print` output goes to "
     "stdout\n"
 #ifdef HYD_WITH_SERVER
-    "  serve [PATCH] [--listen ADDR:PORT] [--root DIR] [--token T] [--viewers-control]\n"
+    "  serve [PATCH] [--listen ADDR:PORT] [--root DIR] [--token T] [--trust NETS] "
+    "[--viewers-control]\n"
     "                                             Run the engine with the session server (editor "
-    "clients connect over the network)\n"
+    "clients connect over the network);\n"
+    "                                             --trust: clients from these addresses or "
+    "subnets need no\n"
+    "                                             token (\"loopback 192.168.1.0/24\"; also "
+    "HYD_TRUST)\n"
 #endif
     "  check PATCH                                Load a patch and report problems without running "
     "it\n"
@@ -106,7 +111,7 @@ struct Args
     std::optional<std::string> python_timeout;
     std::optional<std::string> python_venv;
     std::optional<std::string> duration, until, script, wall_base, category, out, patches, listen,
-        root, token;
+        root, token, trust;
     bool viewers_control = false;
     bool check = false;
     std::vector<std::string> probes;
@@ -175,6 +180,11 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             err = take(a.root);
         } else if (arg == "--token") {
             err = take(a.token);
+        } else if (arg == "--trust") { // repeatable: the lists add up
+            std::optional<std::string> t;
+            err = take(t);
+            if (t)
+                a.trust = a.trust ? *a.trust + " " + *t : *t;
         } else if (arg == "--viewers-control") {
             a.viewers_control = true;
         } else if (arg == "--out") {
@@ -503,6 +513,13 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         if (const char *env = std::getenv("HYD_TOKEN"); env && *env)
             token = env;
     }
+    std::string trust_text = a.trust.value_or("");
+    if (!a.trust)
+        if (const char *env = std::getenv("HYD_TRUST"); env)
+            trust_text = env;
+    auto trusted = hy::server::parse_trusted(trust_text);
+    if (!trusted)
+        return std::unexpected("--trust: " + trusted.error());
 
     // the engine's log: what it found and started, a line each with the time (any thread)
     const auto log = [](const std::string &text) {
@@ -660,6 +677,7 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
 
     hy::server::ServerConfig config;
     config.token = token;
+    config.trusted = *trusted;
     config.log = log;
     hy::server::Server server(hub, engine.handle(), config);
     if (!server.listen(address, static_cast<quint16>(port_number)))
@@ -670,6 +688,8 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         std::fprintf(stderr,
                      "warning: listening on %s without a token: anyone in the network can edit\n",
                      where.c_str());
+    if (token && !trusted->empty())
+        std::fprintf(stderr, "no token needed from: %s\n", trust_text.c_str());
     std::fprintf(stderr, "hyd 0.1.0 listening on ws://%s (root %s)\n", where.c_str(), root.c_str());
 
     std::signal(SIGINT, on_signal);

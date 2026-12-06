@@ -456,3 +456,23 @@ TEST_CASE("patch: the whole corpus of examples round-trips byte for byte", "[pat
         REQUIRE(*out == text);
     }
 }
+
+TEST_CASE("patch: presets, last and only when there are some (X-43)", "[patch]")
+{
+    Patch p;
+    p.presets.push_back(
+        {"soft", {{{NodeId{3}}, Value::from(0.5)}, {{NodeId{4}, NodeId{1}}, Value::from(true)}}});
+    // a text is a symbol in a file
+    p.presets.push_back({"text", {{{NodeId{7}}, Value::symbol("hi")}}});
+    const std::string s = save(p);
+    REQUIRE(s.ends_with("\"value\": \"hi\"\n        }\n      ]\n    }\n  ]\n}\n"));
+    REQUIRE(s.contains("\"node\": [4, 1]"));
+    REQUIRE(load(s) == p);
+    REQUIRE(save(load(s)) == s);
+    REQUIRE(!save(Patch{}).contains("presets"));
+    // a path must be there
+    REQUIRE(!Patch::from_json_str(
+        R"({"format":"hydridae.patch","version":2,"presets":[{"name":"a","values":[{"value":1}]}]})"));
+    REQUIRE(!Patch::from_json_str(
+        R"({"format":"hydridae.patch","version":2,"presets":[{"name":"a","extra":1}]})"));
+}

@@ -118,6 +118,30 @@ void Session::set_engine_settings(const protocol::EngineSettings &s)
         request(req::SetEngineSettings{s}, Pending{Pending::Kind::Settings});
 }
 
+void Session::ask_presets()
+{
+    if (supports_panel_batch())
+        req(req::ListPresets{});
+}
+
+void Session::store_preset(std::string name)
+{
+    if (supports_panel_batch())
+        req(req::StorePreset{std::move(name)});
+}
+
+void Session::recall_preset(std::string name)
+{
+    if (supports_panel_batch())
+        req(req::RecallPreset{std::move(name)});
+}
+
+void Session::delete_preset(std::string name)
+{
+    if (supports_panel_batch())
+        req(req::DeletePreset{std::move(name)});
+}
+
 void Session::ask_places()
 {
     if (supports_panel_batch())
@@ -333,6 +357,7 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
                 ui_states.clear();
                 ui_local_.clear();
                 reserved_panel.clear();
+                presets.reset(); // another document maybe: asked again when needed
                 snapshot = std::move(msg);
                 reapply_locals();
             } else if constexpr (std::same_as<T, Diff>) {
@@ -466,6 +491,8 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
         patch_texts.insert_or_assign(std::move(pt->path), std::move(pt->json));
     } else if (auto *ch = std::get_if<res::Choices>(&result)) {
         choices.insert_or_assign(std::move(ch->type), std::move(ch->params));
+    } else if (auto *pr = std::get_if<res::Presets>(&result)) {
+        presets = std::move(pr->names);
     }
 }
 

@@ -264,6 +264,10 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         SetEngineSettings{{"/home/u/venv", 500, "pylsp -v"}},
         SendAndSet{PortRef{NodeId{1}, 1}, F(250), "metro 250"},
         ExportData{NodeId{4}},
+        ListPresets{},
+        StorePreset{"quiet"},
+        RecallPreset{"quiet"},
+        DeletePreset{"quiet"},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -292,6 +296,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
                             true,
                             {"the venv is used from the next start of hyd"}},
         res::NodeData{NodeId{4}, 1700000000000000000, Value::list({F(1), F(2)})},
+        res::Presets{{"quiet", "loud"}},
     };
     REQUIRE(responses.size() == std::variant_size_v<Response>);
     for (const auto &r : responses) {
@@ -455,7 +460,14 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
     // ReadPatch 25 … ListPlaces 27, LspSend 28, GetEngineSettings 29, SetEngineSettings 30
-    REQUIRE(std::variant_size_v<Request> == 33); // SendAndSet 31 (X-36), ExportData 32 (X-37)
+    REQUIRE(std::variant_size_v<Request> == 37); // SendAndSet 31 (X-36), ExportData 32 (X-37)
+    // X-43: ListPresets 33, StorePreset 34, RecallPreset 35, DeletePreset 36; Presets answer 12
+    REQUIRE(encode(ClientMsg{ClientRequest{1, req::RecallPreset{"a"}}}) ==
+            std::vector<std::uint8_t>{1, 1, 35, 1, 'a'});
+    REQUIRE_FALSE(needs_editor(req::ListPresets{}));
+    REQUIRE_FALSE(needs_editor(req::RecallPreset{})); // like WidgetInput: the hub decides
+    REQUIRE(needs_editor(req::StorePreset{}));
+    REQUIRE(needs_editor(req::DeletePreset{}));
     REQUIRE_FALSE(needs_editor(req::ExportData{}));
     REQUIRE(needs_editor(req::SendAndSet{}));
     // X-34: the server's side, a message of its own after Lock

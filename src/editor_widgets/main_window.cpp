@@ -12,6 +12,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -941,6 +942,15 @@ void MainWindow::build_menus()
         }
         connect(m, &QMenu::aboutToShow, this, [this] { update_menus(); });
     }
+    // Presets (X-43), after View: filled from the engine's answer
+    presets_menu_ = new QMenu(QStringLiteral("Presets"), main_menu_);
+    main_menu_->insertMenu(menus_[Menu::Help]->menuAction(), presets_menu_);
+    connect(presets_menu_, &QMenu::aboutToShow, this, [this] {
+        if (session_)
+            session_->ask_presets(); // the answer rebuilds it (poll)
+        rebuild_presets_menu();
+    });
+    rebuild_presets_menu();
     // View -> Scale
     QMenu *scale = menus_[Menu::View]->addMenu(QStringLiteral("Scale"));
     for (const char *sc : {"75", "100", "125", "150", "175", "200"}) {
@@ -959,6 +969,76 @@ void MainWindow::build_menus()
         actions_[id] = a;
         connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
     }
+}
+
+void MainWindow::rebuild_presets_menu()
+{
+    QMenu *m = presets_menu_;
+    m->clear();
+    shown_presets_ = session_ ? session_->presets : std::nullopt;
+    if (!session_) {
+        m->addAction(QStringLiteral("Not connected"))->setEnabled(false);
+        return;
+    }
+    if (!session_->supports_panel_batch()) {
+        m->addAction(QStringLiteral("This engine has no presets"))->setEnabled(false);
+        return;
+    }
+    const bool edit = session_->can_edit();
+    auto *store = m->addAction(QStringLiteral("Store preset…"));
+    store->setToolTip(QStringLiteral("The values of every input widget now, under a name"));
+    store->setEnabled(edit);
+    connect(store, &QAction::triggered, this, [this] { store_preset(); });
+    if (!session_->presets) {
+        m->addSection(QStringLiteral("…"));
+        return;
+    }
+    const auto &names = *session_->presets;
+    if (names.empty()) {
+        m->addSection(QStringLiteral("no presets yet"));
+        return;
+    }
+    m->addSection(QStringLiteral("Recall"));
+    for (const std::string &n : names) {
+        auto *a = m->addAction(QString::fromStdString(n));
+        connect(a, &QAction::triggered, this, [this, n] {
+            if (session_)
+                session_->recall_preset(n);
+        });
+    }
+    m->addSeparator();
+    QMenu *del = m->addMenu(QStringLiteral("Delete"));
+    del->setEnabled(edit);
+    for (const std::string &n : names) {
+        auto *a = del->addAction(QString::fromStdString(n));
+        connect(a, &QAction::triggered, this, [this, n] {
+            if (session_)
+                session_->delete_preset(n);
+        });
+    }
+}
+
+void MainWindow::store_preset()
+{
+    if (!session_ || !session_->can_edit())
+        return;
+    QStringList items;
+    const std::vector<std::string> names = session_->presets.value_or(std::vector<std::string>{});
+    QString fresh;
+    for (int i = static_cast<int>(names.size()) + 1;; ++i) {
+        fresh = QStringLiteral("preset %1").arg(i);
+        if (std::ranges::find(names, fresh.toStdString()) == names.end())
+            break;
+    }
+    items << fresh;
+    for (const std::string &n : names)
+        items << QString::fromStdString(n);
+    bool ok = false;
+    const QString name = QInputDialog::getItem(
+        this, QStringLiteral("Store preset"), QStringLiteral("Name (an existing one is replaced):"),
+        items, 0, true, &ok);
+    if (ok && !name.trimmed().isEmpty() && session_)
+        session_->store_preset(name.trimmed().toStdString());
 }
 
 void MainWindow::update_menus()
@@ -1239,6 +1319,8 @@ void MainWindow::poll()
     // widget. Mouse and key events refresh the view themselves.
     if (lsp_)
         lsp_->poll(); // what the engine's language server said
+    if (presets_menu_ && session_->presets != shown_presets_)
+        rebuild_presets_menu();
     const bool changed = session_->revision() != seen_revision_ || session_->echo_pending();
     seen_revision_ = session_->revision();
     // only widget states (a scope at 30 frames a second): repaint those widgets, not the canvas

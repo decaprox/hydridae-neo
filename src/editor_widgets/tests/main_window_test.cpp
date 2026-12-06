@@ -2469,7 +2469,7 @@ private Q_SLOTS:
         QVERIFY(!w->main_menu()->isVisible());
         QTest::mouseClick(w->menu_button(), Qt::LeftButton);
         QVERIFY(w->main_menu()->isVisible());
-        // the header, a separator, then File, Edit, View, Help
+        // the header, a separator, then File, Edit, View, Presets (X-43), Help
         QStringList titles;
         bool header = false;
         for (QAction *a : w->main_menu()->actions()) {
@@ -2479,7 +2479,7 @@ private Q_SLOTS:
                 titles << a->text();
         }
         QVERIFY(header);
-        QCOMPARE(titles, (QStringList{"File", "Edit", "View", "Help"}));
+        QCOMPARE(titles, (QStringList{"File", "Edit", "View", "Presets", "Help"}));
         // the items of the old menus are all there, with their shortcuts
         QVERIFY(w->action("file.save")->shortcut() == QKeySequence("Ctrl+S"));
         QVERIFY(w->action("view.run_mode")->shortcut() == QKeySequence("Ctrl+E"));

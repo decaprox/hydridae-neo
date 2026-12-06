@@ -438,6 +438,23 @@ HY_FIELDS(req::SetEngineSettings)
 {
     io(ar, v.settings);
 }
+HY_FIELDS(req::ListPresets) {}
+HY_FIELDS(req::StorePreset)
+{
+    io(ar, v.name);
+}
+HY_FIELDS(req::RecallPreset)
+{
+    io(ar, v.name);
+}
+HY_FIELDS(req::DeletePreset)
+{
+    io(ar, v.name);
+}
+HY_FIELDS(res::Presets)
+{
+    io(ar, v.names);
+}
 HY_FIELDS(LspMessage)
 {
     io(ar, v.body);
@@ -1196,7 +1213,9 @@ bool needs_editor(const Request &r) noexcept
         std::holds_alternative<req::ListDir>(r) || std::holds_alternative<req::ListPlaces>(r) ||
         std::holds_alternative<req::GetEngineSettings>(r) ||
         std::holds_alternative<req::ExportData>(r) || std::holds_alternative<req::TakeLock>(r) ||
-        std::holds_alternative<req::WidgetInput>(r));
+        std::holds_alternative<req::WidgetInput>(r) ||
+        std::holds_alternative<req::ListPresets>(r) ||
+        std::holds_alternative<req::RecallPreset>(r));
 }
 
 std::vector<std::uint8_t> encode(const ClientMsg &m)

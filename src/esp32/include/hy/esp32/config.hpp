@@ -2,7 +2,7 @@
 // in the patch as JSON (the node's hidden `code` attribute) and decides both the firmware that is
 // built and the node's ports. Qt-free.
 //
-// {"board":"esp32dev","baud":921600,
+// {"board":"esp32dev","baud":921600,"failsafe":2000,
 //  "pins":[{"gpio":2,"mode":"out","name":"led"},
 //          {"gpio":34,"mode":"adc","name":"pot","rate":50,"units":"norm"}],
 //  "buses":[{"kind":"i2c","name":"i2c","sda":21,"scl":22,"freq":400000,
@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,13 +33,14 @@ struct PinConfig
     Mode mode = Mode::Off;
     std::string name; // the port name; empty: "<mode><gpio>"
     Pull pull = Pull::None;
-    bool invert = false;       // in, out
-    int debounce_ms = 5;       // in
-    double rate_hz = 50;       // adc, touch
-    Units units = Units::Norm; // adc
-    int pwm_freq = 5000;       // pwm
-    int pwm_bits = 10;         // pwm
-    double initial = 0;        // outputs: the value at boot (out 0/1, pwm/dac 0..1, servo degrees)
+    bool invert = false;        // in, out
+    int debounce_ms = 5;        // in
+    double rate_hz = 50;        // adc, touch
+    Units units = Units::Norm;  // adc
+    int pwm_freq = 5000;        // pwm
+    int pwm_bits = 10;          // pwm
+    double initial = 0;         // outputs: the value at boot (out 0/1, pwm/dac 0..1, servo degrees)
+    std::optional<double> safe; // outputs: the value on failsafe; none: `initial`
     friend bool operator==(const PinConfig &, const PinConfig &) = default;
 };
 
@@ -83,6 +85,10 @@ struct Config
 {
     std::string board = "esp32dev";
     std::uint32_t baud = 921600;
+    /// The board's failsafe: no frame from the engine for this long (it pings every 0.5 s) and
+    /// the outputs go to their safe values, the steppers stop and their drivers are switched off.
+    /// 0: off.
+    std::uint32_t failsafe_ms = 2000;
     std::vector<PinConfig> pins;
     std::vector<BusConfig> buses;
     friend bool operator==(const Config &, const Config &) = default;

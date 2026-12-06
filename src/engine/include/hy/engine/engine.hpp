@@ -152,6 +152,19 @@ public:
     /// States of every widget node (for a newly connected client).
     std::vector<std::pair<NodeId, Value>> all_ui_states();
 
+    // Presets (X-43) ----------------------------------------------------------------------
+    /// Whether a widget kind is an input whose state a preset keeps (toggle, valve, number,
+    /// slider, knob, textedit, menu, radio).
+    static bool is_preset_widget(std::string_view kind) noexcept;
+    /// The state of every such widget of the document (in subpatches too, first copies), by path.
+    std::vector<PresetValue> preset_values();
+    /// Node::on_ui of every widget of the preset that is still there and still of a preset kind,
+    /// in path order, each a cascade; returns how many got their value.
+    std::size_t recall(const Preset &preset);
+    /// The document's presets (written with the patch).
+    const std::vector<Preset> &presets() const noexcept { return patch_.presets; }
+    void set_presets(std::vector<Preset> presets) { patch_.presets = std::move(presets); }
+
     // Building ----------------------------------------------------------------------------
     /// Adds a node; an unknown type or a failing factory gives a stub and a NodeError event.
     NodeId add_node(NodeDef def);

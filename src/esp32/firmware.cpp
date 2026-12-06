@@ -79,7 +79,7 @@ Project generate(const Config &c)
         c.board, c.baud);
 
     std::vector<Channel> chans = channels(c);
-    std::vector<std::string> din, ain, tin, sensors, steppers, setup, set_cases;
+    std::vector<std::string> din, ain, tin, sensors, steppers, setup, set_cases, failsafe;
     int ledc = 0;
     for (const Channel &ch : chans) {
         if (ch.pin < 0)
@@ -129,8 +129,12 @@ Project generate(const Config &c)
         case Mode::Off:
             break;
         }
-        if (ch.output)
+        if (ch.output) {
             setup.push_back(std::format("hy_set({}, {}u);", ch.id, to_wire(c, ch, pin.initial)));
+            failsafe.push_back(std::format("hy_set({}, {}u);{}", ch.id,
+                                           to_wire(c, ch, pin.safe.value_or(pin.initial)),
+                                           comment));
+        }
     }
     // the I2C buses on the two controllers, in config order
     std::vector<int> wire_of(c.buses.size(), -1);
@@ -210,6 +214,7 @@ Project generate(const Config &c)
                         bus.home_low ? "true" : "false", ch_pos, period_us(bus.rate_hz),
                         bus.max_speed, bus.accel, bus.en < 0 || bus.enabled ? "true" : "false"));
         setup.push_back(std::format("hylink::stepper_begin(steppers[{}]); // {}", k, bus.name));
+        failsafe.push_back(std::format("hylink::stepper_halt(steppers[{}]); // {}", k, bus.name));
     }
 
     std::string m;
@@ -228,11 +233,15 @@ Project generate(const Config &c)
     m += "    default: (void)v; break;\n    }\n}\n\nstatic void hy_setup()\n{\n";
     for (const std::string &s : setup)
         m += "    " + s + "\n";
+    m += "}\n\n// no word from the engine for failsafe_ms: the outputs to their safe values\n"
+         "static void hy_failsafe()\n{\n";
+    for (const std::string &s : failsafe)
+        m += "    " + s + "\n";
     m += "}\n\n";
-    m +=
-        std::format("static hylink::Firmware fw = {{{}u, 0x{:08X}u, {}, din, din_n, ain, ain_n, "
-                    "tin, tin_n, sensors, sensors_n, steppers, steppers_n, hy_setup, hy_set}};\n\n",
-                    c.baud, config_hash(c), chans.size());
+    m += std::format("static hylink::Firmware fw = {{{}u, 0x{:08X}u, {}, din, din_n, ain, ain_n, "
+                     "tin, tin_n, sensors, sensors_n, steppers, steppers_n, hy_setup, hy_set, "
+                     "{}u, hy_failsafe}};\n\n",
+                     c.baud, config_hash(c), chans.size(), c.failsafe_ms);
     m += "void setup() { hylink::run_setup(fw); }\nvoid loop() { hylink::run_loop(fw); }\n";
     p.main_cpp = std::move(m);
     return p;

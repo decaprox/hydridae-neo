@@ -11,16 +11,18 @@
 
 namespace hylink {
 
-constexpr uint8_t VERSION = 1;
+constexpr uint8_t VERSION = 2;
 constexpr size_t MAX_FRAME = 512; // decoded
 
 enum : uint8_t {
     T_HELLO = 0x01,
     T_SET = 0x02,
+    T_PING = 0x03,
     T_INFO = 0x81,
     T_VALUES = 0x82,
     T_FLOATS = 0x83,
     T_TEXT = 0x84,
+    T_PONG = 0x85,
 };
 
 inline uint8_t crc8(const uint8_t *p, size_t n)
@@ -373,6 +375,8 @@ struct Stepper
     uint32_t next_us;
     int32_t sent;
     bool sent_any;
+    // failsafe: brake to a stop, then switch the driver off
+    volatile bool off_when_stopped;
 };
 
 struct Firmware
@@ -391,6 +395,8 @@ struct Firmware
     size_t steppers_n;
     void (*setup)();                     // pin modes, buses, initial outputs
     void (*set)(uint8_t ch, uint32_t v); // a SET sample
+    uint32_t failsafe_ms;                // 0: none
+    void (*failsafe)();                  // outputs to their safe values, steppers stopped
 };
 
 // ------------------------------------------------------------------------------ outputs
@@ -623,6 +629,11 @@ inline void stepper_tick(void *)
             continue;
         }
         int32_t to_go = s.target - s.pos;
+        if (s.off_when_stopped && to_go == 0 && s.m.v == 0) {
+            s.off_when_stopped = false;
+            stepper_enable(s, false);
+            continue;
+        }
         // the home switch: no further down; reaching it going down makes it 0
         if (to_go < 0 && stepper_at_home(s)) {
             s.pos = 0;
@@ -644,6 +655,17 @@ inline void stepper_tick(void *)
         digitalWrite(s.step, LOW);
         s.pos = s.pos + st;
     }
+}
+
+/// Failsafe: brake as hard as the acceleration allows, then switch the driver off.
+inline void stepper_halt(Stepper &s)
+{
+    const float v = s.m.v;
+    int32_t stop = 0;
+    if (s.accel > 0)
+        stop = (int32_t)(v * v / (2 * s.accel) + 0.5f);
+    s.target = s.pos + (v > 0 ? stop : v < 0 ? -stop : 0);
+    s.off_when_stopped = s.en != NO_PIN;
 }
 
 inline void steppers_start(Stepper *st, size_t n)
@@ -674,12 +696,41 @@ inline void text(const char *s)
     f.flush();
 }
 
+/// A random number of this boot: the engine tells a reboot from a reconnection by it.
+static uint32_t boot_id = 0;
+
+inline uint8_t reset_reason()
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:
+        return 1;
+    case ESP_RST_EXT:
+        return 2;
+    case ESP_RST_SW:
+        return 3;
+    case ESP_RST_PANIC:
+        return 4;
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+        return 5;
+    case ESP_RST_DEEPSLEEP:
+        return 6;
+    case ESP_RST_BROWNOUT:
+        return 7;
+    default:
+        return 0;
+    }
+}
+
 inline void send_info(const Firmware &fw)
 {
     Frame f(T_INFO, serial_write);
     f.u8(VERSION);
     f.u32(fw.hash);
     f.u8(fw.channels);
+    f.u32(boot_id);
+    f.u8(reset_reason());
     f.flush(true);
 }
 
@@ -709,6 +760,7 @@ inline void send_all(Firmware &fw)
 
 inline void run_setup(Firmware &fw)
 {
+    boot_id = esp_random() | 1; // never 0 (0: unknown)
     Serial.setRxBufferSize(1024);
     Serial.begin(fw.baud);
     fw.setup();
@@ -729,17 +781,28 @@ inline void run_setup(Firmware &fw)
 inline void run_loop(Firmware &fw)
 {
     static Parser parser;
+    static bool link_up = false; // a frame came from the engine, and the failsafe did not fire
+    static uint32_t heard_ms = 0;
     while (Serial.available() > 0) {
         parser.feed((uint8_t)Serial.read(), [&fw](uint8_t type, const uint8_t *p, size_t n) {
+            link_up = true;
+            heard_ms = millis();
             if (type == T_HELLO) {
                 send_info(fw);
                 send_all(fw);
             } else if (type == T_SET) {
                 each_sample(p, n, [&fw](uint8_t ch, uint32_t v) { fw.set(ch, v); });
+            } else if (type == T_PING) {
+                Frame(T_PONG, serial_write).flush(true);
             }
         });
     }
     const uint32_t now_us = micros(), now_ms = millis();
+    if (link_up && fw.failsafe_ms && now_ms - heard_ms > fw.failsafe_ms) {
+        link_up = false; // once, until the engine is heard again
+        fw.failsafe();
+        text("no word from the engine: failsafe");
+    }
     Frame v(T_VALUES, serial_write);
     for (size_t i = 0; i < fw.din_n; ++i) {
         DigitalIn &d = fw.din[i];

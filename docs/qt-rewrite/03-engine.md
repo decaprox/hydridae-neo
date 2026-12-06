@@ -354,7 +354,7 @@ void run_realtime(const std::atomic<bool>& stop, std::function<void(std::vector<
 | Команда | Поведение |
 |---|---|
 | `run PATCH [--duration S] [--stats]` | загрузить; предупреждения `warning: …` в stderr; `ClockMode::Real`; журнал `print` — stdout построчно; ошибка узла — stderr `error #N: msg`; статус — stderr `status #N: s`; Ctrl-C или `--duration` останавливают; `--stats` — метрики в stderr |
-| `serve [PATCH] [--listen ADDR] [--root DIR] [--token T/HYD_TOKEN] [--viewers-control]` | движок + сервер сессии; по умолчанию `127.0.0.1:7477`, `--root .`; предупреждения: вне `--root`; нет токена на не-loopback адресе: `warning: listening on {addr} without a token: anyone in the network can edit`; строка `hyd {version} listening on ws://{addr} (root {root})` в stderr |
+| `serve [PATCH] [--listen ADDR] [--root DIR] [--token T/HYD_TOKEN] [--trust NETS/HYD_TRUST] [--viewers-control]` | движок + сервер сессии; по умолчанию `127.0.0.1:7477`, `--root .`; предупреждения: вне `--root`; нет токена на не-loopback адресе: `warning: listening on {addr} without a token: anyone in the network can edit`; строка `hyd {version} listening on ws://{addr} (root {root})` в stderr |
 | `check PATCH` | загрузить на виртуальных часах; проблемы построчно `{path}: {problem}`; иначе `{path}: ok ({n} nodes, {m} connections)`; код 1, если были проблемы |
 | `fmt PATCH [--check]` | записать каноническую форму; `{path}: rewritten`; при `--check` — `{path}: not canonical` и код 1 |
 | `docs [--out F] [--patches DIR]` | справочник Markdown и help-патч на каждый узел |

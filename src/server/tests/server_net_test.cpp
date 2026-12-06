@@ -188,6 +188,43 @@ private Q_SLOTS:
         QCOMPARE(a.find<Values>()->items[0].first, SubId{1});
     }
 
+    void trusted_clients_need_no_token()
+    {
+        const auto nets = server::parse_trusted("loopback, 192.168.1.0/24 10.0.0.5");
+        QVERIFY(nets);
+        QCOMPARE(nets->size(), std::size_t{4});
+        QVERIFY(server::is_trusted(*nets, QHostAddress(QStringLiteral("192.168.1.77"))));
+        QVERIFY(server::is_trusted(*nets, QHostAddress(QStringLiteral("::ffff:10.0.0.5"))));
+        QVERIFY(server::is_trusted(*nets, QHostAddress(QStringLiteral("127.0.0.2"))));
+        QVERIFY(server::is_trusted(*nets, QHostAddress::LocalHostIPv6));
+        QVERIFY(!server::is_trusted(*nets, QHostAddress(QStringLiteral("192.168.2.1"))));
+        QVERIFY(!server::is_trusted(*nets, QHostAddress(QStringLiteral("10.0.0.6"))));
+        QVERIFY(!server::parse_trusted("192.168.1.300"));
+        QVERIFY(server::parse_trusted("")->empty());
+
+        server::ServerConfig cfg;
+        cfg.token = "secret";
+        cfg.trusted = *server::parse_trusted("loopback");
+        start(std::move(cfg));
+        TestClient c;
+        c.open(srv->port()); // from 127.0.0.1
+        c.hello(Role::Editor, std::nullopt);
+        QTRY_VERIFY_WITH_TIMEOUT(c.find<Welcome>() != nullptr, 3000);
+    }
+
+    void untrusted_clients_still_need_it()
+    {
+        server::ServerConfig cfg;
+        cfg.token = "secret";
+        cfg.trusted = *server::parse_trusted("192.168.1.0/24");
+        start(std::move(cfg));
+        TestClient c;
+        c.open(srv->port());
+        c.hello(Role::Editor, std::nullopt);
+        QTRY_VERIFY_WITH_TIMEOUT(c.find<Rejected>() != nullptr, 3000);
+        QCOMPARE(c.find<Rejected>()->reason, std::string("invalid token"));
+    }
+
     void version_and_token_are_checked()
     {
         server::ServerConfig cfg;
