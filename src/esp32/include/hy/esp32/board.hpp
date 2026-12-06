@@ -1,5 +1,5 @@
-// The boards the `esp32` node can be built for: what each GPIO can do and where it sits on the
-// pin headers (for the firmware designer's picture). Qt-free.
+// The modules the `esp32` node can be built for: what each GPIO can do and where its pad is (for
+// the firmware designer's picture). Qt-free.
 #pragma once
 
 #include <cstdint>
@@ -41,26 +41,28 @@ struct PinCaps
     bool can(Mode m) const noexcept;
 };
 
-/// A position on a pin header: a GPIO (gpio >= 0) or a power/control pin (gpio < 0) with a label.
+/// A pad of the module: a GPIO (gpio >= 0) or a power/control pad (gpio < 0) with a label.
 struct HeaderPin
 {
     int gpio = -1;
-    std::string_view label; // "D23", "TX0", "3V3", "GND"…
+    std::string_view label; // "IO23", "TXD0", "3V3", "GND"…
 };
 
 struct Board
 {
     std::string_view id;    // the PlatformIO board id: "esp32dev"
-    std::string_view title; // "ESP32 DevKit V1 (30 pin)"
+    std::string_view title; // "ESP32-WROOM-32"
     std::span<const PinCaps> pins;
-    std::span<const HeaderPin> left, right; // top to bottom, USB at the bottom
+    std::span<const HeaderPin> left, right; // the module's sides, top to bottom (antenna up)
+    std::span<const HeaderPin> bottom;      // its bottom edge, left to right
     int sda = 21, scl = 22;                 // the usual I2C pins
     std::span<const int> reserved;          // the link to the engine (UART0) and the flash
 
     const PinCaps *pin(int gpio) const noexcept;
 };
 
-/// The boards there are (only the classic DevKit for now).
+/// The boards there are: the ESP32-WROOM-32 module (PlatformIO's generic `esp32dev`), whatever
+/// board carries it.
 std::span<const Board> boards() noexcept;
 const Board *board(std::string_view id) noexcept;
 const Board &default_board() noexcept;

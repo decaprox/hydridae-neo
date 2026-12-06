@@ -28,7 +28,7 @@ constexpr PinCaps P(int gpio, bool out, bool pull, int adc, bool dac, int touch,
 
 constexpr std::array<PinCaps, 24> esp32_pins{{
     P(0, true, true, 2, false, 1, true, "boot button: must be high at reset"),
-    P(2, true, true, 2, false, 2, true, "on-board LED; low at reset to flash"),
+    P(2, true, true, 2, false, 2, true, "low at reset to flash (the LED of many boards)"),
     P(4, true, true, 2, false, 0, false, ""),
     P(5, true, true, 0, false, -1, true, "high at reset (SDIO timing)"),
     P(12, true, true, 2, false, 5, true, "flash voltage: keep low at reset"),
@@ -53,46 +53,58 @@ constexpr std::array<PinCaps, 24> esp32_pins{{
     P(39, false, false, 1, false, -1, false, "VN: input only, no pull"),
 }};
 
-// DOIT ESP32 DevKit V1, 30 pins; antenna at the top, USB at the bottom.
-constexpr std::array<HeaderPin, 15> devkit_left{{
+// The ESP32-WROOM-32 module itself (datasheet §3, pin layout): 38 castellated pads, antenna at the
+// top; pads 1–14 down the left side, 15–24 along the bottom, 25–38 up the right side. Any board
+// built on the module (a DevKit, one's own PCB) has these.
+constexpr std::array<HeaderPin, 14> module_left{{
+    {-1, "GND"},
+    {-1, "3V3"},
     {-1, "EN"},
     {36, "VP"},
     {39, "VN"},
-    {34, "D34"},
-    {35, "D35"},
-    {32, "D32"},
-    {33, "D33"},
-    {25, "D25"},
-    {26, "D26"},
-    {27, "D27"},
-    {14, "D14"},
-    {12, "D12"},
-    {13, "D13"},
-    {-1, "GND"},
-    {-1, "VIN"},
+    {34, "IO34"},
+    {35, "IO35"},
+    {32, "IO32"},
+    {33, "IO33"},
+    {25, "IO25"},
+    {26, "IO26"},
+    {27, "IO27"},
+    {14, "IO14"},
+    {12, "IO12"},
 }};
-constexpr std::array<HeaderPin, 15> devkit_right{{
-    {23, "D23"},
-    {22, "D22"},
-    {1, "TX0"},
-    {3, "RX0"},
-    {21, "D21"},
-    {19, "D19"},
-    {18, "D18"},
-    {5, "D5"},
-    {17, "TX2"},
-    {16, "RX2"},
-    {4, "D4"},
-    {2, "D2"},
-    {15, "D15"},
+constexpr std::array<HeaderPin, 10> module_bottom{{
     {-1, "GND"},
-    {-1, "3V3"},
+    {13, "IO13"},
+    {9, "SD2"},
+    {10, "SD3"},
+    {11, "CMD"},
+    {6, "CLK"},
+    {7, "SD0"},
+    {8, "SD1"},
+    {15, "IO15"},
+    {2, "IO2"},
+}};
+constexpr std::array<HeaderPin, 14> module_right{{
+    {-1, "GND"},
+    {23, "IO23"},
+    {22, "IO22"},
+    {1, "TXD0"},
+    {3, "RXD0"},
+    {21, "IO21"},
+    {-1, "NC"},
+    {19, "IO19"},
+    {18, "IO18"},
+    {5, "IO5"},
+    {17, "IO17"},
+    {16, "IO16"},
+    {4, "IO4"},
+    {0, "IO0"},
 }};
 constexpr std::array<int, 8> esp32_reserved{1, 3, 6, 7, 8, 9, 10, 11};
 
 const std::array<Board, 1> all_boards{{
-    Board{"esp32dev", "ESP32 DevKit V1 (30 pin)", esp32_pins, devkit_left, devkit_right, 21, 22,
-          esp32_reserved},
+    Board{"esp32dev", "ESP32-WROOM-32", esp32_pins, module_left, module_right, module_bottom, 21,
+          22, esp32_reserved},
 }};
 
 } // namespace

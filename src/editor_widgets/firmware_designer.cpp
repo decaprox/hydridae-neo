@@ -140,7 +140,7 @@ QString caps_text(const esp32::PinCaps &c, std::string_view label)
 
 std::string_view header_label(const esp32::Board &b, int gpio)
 {
-    for (const auto *side : {&b.left, &b.right})
+    for (const auto *side : {&b.left, &b.right, &b.bottom})
         for (const esp32::HeaderPin &h : *side)
             if (h.gpio == gpio)
                 return h.label;
@@ -179,34 +179,52 @@ void BoardView::set_selected(int gpio)
 
 BoardView::Geo BoardView::geo() const
 {
-    // a DevKit V1 is about 10 pitches wide and 18.5 long (antenna, 15 pins, USB); tags go outside
-    const float tags = 150;
-    const float pitch = std::clamp(std::min((static_cast<float>(height()) - 30.0f) / 18.5f,
-                                            (static_cast<float>(width()) - 2 * tags) / 10.0f),
-                                   14.0f, 30.0f);
-    const float w = pitch * 10, h = pitch * 18.2f;
+    // the WROOM-32 is 18 × 25.5 mm (14.2 × 20 pitches of 1.27 mm), drawn a little longer so that
+    // the names of the bottom pads clear those of the sides; tags go out of three sides
+    const float side_tags = 155, bottom_tags = 125;
+    const float pitch =
+        std::clamp(std::min((static_cast<float>(height()) - 20.0f - bottom_tags) / 22.3f,
+                            (static_cast<float>(width()) - 2 * side_tags) / 14.2f),
+                   12.0f, 28.0f);
+    const float w = pitch * 14.2f, h = pitch * 21.8f;
     Geo g;
     g.pitch = pitch;
     g.pad = pitch * 0.30f;
     g.board = QRectF((width() - static_cast<double>(w)) / 2.0,
-                     (height() - static_cast<double>(h)) / 2.0 - pitch * 0.2, w, h);
+                     (height() - static_cast<double>(h) - bottom_tags) / 2.0 + 10, w, h);
     return g;
+}
+
+std::vector<BoardView::Pad> BoardView::pads() const
+{
+    std::vector<Pad> out;
+    const esp32::Board *b = esp32::board(cfg_ ? cfg_->board : "esp32dev");
+    if (!b)
+        return out;
+    const Geo g = geo();
+    const QRectF &m = g.board;
+    for (int side = 0; side < 2; ++side) {
+        const auto &list = side ? b->right : b->left;
+        for (std::size_t i = 0; i < list.size(); ++i)
+            out.push_back({list[i],
+                           QPointF(side ? m.right() : m.left(),
+                                   m.top() + g.pitch * (5.6 + static_cast<double>(i))),
+                           side});
+    }
+    const double n = static_cast<double>(b->bottom.size());
+    for (std::size_t i = 0; i < b->bottom.size(); ++i)
+        out.push_back(
+            {b->bottom[i],
+             QPointF(m.center().x() + g.pitch * (static_cast<double>(i) - (n - 1) / 2), m.bottom()),
+             2});
+    return out;
 }
 
 std::optional<QPointF> BoardView::pad_of(int gpio) const
 {
-    const esp32::Board *b = esp32::board(cfg_ ? cfg_->board : "esp32dev");
-    if (!b)
-        return std::nullopt;
-    const Geo g = geo();
-    for (int side = 0; side < 2; ++side) {
-        const auto &pins = side ? b->right : b->left;
-        for (std::size_t i = 0; i < pins.size(); ++i)
-            if (pins[i].gpio == gpio)
-                return QPointF(side ? g.board.right() - g.pitch * 0.62
-                                    : g.board.left() + g.pitch * 0.62,
-                               g.board.top() + g.pitch * (2.6 + static_cast<double>(i)));
-    }
+    for (const Pad &p : pads())
+        if (p.h.gpio == gpio)
+            return p.at;
     return std::nullopt;
 }
 
@@ -216,17 +234,18 @@ int BoardView::gpio_at(QPointF p) const
     if (!b)
         return -1;
     const Geo g = geo();
-    for (int side = 0; side < 2; ++side)
-        for (const esp32::HeaderPin &h : side ? b->right : b->left) {
-            if (h.gpio < 0 || !b->pin(h.gpio))
-                continue;
-            const QPointF pad = *pad_of(h.gpio);
-            // the pad, the label beside it and the tag outside: one row
-            const double x0 = side ? pad.x() - g.pitch * 1.6 : 0;
-            const double x1 = side ? width() : pad.x() + g.pitch * 1.6;
-            if (std::abs(p.y() - pad.y()) < g.pitch / 2 && p.x() >= x0 && p.x() <= x1)
-                return h.gpio;
-        }
+    for (const Pad &pad : pads()) {
+        if (pad.h.gpio < 0 || !b->pin(pad.h.gpio))
+            continue;
+        // the pad, its label inside and the tag outside: one row (a column at the bottom)
+        bool hit = false;
+        if (pad.side == 2)
+            hit = std::abs(p.x() - pad.at.x()) < g.pitch / 2 && p.y() >= pad.at.y() - g.pitch * 2.6;
+        else if (std::abs(p.y() - pad.at.y()) < g.pitch / 2)
+            hit = pad.side ? p.x() >= pad.at.x() - g.pitch * 3 : p.x() <= pad.at.x() + g.pitch * 3;
+        if (hit)
+            return pad.h.gpio;
+    }
     return -1;
 }
 
@@ -238,194 +257,158 @@ void BoardView::paintEvent(QPaintEvent *)
     if (!b)
         return;
     const Geo g = geo();
-    const QRectF bd = g.board;
-    const float pt = g.pitch;
-    const bool dark = qc(look_.bg).lightness() < 128;
+    const QRectF m = g.board;
+    const double pt = g.pitch;
+    const QColor gold(214, 180, 96);
 
-    // the board: a dark green PCB, a lighter edge, mounting holes
-    const QColor pcb = dark ? QColor(20, 52, 44) : QColor(28, 74, 61);
-    QLinearGradient grad(bd.topLeft(), bd.bottomRight());
-    grad.setColorAt(0, pcb.lighter(115));
-    grad.setColorAt(1, pcb.darker(110));
-    p.setPen(QPen(pcb.lighter(150), 1.2));
-    p.setBrush(grad);
-    p.drawRoundedRect(bd, pt * 0.35, pt * 0.35);
-    p.setBrush(qc(look_.bg));
-    p.setPen(QPen(QColor(200, 170, 90), pt * 0.08));
-    for (const QPointF c : {bd.topLeft() + QPointF(pt * 0.55, pt * 0.55),
-                            bd.topRight() + QPointF(-pt * 0.55, pt * 0.55),
-                            bd.bottomLeft() + QPointF(pt * 0.55, -pt * 0.55),
-                            bd.bottomRight() + QPointF(-pt * 0.55, -pt * 0.55)})
-        p.drawEllipse(c, pt * 0.22, pt * 0.22);
-
-    // the module: the antenna's trace, then the shielding can
-    const QRectF mod(bd.left() + pt * 1.7, bd.top() + pt * 0.25, bd.width() - pt * 3.4, pt * 7.4);
-    p.setPen(QPen(pcb.lighter(170), 1));
-    p.setBrush(pcb.darker(125));
-    p.drawRoundedRect(mod, 3, 3);
+    // the module's PCB: near black, the antenna's meander on its top end
+    const QColor pcb(26, 30, 38);
+    p.setPen(QPen(pcb.lighter(190), 1.2));
+    p.setBrush(pcb);
+    p.drawRoundedRect(m, pt * 0.25, pt * 0.25);
     {
         QPainterPath ant;
-        const double y0 = mod.top() + pt * 0.45, y1 = mod.top() + pt * 1.7;
-        double x = mod.left() + pt * 0.6;
-        ant.moveTo(x, y1);
+        const double y0 = m.top() + pt * 0.9, y1 = m.top() + pt * 3.6;
+        double x = m.left() + pt * 1.6;
+        ant.moveTo(m.left() + pt * 1.6, m.top() + pt * 4.6);
+        ant.lineTo(x, y1);
         bool up = true;
-        while (x + pt * 0.55 < mod.right() - pt * 0.5) {
+        while (x + pt * 1.1 < m.right() - pt * 1.2) {
             ant.lineTo(x, up ? y0 : y1);
-            x += pt * 0.55;
+            x += pt * 1.1;
             ant.lineTo(x, up ? y0 : y1);
             up = !up;
         }
-        p.setPen(QPen(QColor(205, 170, 80), pt * 0.09));
+        p.setPen(QPen(gold, pt * 0.22, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
         p.setBrush(Qt::NoBrush);
         p.drawPath(ant);
     }
-    const QRectF can(mod.left() + pt * 0.3, mod.top() + pt * 2.1, mod.width() - pt * 0.6,
-                     mod.height() - pt * 2.4);
+
+    // the shielding can over the chip and the flash
+    const QRectF can(m.left() + pt * 1.15, m.top() + pt * 5.0, m.width() - pt * 2.3,
+                     m.height() - pt * 5.85);
     QLinearGradient metal(can.topLeft(), can.bottomRight());
-    metal.setColorAt(0, QColor(222, 225, 229));
-    metal.setColorAt(0.55, QColor(184, 188, 194));
+    metal.setColorAt(0, QColor(226, 229, 233));
+    metal.setColorAt(0.55, QColor(188, 192, 198));
     metal.setColorAt(1, QColor(160, 164, 170));
     p.setPen(QPen(QColor(120, 124, 130), 1));
     p.setBrush(metal);
     p.drawRoundedRect(can, 2, 2);
     QFont f = font();
-    f.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
+    f.setPixelSize(std::max(9, static_cast<int>(pt * 0.62)));
     f.setBold(true);
     p.setFont(f);
     p.setPen(QColor(70, 74, 80));
-    p.drawText(can.adjusted(0, pt * 0.6, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+    const QRectF mid(can.left() + pt * 2.6, can.top(), can.width() - pt * 5.2, can.height());
+    p.drawText(mid.adjusted(0, pt * 3.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
                QStringLiteral("ESP32-WROOM-32"));
     f.setBold(false);
-    f.setPixelSize(std::max(7, static_cast<int>(pt * 0.32)));
+    f.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
     p.setFont(f);
-    p.drawText(can.adjusted(0, pt * 1.3, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-               QStringLiteral("Wi-Fi · BT · 240 MHz"));
+    p.drawText(mid.adjusted(0, pt * 4.3, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("Espressif · Wi-Fi · BT"));
+    p.drawText(mid.adjusted(0, pt * 5.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("240 MHz · 4 MB flash"));
 
-    // the USB-UART chip, the LED, the two buttons, the USB socket
-    const QRectF chip(bd.center().x() - pt * 0.9, bd.top() + pt * 10.6, pt * 1.8, pt * 1.8);
-    p.setPen(QPen(QColor(60, 60, 60), 1));
-    p.setBrush(QColor(30, 30, 32));
-    p.drawRect(chip);
-    p.setPen(QColor(150, 150, 150));
-    f.setPixelSize(std::max(6, static_cast<int>(pt * 0.26)));
-    p.setFont(f);
-    p.drawText(chip, Qt::AlignCenter, QStringLiteral("CP2102"));
-    const bool led_on = [&] {
-        const Use u = use_of(cfg_, 2);
-        return u.pin && u.pin->mode == Mode::Out;
-    }();
-    const QPointF led(bd.center().x() + pt * 1.9, bd.top() + pt * 13.4);
-    p.setPen(Qt::NoPen);
-    p.setBrush(led_on ? mode_color(look_, Mode::Out) : QColor(90, 110, 160));
-    p.drawRoundedRect(QRectF(led - QPointF(pt * 0.3, pt * 0.18), QSizeF(pt * 0.6, pt * 0.36)), 2,
-                      2);
-    for (const auto &[x, label] : {std::pair{bd.left() + pt * 2.6, QStringLiteral("EN")},
-                                   std::pair{bd.right() - pt * 2.6, QStringLiteral("BOOT")}}) {
-        const QRectF btn(x - pt * 0.65, bd.bottom() - pt * 2.6, pt * 1.3, pt * 1.3);
-        p.setPen(QPen(QColor(90, 90, 90), 1));
-        p.setBrush(QColor(200, 200, 205));
-        p.drawRect(btn);
-        p.setBrush(QColor(40, 40, 44));
-        p.drawEllipse(btn.center(), pt * 0.4, pt * 0.4);
-        p.setPen(QColor(220, 235, 228, 200));
-        p.drawText(QRectF(btn.left() - pt, btn.top() - pt * 0.7, btn.width() + 2 * pt, pt * 0.6),
-                   Qt::AlignCenter, label);
-    }
-    const QRectF usb(bd.center().x() - pt * 1.2, bd.bottom() - pt * 1.7, pt * 2.4, pt * 2.0);
-    QLinearGradient steel(usb.topLeft(), usb.topRight());
-    steel.setColorAt(0, QColor(150, 152, 158));
-    steel.setColorAt(0.5, QColor(215, 217, 222));
-    steel.setColorAt(1, QColor(150, 152, 158));
-    p.setPen(QPen(QColor(110, 112, 118), 1));
-    p.setBrush(steel);
-    p.drawRoundedRect(usb, 2, 2);
-    p.setPen(QColor(220, 235, 228, 160));
-    p.drawText(QRectF(bd.left(), bd.top() + pt * 8.0, bd.width(), pt * 0.8), Qt::AlignCenter,
-               q(b->title));
-
-    // the pins: pads, silkscreen labels, tags outside
+    // the pads: castellated, half outside the edge; their names on the can; tags outside
     QFont small = font();
-    small.setPixelSize(std::max(8, static_cast<int>(pt * 0.36)));
+    small.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
     QFont tagf = font();
-    tagf.setPixelSize(std::max(9, static_cast<int>(pt * 0.42)));
+    tagf.setPixelSize(std::max(9, static_cast<int>(pt * 0.48)));
     const QFontMetricsF tm(tagf);
-    for (int side = 0; side < 2; ++side) {
-        const auto &pins = side ? b->right : b->left;
-        for (std::size_t i = 0; i < pins.size(); ++i) {
-            const esp32::HeaderPin &h = pins[i];
-            const QPointF pad(side ? bd.right() - pt * 0.62 : bd.left() + pt * 0.62,
-                              bd.top() + pt * (2.6 + static_cast<double>(i)));
-            const bool gpio = h.gpio >= 0 && b->pin(h.gpio);
-            const bool reserved = h.gpio >= 0 && !gpio;
-            const Use u = gpio ? use_of(cfg_, h.gpio) : Use{};
-            const QColor col = u.pin   ? mode_color(look_, u.pin->mode)
-                               : u.bus ? bus_color(look_)
-                                       : QColor();
-            const bool sel = h.gpio >= 0 && h.gpio == selected_;
-            const bool hov = h.gpio >= 0 && h.gpio == hover_;
+    for (const Pad &pad : pads()) {
+        const esp32::HeaderPin &h = pad.h;
+        const bool gpio = h.gpio >= 0 && b->pin(h.gpio);
+        const bool reserved = h.gpio >= 0 && !gpio;
+        const Use u = gpio ? use_of(cfg_, h.gpio) : Use{};
+        const QColor col = u.pin   ? mode_color(look_, u.pin->mode)
+                           : u.bus ? bus_color(look_)
+                                   : QColor();
+        const bool sel = h.gpio >= 0 && h.gpio == selected_;
+        const bool hov = h.gpio >= 0 && h.gpio == hover_;
 
-            if (sel || hov) { // the row lights up
-                QColor glow = col.isValid() ? col : qc(look_.text);
-                glow.setAlpha(sel ? 60 : 30);
-                p.setPen(Qt::NoPen);
-                p.setBrush(glow);
-                p.drawRoundedRect(QRectF(pad.x() - pt * 0.5, pad.y() - pt * 0.46, pt, pt * 0.92),
-                                  pt * 0.46, pt * 0.46);
-            }
-            // the pad: a gold ring; filled with the colour of what it does
-            p.setPen(QPen(QColor(214, 180, 96), pt * 0.1));
-            p.setBrush(col.isValid() ? col : QColor(30, 30, 30));
-            p.drawEllipse(pad, g.pad, g.pad);
-            // its silkscreen name, inside the board
-            p.setFont(small);
-            p.setPen(QColor(226, 238, 232, reserved || !gpio ? 140 : 230));
-            const QRectF lab(side ? pad.x() - pt * 1.75 : pad.x() + pt * 0.45, pad.y() - pt * 0.5,
-                             pt * 1.3, pt);
-            p.drawText(lab, (side ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, q(h.label));
+        // draw as on the right side: x outward along the edge's normal, y along the edge
+        p.save();
+        p.translate(pad.at);
+        if (pad.side == 0)
+            p.scale(-1, 1);
+        else if (pad.side == 2)
+            p.rotate(90);
+        const bool mirrored = pad.side == 0;
+        const auto text_rect = [&](QRectF r) { // text upright on the left side
+            return mirrored ? QRectF(-r.right(), r.top(), r.width(), r.height()) : r;
+        };
 
-            // the tag outside: the port (or what the pin is), joined to the pad by a short lead
-            QString text;
-            QString kind;
-            if (u.pin) {
-                text = q(esp32::port_name(*u.pin));
-                kind = mode_title(u.pin->mode);
-            } else if (u.bus) {
-                text = q(u.bus->name);
-                kind = u.sda ? QStringLiteral("SDA") : QStringLiteral("SCL");
-            } else if (reserved) {
-                kind = QStringLiteral("link to Hydridae");
-            } else if (gpio) {
-                kind = QStringLiteral("GPIO %1").arg(h.gpio);
-            } else {
-                kind = q(h.label) == QStringLiteral("EN") ? QStringLiteral("reset") : QString();
-            }
-            const double lead = pt * 0.9;
-            const double edge = side ? bd.right() + lead : bd.left() - lead;
-            p.setFont(tagf);
-            if (!text.isEmpty()) {
-                const double tw =
-                    tm.horizontalAdvance(text) + tm.horizontalAdvance(kind) + pt * 1.1;
-                const QRectF tag(side ? edge : edge - tw, pad.y() - pt * 0.39, tw, pt * 0.78);
-                p.setPen(QPen(col, 1.4));
-                p.drawLine(QPointF(side ? bd.right() : bd.left(), pad.y()),
-                           QPointF(side ? tag.left() : tag.right(), pad.y()));
-                QColor fill = col;
-                fill.setAlpha(sel ? 70 : 38);
-                p.setBrush(fill);
-                p.setPen(QPen(col, sel ? 2.0 : 1.2));
-                p.drawRoundedRect(tag, tag.height() / 2, tag.height() / 2);
-                p.setPen(qc(look_.text));
-                p.drawText(tag.adjusted(pt * 0.4, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, text);
-                QColor kc = col;
-                p.setPen(kc);
-                p.drawText(tag.adjusted(0, 0, -pt * 0.4, 0), Qt::AlignRight | Qt::AlignVCenter,
-                           kind);
-            } else if (!kind.isEmpty()) {
-                p.setPen(reserved ? qc(look_.dim) : qc(look_.weak));
-                const QRectF r(side ? edge : edge - pt * 5, pad.y() - pt * 0.5, pt * 5, pt);
-                p.drawText(r, (side ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter, kind);
-            }
+        if (sel || hov) {
+            QColor glow = col.isValid() ? col : qc(look_.text);
+            glow.setAlpha(sel ? 70 : 35);
+            p.setPen(Qt::NoPen);
+            p.setBrush(glow);
+            p.drawRoundedRect(QRectF(-pt * 2.6, -pt * 0.46, pt * 3.1, pt * 0.92), pt * 0.3,
+                              pt * 0.3);
         }
+        // the pad: gold, the half hole at the edge; filled with what it does
+        p.setPen(Qt::NoPen);
+        p.setBrush(gold);
+        p.drawRoundedRect(QRectF(-pt * 0.75, -pt * 0.26, pt * 0.95, pt * 0.52), pt * 0.1, pt * 0.1);
+        p.setBrush(col.isValid() ? col : QColor(40, 40, 40));
+        p.drawEllipse(QPointF(0, 0), g.pad * 0.75, g.pad * 0.75);
+
+        // the tag outside
+        QString text, kind;
+        if (u.pin) {
+            text = q(esp32::port_name(*u.pin));
+            kind = mode_title(u.pin->mode);
+        } else if (u.bus) {
+            text = q(u.bus->name);
+            kind = u.sda ? QStringLiteral("SDA") : QStringLiteral("SCL");
+        } else if (h.gpio == 1 || h.gpio == 3) {
+            kind = QStringLiteral("link to Hydridae");
+        } else if (reserved) {
+            kind = QStringLiteral("flash");
+        } else if (gpio) {
+            kind = QStringLiteral("GPIO %1").arg(h.gpio);
+        } else if (h.label == "EN") {
+            kind = QStringLiteral("reset");
+        }
+        const double lead = pt * 0.9;
+        p.setFont(tagf);
+        if (mirrored) // text must read left to right: undo the mirror for it
+            p.scale(-1, 1);
+        if (!text.isEmpty()) {
+            const double tw = tm.horizontalAdvance(text) + tm.horizontalAdvance(kind) + pt * 1.3;
+            QRectF tag(lead, -pt * 0.4, tw, pt * 0.8);
+            if (mirrored)
+                tag.moveRight(-lead);
+            p.setPen(QPen(col, 1.4));
+            p.drawLine(QPointF(mirrored ? -pt * 0.2 : pt * 0.2, 0),
+                       QPointF(mirrored ? tag.right() : tag.left(), 0));
+            QColor fill = col;
+            fill.setAlpha(sel ? 70 : 38);
+            p.setBrush(fill);
+            p.setPen(QPen(col, sel ? 2.0 : 1.2));
+            p.drawRoundedRect(tag, tag.height() / 2, tag.height() / 2);
+            p.setPen(qc(look_.text));
+            p.drawText(tag.adjusted(pt * 0.45, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, text);
+            p.setPen(col);
+            p.drawText(tag.adjusted(0, 0, -pt * 0.45, 0), Qt::AlignRight | Qt::AlignVCenter, kind);
+        } else if (!kind.isEmpty()) {
+            p.setPen(reserved ? qc(look_.dim) : qc(look_.weak));
+            const QRectF r = mirrored ? QRectF(-lead - pt * 6, -pt * 0.5, pt * 6, pt)
+                                      : QRectF(lead, -pt * 0.5, pt * 6, pt);
+            p.drawText(r, (mirrored ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, kind);
+        }
+        // its name inside, on the module
+        p.setFont(small);
+        p.setPen(QColor(55, 58, 64, reserved || !gpio ? 150 : 255));
+        const QRectF lab = text_rect(QRectF(-pt * 3.1, -pt * 0.5, pt * 1.85, pt));
+        if (pad.side == 2) // the bottom: the name reads down to the pad, on the can
+            p.drawText(QRectF(-pt * 2.85, -pt * 0.5, pt * 1.9, pt),
+                       Qt::AlignRight | Qt::AlignVCenter, q(h.label));
+        else
+            p.drawText(lab, (mirrored ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter,
+                       q(h.label));
+        p.restore();
     }
 }
 
@@ -508,7 +491,7 @@ FirmwareDesigner::FirmwareDesigner(QWidget *host)
     connect(done_, &QPushButton::clicked, this, [this] { close_back(true); });
     root->addLayout(head);
 
-    // the board on the left, the pin and the buses on the right
+    // the module on the left, the pin and the buses on the right
     auto *mid = new QHBoxLayout;
     mid->setSpacing(16);
     board_ = new BoardView(frame_);

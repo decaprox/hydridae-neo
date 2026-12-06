@@ -1,8 +1,9 @@
 // The firmware designer of an `esp32` node (a middle click on it, or the inspector's button): over
-// the main window like the large code editor. On the left the board, drawn, with each pin's port
-// as a coloured tag; a click picks a pin. On the right what the picked pin does (input, output,
-// ADC, PWM, DAC, touch, servo and their settings) and the I2C buses with their sensors. Below:
-// what is wrong with the firmware, and PlatformIO's progress and output when it builds or flashes.
+// the main window like the large code editor. On the left the ESP32 module, drawn, with each pad's
+// port as a coloured tag; a click picks a pin. On the right what the picked pin does (input,
+// output, ADC, PWM, DAC, touch, servo and their settings) and the I2C buses with their sensors.
+// Below: what is wrong with the firmware, and PlatformIO's progress and output when it builds or
+// flashes.
 //
 // Edits stay here until they are applied: Esc, a click outside or "Done" apply them (the node is
 // made again with the new ports); Build and Flash apply first. "Revert" goes back to the node's.
@@ -10,6 +11,7 @@
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 #include <QTimer>
 #include <QWidget>
@@ -31,7 +33,7 @@ class Editor;
 
 namespace hy::editor_widgets {
 
-/// The board, drawn: pins, their tags; a click picks a GPIO.
+/// The ESP32-WROOM-32 module, drawn: its pads on three sides, their tags; a click picks a GPIO.
 class BoardView : public QWidget
 {
     Q_OBJECT
@@ -45,7 +47,7 @@ public:
     }
     void set_selected(int gpio);
     int selected() const noexcept { return selected_; }
-    /// Where the pad of `gpio` is drawn (for tests); null when the board has no such header pin.
+    /// Where the pad of `gpio` is drawn (for tests); null when the module has no such pad.
     std::optional<QPointF> pad_of(int gpio) const;
     QSize minimumSizeHint() const override { return {420, 420}; }
 
@@ -65,6 +67,14 @@ private:
         float pitch = 0, pad = 0;
     };
     Geo geo() const;
+    /// Every pad: where it is (on the module's edge) and which side (0 left, 1 right, 2 bottom).
+    struct Pad
+    {
+        esp32::HeaderPin h;
+        QPointF at;
+        int side = 0;
+    };
+    std::vector<Pad> pads() const;
     int gpio_at(QPointF p) const;
     const esp32::Config *cfg_ = nullptr;
     editor::Look look_ = editor::Look::dark();
