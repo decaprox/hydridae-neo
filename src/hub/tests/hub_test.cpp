@@ -768,3 +768,67 @@ TEST_CASE("presets: the widgets' values stored, recalled, saved with the patch (
     a.req(req::RecallPreset{"one"});
     REQUIRE(fx.engine.ui_state(txt) == Value::string("hello"));
 }
+
+TEST_CASE("a kept session: saved, resumed with or without the widgets (X-46)", "[hub]")
+{
+    Fixture fx;
+    Cl a = fx.join(Role::Editor);
+    const NodeId s = a.create("slider @max 10");
+    const NodeId t = a.create("toggle");
+    const NodeId pr = a.create("print");
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Connect{p(s, 0), p(pr, 0)})));
+    a.req(req::WidgetInput{s, F(6.0)});
+    a.req(req::WidgetInput{t, I(1)});
+    const SavedSession kept = fx.hub.save_session(fx.engine, "boot-1");
+    REQUIRE(kept.dirty);
+    REQUIRE(!kept.path);
+    REQUIRE(kept.widgets.size() == 2);
+    const auto again = parse_saved_session(to_json(kept));
+    REQUIRE(again);
+    REQUIRE(again->boot == "boot-1");
+    REQUIRE(again->patch == kept.patch);
+    REQUIRE(again->widgets.size() == 2);
+    REQUIRE(!parse_saved_session("{\"format\":\"other\"}"));
+
+    // a new engine and hub, as after a restart
+    Fixture fresh;
+    auto r = fresh.hub.resume(fresh.engine, *again, true);
+    REQUIRE(r);
+    REQUIRE(fresh.engine.ui_state(s) == F(6.0));
+    REQUIRE(fresh.engine.ui_state(t) == Value::from(true));
+    Cl b = fresh.join(Role::Editor);
+    REQUIRE(b.snapshot.doc.dirty); // the unsaved edits are still unsaved
+    REQUIRE(b.snapshot.node(pr) != nullptr);
+    // after a reboot: the document, not the values
+    Fixture cold;
+    REQUIRE(cold.hub.resume(cold.engine, *again, false));
+    REQUIRE(cold.engine.ui_state(s) == F(0.0));
+
+    // a saved document is read from its file again (it may have changed since)
+    REQUIRE(std::holds_alternative<res::Ok>(a.req(req::Save{"kept.hyp"})));
+    SavedSession saved = fx.hub.save_session(fx.engine, "boot-1");
+    REQUIRE(!saved.dirty);
+    REQUIRE(saved.path == std::optional<std::string>("kept.hyp"));
+    saved.patch = "not a patch"; // not used
+    fs::create_directories(fx.root / "other");
+    Fixture other(false, fx.root / "other");
+    fs::copy_file(fx.root / "kept.hyp", other.root / "kept.hyp");
+    REQUIRE(other.hub.resume(other.engine, saved, true));
+    REQUIRE(other.engine.ui_state(s) == F(6.0));
+    saved.path = "gone.hyp";
+    REQUIRE(!other.hub.resume(other.engine, saved, true)); // nothing to read: an error
+}
+
+TEST_CASE("a file is replaced whole (X-46)", "[hub]")
+{
+    Fixture fx;
+    const fs::path f = fx.root / "deep" / "state.json";
+    REQUIRE(write_file_atomically(f, "one"));
+    REQUIRE(write_file_atomically(f, "two"));
+    std::ifstream in(f);
+    std::string got;
+    std::getline(in, got);
+    REQUIRE(got == "two");
+    REQUIRE(!fs::exists(f.string() + ".tmp"));
+    REQUIRE(!kernel_boot_id().empty()); // Linux
+}

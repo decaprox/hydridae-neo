@@ -49,6 +49,10 @@ struct ServerConfig
     std::size_t max_message = std::size_t{64} << 20;
     /// Fall behind by this many bytes of control messages and the client is disconnected.
     std::size_t control_limit = std::size_t{256} << 20;
+    /// X-46: every client is pinged this often; one silent (no message, no pong) for `silence` is
+    /// dropped, so a client cut off without a goodbye does not keep the edit lock. Zero: off.
+    std::chrono::milliseconds ping_period{5000};
+    std::chrono::milliseconds silence{15000};
     /// Lines for the engine's log: connections refused (empty: none).
     std::function<void(const std::string &)> log{};
 };
@@ -106,6 +110,7 @@ private:
     QTcpServer *tcp_;
     std::map<std::pair<QString, quint16>, qintptr> accepted_;
     QTimer ticker_;
+    QTimer pinger_; // X-46
     std::map<std::uint64_t, std::unique_ptr<Conn>> conns_;
     std::size_t clients_ = 0;
     static std::atomic<std::uint64_t> next_client_;

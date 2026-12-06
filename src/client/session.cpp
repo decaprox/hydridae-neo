@@ -161,8 +161,34 @@ void Session::place_on_panel(NodeId node, std::array<float, 2> size)
     req(req::SetPanel{node, place});
 }
 
+void Session::lost()
+{
+    reconnecting = true;
+    role = protocol::Role::Viewer;
+}
+
+void Session::reattach(Transport &transport)
+{
+    transport_ = &transport;
+    reconnecting = true;
+    welcomed = false;
+    // nothing of the old connection is waited for; subscriptions are made again after Welcome
+    pending_.clear();
+    local_.clear();
+    local_before_.clear();
+    ui_local_.clear();
+    autopatch_.reset();
+    subs_.clear();
+    sub_ports_.clear();
+    ++revision_;
+}
+
 void Session::request(Request r, Pending pending)
 {
+    if (reconnecting) {
+        status = std::pair{std::string("not connected: reconnecting…"), Clock::now()};
+        return;
+    }
     const ReqId id = ++next_req_;
     pending_.insert_or_assign(id, pending);
     if (auto locals = locals_of(r); !locals.empty()) {
@@ -336,6 +362,12 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
             using T = std::decay_t<decltype(msg)>;
             if constexpr (std::same_as<T, Welcome>) {
                 welcomed = true;
+                reconnecting = false;
+                if (engine_session != 0 && msg.session != engine_session)
+                    ++engine_restarts;
+                engine_session = msg.session;
+                values.clear();
+                presets.reset();
                 engine_version = std::move(msg.engine_version);
                 role = msg.role;
                 editor = std::move(msg.editor);
@@ -346,6 +378,7 @@ std::optional<std::string> Session::on_msg(ServerMsg m, Clock::time_point now)
                 for (auto &[id, v] : msg.ui_states)
                     ui_states.insert_or_assign(id, std::move(v));
             } else if constexpr (std::same_as<T, Rejected>) {
+                rejected = true;
                 return std::move(msg.reason);
             } else if constexpr (std::same_as<T, Reply>) {
                 on_reply(msg.id, std::move(msg.result), now);
@@ -498,6 +531,8 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
 
 void Session::want_values(const std::vector<PortRef> &want)
 {
+    if (reconnecting || !welcomed)
+        return; // made after the next Welcome
     const std::set<PortRef> want_set(want.begin(), want.end());
     std::vector<PortRef> stale;
     for (const auto &[p, sub] : subs_)

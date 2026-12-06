@@ -13,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -45,6 +46,26 @@ struct HubConfig
     std::function<void(const std::string &)> log{};
 };
 
+/// What a running engine keeps for its next start (X-46): the document (with the edits not
+/// saved), where it lives, and the values of its input widgets; `boot` tells a restart of the
+/// service (the same boot of the machine) from a reboot.
+struct SavedSession
+{
+    std::string boot;                // the kernel's boot id when it was written ("": unknown)
+    std::optional<std::string> path; // of the document, as Save would use it
+    bool dirty = false;
+    std::string patch; // the document, as a patch file
+    std::vector<PresetValue> widgets;
+    friend bool operator==(const SavedSession &, const SavedSession &) = default;
+};
+std::string to_json(const SavedSession &s);
+std::expected<SavedSession, std::string> parse_saved_session(std::string_view text);
+/// /proc/sys/kernel/random/boot_id ("" when there is none).
+std::string kernel_boot_id();
+/// Writes a temporary file next to it, flushes it to the disk, renames it over `path` (a power
+/// cut leaves the old file or the new one, never half of one).
+bool write_file_atomically(const std::filesystem::path &path, std::string_view text);
+
 /// Where the messages for one client go. Called on the engine thread: it must not block.
 using Sink = std::function<void(protocol::ServerMsg)>;
 
@@ -62,6 +83,13 @@ public:
     LspHost *lsp() noexcept { return lsp_.get(); }
     /// Sets the current document path (relative to root), e.g. after `hyd serve patch.hyp`.
     void set_path(std::optional<std::string> path) { path_ = std::move(path); }
+    /// The session to keep (X-46); engine thread.
+    SavedSession save_session(Engine &e, std::string boot) const;
+    /// Starts from a kept session: a document with unsaved edits from its copy, a saved one from
+    /// its file again (it may have changed since); the widgets' values only shown (Engine::
+    /// ui_restore), and only when `widgets`. An error: nothing changed. Before the clients come.
+    std::expected<std::vector<std::string>, std::string> resume(Engine &e, const SavedSession &s,
+                                                                bool widgets);
 
     /// The document's top-level graph.
     protocol::Snapshot snapshot(Engine &e) const;

@@ -522,6 +522,11 @@ void Engine::ui_input(NodeId id, Value value)
     cascade(id, std::move(emits));
 }
 
+void Engine::ui_restore(NodeId id, Value value)
+{
+    (void)invoke(id, [&](Node &n, Ctx &ctx) { n.on_ui(ctx, std::move(value)); });
+}
+
 std::optional<Value> Engine::ui_state(NodeId id)
 {
     Slot *s = slots_.find(id);
@@ -627,7 +632,7 @@ std::vector<PresetValue> Engine::preset_values()
     return out;
 }
 
-std::size_t Engine::recall(const Preset &preset)
+std::size_t Engine::recall(const Preset &preset, bool emit)
 {
     std::size_t n = 0;
     for (const PresetValue &pv : preset.values) {
@@ -642,7 +647,10 @@ std::size_t Engine::recall(const Preset &preset)
         const std::string *kind = widget(*id);
         if (!kind || !is_preset_widget(*kind))
             continue;
-        ui_input(*id, pv.value);
+        if (emit)
+            ui_input(*id, pv.value);
+        else
+            ui_restore(*id, pv.value);
         ++n;
     }
     return n;

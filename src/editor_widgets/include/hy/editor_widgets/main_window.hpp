@@ -211,6 +211,22 @@ private:
     std::map<editor::Menu, QMenu *> menus_;
 
     std::unique_ptr<client::Transport> transport_;
+    // X-46: a lost connection is made again while the window stays as it is
+    std::function<std::unique_ptr<client::Transport>()> make_transport_; // none: no reconnecting
+    QTimer *reconnect_timer_ = nullptr;
+    int reconnect_attempt_ = 0;
+    bool reconnecting_ = false;
+    QString lost_reason_;
+    std::vector<NodeId> lost_scope_; // the open subpatches when it was lost
+    std::uint64_t lost_session_ = 0; // the engine's session then
+    int seen_restarts_ = 0;
+    QLabel *banner_ = nullptr;
+    QTimer *banner_timer_ = nullptr;
+    void start_reconnect(const QString &why);
+    void reconnect_now();
+    void reconnected();
+    void show_banner(const QString &text, int hide_after_ms = 0);
+    void place_banner();
     std::unique_ptr<client::Session> session_;
     std::unique_ptr<editor::Editor> editor_;
     std::size_t logged_ = 0;

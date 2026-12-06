@@ -133,6 +133,9 @@ public:
     bool takes_ui(NodeId id) const;
     /// Node::on_ui as a new cascade.
     void ui_input(NodeId id, Value value);
+    /// Node::on_ui with whatever it sends dropped: the widget shows the value, nothing follows
+    /// (a resumed session, X-46).
+    void ui_restore(NodeId id, Value value);
     std::optional<Value> ui_state(NodeId id);
     /// Node::export_data (X-37).
     std::optional<Value> export_data(NodeId id);
@@ -159,8 +162,9 @@ public:
     /// The state of every such widget of the document (in subpatches too, first copies), by path.
     std::vector<PresetValue> preset_values();
     /// Node::on_ui of every widget of the preset that is still there and still of a preset kind,
-    /// in path order, each a cascade; returns how many got their value.
-    std::size_t recall(const Preset &preset);
+    /// in path order, each a cascade; returns how many got their value. `emit` false: ui_restore
+    /// instead (shown, not sent on).
+    std::size_t recall(const Preset &preset, bool emit = true);
     /// The document's presets (written with the patch).
     const std::vector<Preset> &presets() const noexcept { return patch_.presets; }
     void set_presets(std::vector<Preset> presets) { patch_.presets = std::move(presets); }

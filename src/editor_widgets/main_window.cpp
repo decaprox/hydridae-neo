@@ -215,6 +215,10 @@ void MainWindow::connect_to(const QString &addr, const QString &token)
     options.max_rate_hz = static_cast<float>(settings_.max_rate_hz);
     attach(std::make_unique<client_qt::WebSocketTransport>(addr, hello, options),
            addr.toStdString());
+    // X-46: the same again, when the connection is lost
+    make_transport_ = [addr, hello, options] {
+        return std::make_unique<client_qt::WebSocketTransport>(addr, hello, options);
+    };
 }
 
 void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std::string &addr)
@@ -570,6 +574,14 @@ void MainWindow::closeEvent(QCloseEvent *e)
 
 void MainWindow::disconnect()
 {
+    // X-46: no more tries (connect_to sets the maker again after this)
+    make_transport_ = nullptr;
+    reconnecting_ = false;
+    reconnect_attempt_ = 0;
+    if (reconnect_timer_)
+        reconnect_timer_->stop();
+    if (banner_)
+        banner_->hide();
     if (lsp_)
         lsp_->set_remote(nullptr); // the session goes
     teardown_panel();
@@ -1299,6 +1311,101 @@ void MainWindow::update_inset()
 
 // ------------------------------------------------------------------ polling
 
+void MainWindow::start_reconnect(const QString &why)
+{
+    if (!reconnecting_) {
+        reconnecting_ = true;
+        reconnect_attempt_ = 0;
+        lost_reason_ = why;
+        lost_scope_.clear();
+        for (const auto &s : session_->snapshot.scope)
+            lost_scope_.push_back(s.node);
+        lost_session_ = session_->engine_session;
+        session_->lost();
+    }
+    ++reconnect_attempt_;
+    if (!reconnect_timer_) {
+        reconnect_timer_ = new QTimer(this);
+        reconnect_timer_->setSingleShot(true);
+        connect(reconnect_timer_, &QTimer::timeout, this, [this] { reconnect_now(); });
+    }
+    // 0.5, 1, 2, 4, then every 5 s, as long as it takes
+    const int delay = std::min(5000, 250 << std::min(reconnect_attempt_, 5));
+    reconnect_timer_->start(delay);
+    show_banner(QStringLiteral("Connection lost (%1). Reconnecting… attempt %2")
+                    .arg(lost_reason_)
+                    .arg(reconnect_attempt_));
+    update_menus();
+    update_shell();
+}
+
+void MainWindow::reconnect_now()
+{
+    if (!reconnecting_ || !session_ || !make_transport_)
+        return;
+    auto fresh = make_transport_();
+    session_->reattach(*fresh);
+    transport_ = std::move(fresh); // the old one goes after the session let go of it
+}
+
+void MainWindow::reconnected()
+{
+    reconnecting_ = false;
+    reconnect_attempt_ = 0;
+    if (reconnect_timer_)
+        reconnect_timer_->stop();
+    const bool restarted = session_->engine_session != lost_session_;
+    seen_restarts_ = session_->engine_restarts;
+    if (restarted) {
+        show_banner(QStringLiteral("Connected again. The engine restarted: what it shows now is "
+                                   "its resumed session."),
+                    8000);
+    } else {
+        show_banner(QStringLiteral("Connected again."), 3000);
+        // the same engine: the same ids, so the open subpatches open again (an editor's request)
+        if (session_->can_edit())
+            for (const NodeId n : lost_scope_)
+                session_->req(protocol::req::EnterSub{n});
+    }
+    lost_scope_.clear();
+    update_menus();
+    update_shell();
+}
+
+void MainWindow::show_banner(const QString &text, int hide_after_ms)
+{
+    if (!banner_) {
+        banner_ = new QLabel(shell_);
+        banner_->setObjectName(QStringLiteral("connbanner"));
+        banner_->setAlignment(Qt::AlignCenter);
+        banner_->setWordWrap(true);
+        banner_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        banner_->setStyleSheet(
+            QStringLiteral("#connbanner { background: rgba(40, 40, 40, 220); color: #f0f0f0; "
+                           "border-radius: 6px; padding: 6px 12px; }"));
+        banner_timer_ = new QTimer(this);
+        banner_timer_->setSingleShot(true);
+        connect(banner_timer_, &QTimer::timeout, this, [this] { banner_->hide(); });
+    }
+    banner_->setText(text);
+    banner_timer_->stop();
+    if (hide_after_ms > 0)
+        banner_timer_->start(hide_after_ms);
+    place_banner();
+    banner_->show();
+    banner_->raise();
+}
+
+void MainWindow::place_banner()
+{
+    if (!banner_)
+        return;
+    const int w = std::min(560, std::max(200, shell_->width() - 32));
+    banner_->setFixedWidth(w);
+    banner_->adjustSize();
+    banner_->move((shell_->width() - w) / 2, 46);
+}
+
 void MainWindow::poll()
 {
     if (!session_)
@@ -1306,10 +1413,18 @@ void MainWindow::poll()
     const bool was = session_->welcomed;
     if (const auto reason = session_->poll()) {
         const QString why = QString::fromStdString(*reason);
+        // X-46: a working session (or one being made again) waits and tries again; a refusal or
+        // a first connection that failed goes back to the connect screen
+        if (make_transport_ && !session_->rejected && (was || session_->reconnecting)) {
+            start_reconnect(why);
+            return;
+        }
         disconnect();
         show_connect_page(why);
         return;
     }
+    if (reconnecting_ && session_->welcomed && !session_->reconnecting)
+        reconnected();
     if (!was && session_->welcomed) {
         settings_.remember(session_->addr);
         if (persist_)
@@ -1385,7 +1500,12 @@ void MainWindow::update_shell()
 {
     Link link = Link::Lost;
     QString address, role, action, tip;
-    if (session_ && session_->welcomed) {
+    if (session_ && reconnecting_) { // X-46: the window waits for the engine
+        address = QString::fromStdString(session_->addr);
+        role = QStringLiteral("reconnecting… (%1)").arg(reconnect_attempt_);
+        action = QStringLiteral("Disconnect");
+        tip = lost_reason_;
+    } else if (session_ && session_->welcomed) {
         link = session_->can_edit() ? Link::Editor : Link::ReadOnly;
         address = QString::fromStdString(session_->addr);
         role = session_->can_edit() ? QStringLiteral("editor") : QStringLiteral("read-only");
@@ -1413,6 +1533,7 @@ void MainWindow::update_shell()
     apply_lock();
     shell_->mode_pill()->set_run_enabled(session_ && session_->welcomed && session_->can_edit());
     shell_->set_patch_chrome(view_ != nullptr);
+    place_banner();
 }
 
 void MainWindow::header_action()
@@ -1421,7 +1542,7 @@ void MainWindow::header_action()
     if (what == QStringLiteral("Take lock")) {
         if (session_)
             session_->req(protocol::req::TakeLock{});
-    } else if (what == QStringLiteral("Cancel")) {
+    } else if (what == QStringLiteral("Cancel") || what == QStringLiteral("Disconnect")) {
         disconnect();
         show_connect_page({});
     } else if (what == QStringLiteral("Retry")) {

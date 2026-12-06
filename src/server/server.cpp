@@ -5,6 +5,7 @@
 
 #include <QAbstractSocket>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -107,6 +108,7 @@ struct Server::Conn
     std::shared_ptr<Outbox> outbox;
     QString peer;
     QHostAddress addr;
+    QElapsedTimer heard; // X-46: since its last message or pong
 };
 
 Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObject *parent)
@@ -150,6 +152,27 @@ Server::Server(hub::Hub &hub_ref, EngineHandle engine, ServerConfig config, QObj
         for (const std::uint64_t id : waiting)
             drain(id);
     });
+    if (config_.ping_period.count() > 0) {
+        pinger_.setInterval(static_cast<int>(config_.ping_period.count()));
+        connect(&pinger_, &QTimer::timeout, this, [this] {
+            std::vector<std::uint64_t> silent;
+            for (const auto &[id, c] : conns_) {
+                if (!c->joined)
+                    continue;
+                if (c->heard.elapsed() > config_.silence.count())
+                    silent.push_back(id);
+                else
+                    c->socket->ping();
+            }
+            for (const std::uint64_t id : silent) {
+                if (config_.log)
+                    if (const Conn *c = find(id))
+                        config_.log("dropped " + c->peer.toStdString() + ": no answer for " +
+                                    std::to_string(config_.silence.count() / 1000) + " s");
+                drop(id, QStringLiteral("no answer"));
+            }
+        });
+    }
 }
 
 Server::~Server()
@@ -160,6 +183,7 @@ Server::~Server()
 void Server::close_clients()
 {
     ticker_.stop();
+    pinger_.stop();
     tcp_->close();
     ws_->close();
     for (auto &[id, c] : conns_) {
@@ -185,6 +209,8 @@ bool Server::listen(const QHostAddress &address, quint16 port)
     if (!tcp_->listen(address, port))
         return false;
     ticker_.start();
+    if (config_.ping_period.count() > 0)
+        pinger_.start();
     return true;
 }
 
@@ -246,6 +272,7 @@ void Server::on_new_connection()
         c->socket = s;
         c->peer = QStringLiteral("%1:%2").arg(s->peerAddress().toString()).arg(s->peerPort());
         c->addr = s->peerAddress();
+        c->heard.start();
         if (const auto it = accepted_.find({s->peerAddress().toString(), s->peerPort()});
             it != accepted_.end()) {
             c->fd = it->second;
@@ -264,8 +291,14 @@ void Server::on_new_connection()
         });
         raw->hello_timer.start();
         connect(s, &QWebSocket::binaryMessageReceived, this, [this, id](const QByteArray &frame) {
-            if (Conn *conn = find(id))
+            if (Conn *conn = find(id)) {
+                conn->heard.restart();
                 on_binary(*conn, frame);
+            }
+        });
+        connect(s, &QWebSocket::pong, this, [this, id](quint64, const QByteArray &) {
+            if (Conn *conn = find(id))
+                conn->heard.restart();
         });
         connect(s, &QWebSocket::bytesWritten, this, [this, id](qint64) { drain(id); });
         connect(s, &QWebSocket::disconnected, this, [this, id] { drop(id, QString()); });

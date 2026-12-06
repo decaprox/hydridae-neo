@@ -25,6 +25,7 @@ WebSocketTransport::WebSocketTransport(const QString &addr, protocol::Hello hell
     socket_.setMaxAllowedIncomingMessageSize(std::uint64_t{64} << 20);
     connect(&socket_, &QWebSocket::connected, this, [this] { on_connected(); });
     connect(&socket_, &QWebSocket::binaryMessageReceived, this, [this](const QByteArray &b) {
+        heard_.restart();
         on_frame(b);
         Q_EMIT readable();
     });
@@ -42,7 +43,44 @@ WebSocketTransport::WebSocketTransport(const QString &addr, protocol::Hello hell
             Q_EMIT readable();
         }
     });
+    connect(&socket_, &QWebSocket::pong, this,
+            [this](quint64, const QByteArray &) { heard_.restart(); });
+    connect(&watch_, &QTimer::timeout, this, [this] { watch(); });
+    watch_.start(250);
+    since_open_.start();
     socket_.open(QUrl(normalize_url(addr)));
+}
+
+void WebSocketTransport::watch()
+{
+    if (closed_) {
+        watch_.stop();
+        return;
+    }
+    if (!connected()) {
+        if (since_open_.elapsed() > timing_.connect_ms)
+            fail("no answer from the engine");
+        return;
+    }
+    if (heard_.elapsed() > timing_.silence_ms) {
+        fail("the engine stopped answering");
+        return;
+    }
+    if (!pinged_.isValid() || pinged_.elapsed() >= timing_.ping_ms) {
+        pinged_.restart();
+        socket_.ping();
+    }
+}
+
+void WebSocketTransport::fail(const std::string &why)
+{
+    if (closed_)
+        return;
+    closed_ = true;
+    watch_.stop();
+    inbox_.emplace_back(client::NetClosed{why});
+    socket_.abort();
+    Q_EMIT readable();
 }
 
 WebSocketTransport::~WebSocketTransport()
@@ -75,6 +113,7 @@ void WebSocketTransport::on_frame(const QByteArray &b)
 
 void WebSocketTransport::on_connected()
 {
+    heard_.start();
     const auto send_now = [this](const protocol::ClientMsg &msg) {
         const auto bytes = protocol::encode(msg);
         socket_.sendBinaryMessage(QByteArray(reinterpret_cast<const char *>(bytes.data()),

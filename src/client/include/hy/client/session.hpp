@@ -83,6 +83,19 @@ public:
     // state, read by the UI
     std::string addr;
     bool welcomed = false;
+    /// X-46: the connection was lost and another is being made. Meanwhile nothing is sent (an
+    /// edit or a widget would be lost or come late), the role is Viewer, and what was received
+    /// stays on the screen. `lost` begins it, `reattach` hands over the new transport; the next
+    /// Welcome ends it.
+    bool reconnecting = false;
+    /// The engine refused us (a token, a version): connecting again would not help.
+    bool rejected = false;
+    void lost();
+    void reattach(Transport &transport);
+    /// The engine's session of the last Welcome (it changes when the engine starts again), and
+    /// how many times a Welcome came from another one than the one before (a restart).
+    std::uint64_t engine_session = 0;
+    int engine_restarts = 0;
     std::string engine_version;
     protocol::Snapshot snapshot;
     std::vector<NodeDoc> node_types;

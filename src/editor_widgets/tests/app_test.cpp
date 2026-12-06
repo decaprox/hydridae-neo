@@ -5,6 +5,7 @@
 #include <QLineEdit>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -43,7 +44,7 @@ private Q_SLOTS:
         env.remove("VIRTUAL_ENV");
         env.remove("HYDRIDAE_VENV");
         hyd.setProcessEnvironment(env);
-        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", "127.0.0.1:0"});
+        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--fresh", "--listen", "127.0.0.1:0"});
         QVERIFY(hyd.waitForStarted(5000));
         QString log;
         quint16 port = 0;
@@ -109,8 +110,9 @@ private Q_SLOTS:
         std::ofstream(sp / "hy_remote_probe.py") << "VALUE = 1\n";
         QProcess hyd;
         hyd.setProcessChannelMode(QProcess::MergedChannels);
-        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", "127.0.0.1:0", "--python-venv",
-                                               QString::fromStdString(venv.string())});
+        hyd.start(QString::fromUtf8(HYD_BIN),
+                  {"serve", "--fresh", "--listen", "127.0.0.1:0", "--python-venv",
+                   QString::fromStdString(venv.string())});
         QVERIFY(hyd.waitForStarted(5000));
         QString log;
         quint16 port = 0;
@@ -148,12 +150,72 @@ private Q_SLOTS:
         fs::remove_all(venv);
     }
 
+    // X-46: the engine goes away and comes back; the window waits, read-only, and is the
+    // editor again after it, told that the engine restarted
+    void the_window_waits_for_the_engine_and_comes_back()
+    {
+        QTemporaryDir dir;
+        const QString kept = dir.filePath("session.json");
+        const auto start = [&](QProcess &hyd, const QString &listen) -> quint16 {
+            hyd.setProcessChannelMode(QProcess::MergedChannels);
+            hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", listen, "--session", kept});
+            if (!hyd.waitForStarted(5000))
+                return 0;
+            QString log;
+            for (int i = 0; i < 100; ++i) {
+                hyd.waitForReadyRead(100);
+                log += QString::fromLocal8Bit(hyd.readAll());
+                const auto m = QRegularExpression("listening on ws://[0-9.]+:(\\d+)").match(log);
+                if (m.hasMatch())
+                    return static_cast<quint16>(m.captured(1).toUInt());
+            }
+            return 0;
+        };
+        QProcess first;
+        const quint16 port = start(first, "127.0.0.1:0");
+        QVERIFY(port != 0);
+        const QString addr = QStringLiteral("127.0.0.1:%1").arg(port);
+        hy::editor_widgets::MainWindow w(hy::editor::Settings{}, false);
+        w.show();
+        w.connect_to(addr);
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session() && w.session()->welcomed), 5000);
+        QVERIFY(w.session()->can_edit());
+        w.editor()->add_object("metro 100", {40, 40});
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session()->snapshot.nodes.size() == 1), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile(kept).size() > 0, 6000); // kept within 3 s
+
+        first.terminate();
+        QVERIFY(first.waitForFinished(5000));
+        // still the same window and patch, read-only, trying again
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session() && w.session()->reconnecting), 5000);
+        QVERIFY(w.connected());
+        QVERIFY(!w.session()->can_edit());
+        QCOMPARE(w.session()->snapshot.nodes.size(), std::size_t{1});
+        QVERIFY(w.menu_header()->role().startsWith("reconnecting"));
+        QCOMPARE(w.menu_header()->action_text(), QString("Disconnect"));
+        w.editor()->add_object("print", {80, 80}); // nothing is sent meanwhile
+        w.poll();
+        QCOMPARE(w.session()->snapshot.nodes.size(), std::size_t{1});
+
+        QProcess second;
+        QCOMPARE(start(second, addr), port);
+        QTRY_VERIFY_WITH_TIMEOUT((w.poll(), w.session()->welcomed && !w.session()->reconnecting),
+                                 15000);
+        QVERIFY(w.session()->can_edit()); // the lock was free: ours again
+        QCOMPARE(w.session()->engine_restarts, 1);
+        QCOMPARE(w.session()->snapshot.nodes.size(), std::size_t{1}); // the metro, resumed
+        QVERIFY(w.session()->snapshot.doc.dirty);
+        QVERIFY(w.menu_header()->role().startsWith("editor"));
+        second.terminate();
+        second.waitForFinished(5000);
+    }
+
     // X-30 through a real daemon: the inspector of `camera` and `serial` offers lists
     void the_inspector_lists_ports_and_cameras_from_the_daemon()
     {
         QProcess hyd;
         hyd.setProcessChannelMode(QProcess::MergedChannels);
-        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--listen", "127.0.0.1:0"});
+        hyd.start(QString::fromUtf8(HYD_BIN), {"serve", "--fresh", "--listen", "127.0.0.1:0"});
         QVERIFY(hyd.waitForStarted(5000));
         QString log;
         quint16 port = 0;
@@ -342,3 +404,10 @@ private Q_SLOTS:
 
 QTEST_MAIN(AppTest)
 #include "app_test.moc"
+
+// X-46: the daemons keep their session in a directory of this test, never in the user's
+const bool own_state_dir = [] {
+    static QTemporaryDir dir;
+    qputenv("XDG_STATE_HOME", dir.path().toUtf8());
+    return true;
+}();

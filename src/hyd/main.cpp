@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <thread>
 
 #ifdef HYD_WITH_SERVER
@@ -58,6 +60,30 @@ struct Startup
     bool timeout_flag = false;
 } g_start;
 
+#ifdef HYD_WITH_SERVER
+/// $XDG_STATE_HOME/hydridae/session-<root and address>.json (~/.local/state when unset): one per
+/// server, so two on one machine do not share it.
+fs::path default_session_file(const fs::path &root, const std::string &listen)
+{
+    fs::path base;
+    if (const char *x = std::getenv("XDG_STATE_HOME"); x && *x && fs::path(x).is_absolute())
+        base = x;
+    else if (const char *h = std::getenv("HOME"); h && *h)
+        base = fs::path(h) / ".local" / "state";
+    else
+        base = fs::temp_directory_path();
+    std::uint32_t hash = 2166136261u;
+    std::error_code ec;
+    for (const char c : fs::weakly_canonical(root, ec).string() + "|" + listen) {
+        hash ^= static_cast<std::uint8_t>(c);
+        hash *= 16777619u;
+    }
+    char name[32];
+    std::snprintf(name, sizeof name, "session-%08x.json", hash);
+    return base / "hydridae" / name;
+}
+#endif
+
 extern "C" void on_signal(int)
 {
     g_stop.store(true, std::memory_order_relaxed);
@@ -77,7 +103,12 @@ constexpr const char *usage =
     "                                             --trust: clients from these addresses or "
     "subnets need no\n"
     "                                             token (\"loopback 192.168.1.0/24\"; also "
-    "HYD_TRUST)\n"
+    "HYD_TRUST);\n"
+    "                                             the session (document, widget values) is kept "
+    "and resumed\n"
+    "                                             on the next start; --fresh: start from PATCH, "
+    "--session FILE:\n"
+    "                                             keep it there\n"
 #endif
     "  check PATCH                                Load a patch and report problems without running "
     "it\n"
@@ -111,8 +142,9 @@ struct Args
     std::optional<std::string> python_timeout;
     std::optional<std::string> python_venv;
     std::optional<std::string> duration, until, script, wall_base, category, out, patches, listen,
-        root, token, trust;
+        root, token, trust, session;
     bool viewers_control = false;
+    bool fresh = false;
     bool check = false;
     std::vector<std::string> probes;
     bool stats = false;
@@ -185,6 +217,10 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             err = take(t);
             if (t)
                 a.trust = a.trust ? *a.trust + " " + *t : *t;
+        } else if (arg == "--fresh") {
+            a.fresh = true;
+        } else if (arg == "--session") {
+            err = take(a.session);
         } else if (arg == "--viewers-control") {
             a.viewers_control = true;
         } else if (arg == "--out") {
@@ -653,7 +689,38 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         for (const std::string &line : hub.lsp()->describe())
             log(line);
 
-    if (!a.positional.empty()) {
+    // the kept session (X-46): resumed unless --fresh; a reboot of the machine (another kernel
+    // boot id) brings the document back but not the widgets' values
+    const std::string boot = hy::hub::kernel_boot_id();
+    const fs::path session_file =
+        a.session ? fs::path(*a.session) : default_session_file(root, listen);
+    bool resumed = false;
+    if (!a.fresh) {
+        std::ifstream in(session_file, std::ios::binary);
+        std::ostringstream ss;
+        if (in)
+            ss << in.rdbuf();
+        if (in && !ss.str().empty()) {
+            auto saved = hy::hub::parse_saved_session(ss.str());
+            const bool same_boot = saved && !boot.empty() && saved->boot == boot;
+            auto r = saved ? hub.resume(engine, *saved, same_boot)
+                           : std::expected<std::vector<std::string>, std::string>(
+                                 std::unexpected(saved.error()));
+            if (r) {
+                resumed = true;
+                for (const std::string &p : *r)
+                    std::fprintf(stderr, "warning: %s\n", p.c_str());
+                log(std::string("session resumed from ") + session_file.string() + ": " +
+                    (saved->path ? *saved->path : std::string("(no file)")) +
+                    (saved->dirty ? ", unsaved edits" : "") +
+                    (same_boot ? ", widget values restored"
+                               : ", the machine rebooted: widgets from their initial values"));
+            } else {
+                log("session not resumed (" + session_file.string() + "): " + r.error());
+            }
+        }
+    }
+    if (!resumed && !a.positional.empty()) {
         const fs::path given = a.positional[0];
         const fs::path full = given.is_absolute() ? given : root / given;
         auto patch = hy::hyd::read_patch_file(full);
@@ -702,6 +769,27 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     });
     stopper.start();
 
+    // keep the session: every 3 s (written when it changed), and at the end
+    std::string kept;
+    const auto keep = [&](const std::string &text) {
+        if (text == kept)
+            return;
+        if (hy::hub::write_file_atomically(session_file, text))
+            kept = text;
+        else
+            log("cannot write the session to " + session_file.string());
+    };
+    QTimer keeper;
+    keeper.setInterval(3000);
+    QObject::connect(&keeper, &QTimer::timeout, [&] {
+        engine.handle().call([&hub, &app, &keep, boot](hy::Engine &e) {
+            std::string text = hy::hub::to_json(hub.save_session(e, boot));
+            QMetaObject::invokeMethod(
+                &app, [&keep, t = std::move(text)] { keep(t); }, Qt::QueuedConnection);
+        });
+    });
+    keeper.start();
+
     std::thread engine_thread([&] { hy::server::run_engine(engine, hub, g_stop); });
     std::thread watcher =
         spawn_watcher(libs, engine.handle(), [&hub](hy::Engine &e) { hub.refresh_types(e); });
@@ -713,6 +801,8 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
         watcher.join();
     if (engine_thread.joinable())
         engine_thread.join();
+    keeper.stop();
+    keep(hy::hub::to_json(hub.save_session(engine, boot))); // the engine thread is gone
     return true;
 }
 #endif
