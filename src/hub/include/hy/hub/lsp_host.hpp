@@ -48,8 +48,9 @@ public:
     LspHost(const LspHost &) = delete;
     LspHost &operator=(const LspHost &) = delete;
 
-    /// Whether any candidate exists here (a program found); false: completion stays local.
-    bool available() const;
+    /// Whether a candidate would run here (its program found; a Python for the jedi server with
+    /// jedi importable); false: the client is refused and completes with its own server.
+    bool available();
     /// What was looked for and found, a line each (for the log): every candidate, found or not,
     /// and for our server on jedi whether its Python has jedi. Runs the Pythons once to see.
     std::vector<std::string> describe();

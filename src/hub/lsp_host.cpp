@@ -336,10 +336,12 @@ std::vector<std::vector<std::string>> LspHost::tries() const
     return all;
 }
 
-bool LspHost::available() const
+bool LspHost::available()
 {
+    // as the start-up log says: a Python without jedi runs no server (it would end at once, and
+    // the client would wait for an answer instead of starting its own)
     for (const auto &c : tries())
-        if (!c.empty() && !find_program(c[0]).empty())
+        if (usable(c))
             return true;
     return false;
 }
