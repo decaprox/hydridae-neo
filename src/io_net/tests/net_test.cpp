@@ -1,5 +1,8 @@
 // http.server <-> http.request, a timeout, ws.client echo and reconnection, bodies (port of
 // rust:crates/hy-io-net/tests/net.rs and the unit test of its lib.rs).
+#include <condition_variable>
+#include <mutex>
+
 #include <QCoreApplication>
 #include <QPointer>
 #include <QTcpServer>

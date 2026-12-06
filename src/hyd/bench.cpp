@@ -19,11 +19,14 @@
 #include <thread>
 #include <vector>
 
+#include <sched.h>
+
 #include "hy/engine/engine.hpp"
 #include "hy/engine/testing.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 #include "hy/protocol/codec.hpp"
+#include "hy/sys/rt.hpp"
 
 using namespace hy;
 using clock_type = std::chrono::steady_clock;
@@ -356,7 +359,7 @@ int postcard()
     return 0;
 }
 
-int metro_jitter(double secs, int runs, int load)
+int metro_jitter(double secs, int runs, int load, int rt_prio)
 {
     std::vector<double> maxes, means, over;
     for (int r = 0; r < runs; ++r) {
@@ -376,6 +379,9 @@ int metro_jitter(double secs, int runs, int load)
             stop = true;
             e.handle().call([](Engine &) {});
         });
+        if (rt_prio > 0) // X-47: this thread at SCHED_FIFO; the load and the timer stay normal
+            if (const auto problem = sys::make_thread_realtime(rt_prio, std::nullopt))
+                std::fprintf(stderr, "warning: %s\n", problem->c_str());
         e.run_realtime(stop, [](std::vector<EngineEvent>) {});
         timer.join();
         stop_load = true;
@@ -392,8 +398,13 @@ int metro_jitter(double secs, int runs, int load)
                     static_cast<unsigned long long>(late));
         (void)over;
     }
-    std::printf("bench_metro_jitter (%s): mean_us median %.3f, max_us median %.1f\n",
-                load ? "load" : "idle", median(means), median(maxes));
+    std::printf("bench_metro_jitter (%s%s): mean_us median %.3f, max_us median %.1f\n",
+                load ? "load" : "idle", rt_prio > 0 ? ", SCHED_FIFO" : "", median(means),
+                median(maxes));
+    if (rt_prio > 0) { // back to normal for the next benchmark
+        sched_param sp{};
+        ::sched_setscheduler(0, SCHED_OTHER, &sp);
+    }
     return 0;
 }
 
@@ -403,7 +414,7 @@ int main(int argc, char **argv)
 {
     if (argc < 2) {
         std::fputs("usage: hy-bench cascade-chain | deep-graph | fanout | hub-diff | postcard |\n"
-                   "                metro-jitter [--secs S] [--runs N] [--load N]\n",
+                   "                metro-jitter [--secs S] [--runs N] [--load N] [--rt-prio N]\n",
                    stderr);
         return 2;
     }
@@ -420,7 +431,7 @@ int main(int argc, char **argv)
         return postcard();
     if (cmd == "metro-jitter") {
         double secs = 30;
-        int runs = 3, load = 0;
+        int runs = 3, load = 0, rt_prio = 0;
         for (int i = 2; i + 1 < argc; i += 2) {
             if (!std::strcmp(argv[i], "--secs"))
                 secs = std::atof(argv[i + 1]);
@@ -428,8 +439,10 @@ int main(int argc, char **argv)
                 runs = std::atoi(argv[i + 1]);
             else if (!std::strcmp(argv[i], "--load"))
                 load = std::atoi(argv[i + 1]);
+            else if (!std::strcmp(argv[i], "--rt-prio"))
+                rt_prio = std::atoi(argv[i + 1]);
         }
-        return metro_jitter(secs, runs, load);
+        return metro_jitter(secs, runs, load, rt_prio);
     }
     std::fprintf(stderr, "unknown benchmark `%s`\n", cmd.c_str());
     return 2;

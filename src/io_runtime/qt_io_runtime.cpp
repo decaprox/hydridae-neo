@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QThread>
 
+#include "hy/sys/pi_mutex.hpp"
+
 namespace hy::io {
 
 namespace {
@@ -18,7 +20,7 @@ struct Entry;
 
 struct QtIoRuntime::Core
 {
-    std::mutex m;
+    sys::PiMutex m; // the scheduler thread queues at SCHED_FIFO (X-47)
     bool shut_down = false;
     QThread thread;
     QObject *context = nullptr; // lives on `thread`; queued calls go through it
@@ -45,7 +47,7 @@ struct Entry final : IoHandleImpl, std::enable_shared_from_this<Entry>
     std::weak_ptr<QtIoRuntime::Core> core;
     std::unique_ptr<IoTask> task;
     NodeSender out;
-    mutable std::mutex m;
+    mutable sys::PiMutex m;
     bool started = false, cancelled = false, stopped = false;
 
     void cancel() override

@@ -18,6 +18,7 @@
 #endif
 
 #include "hy/protocol/codec.hpp"
+#include "hy/sys/pi_mutex.hpp"
 
 namespace hy::server {
 
@@ -91,7 +92,7 @@ public:
     explicit Outbox(std::size_t control_limit)
         : queue(control_limit)
     {}
-    std::mutex mutex;
+    sys::PiMutex mutex; // the engine thread puts at SCHED_FIFO (X-47)
     SendQueue queue;
     bool wake_pending = false;
     bool closed = false;

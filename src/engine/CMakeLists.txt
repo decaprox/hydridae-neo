@@ -4,7 +4,7 @@
 # edits (M2-05); subpatches (M2-06); libraries, Harness (M2-07).
 hy_add_module(engine
   SOURCES time.cpp metrics.cpp sched.cpp ctx.cpp node.cpp inbox.cpp io.cpp engine.cpp engine_subpatch.cpp library.cpp docs.cpp testing.cpp
-  DEPS core
+  DEPS core sys
   EXTERNAL third_party::tomlplusplus)
 hy_add_test(engine SOURCES tests/smoke_test.cpp LABELS core engine concurrency)
 hy_add_test(engine NAME time SOURCES tests/time_test.cpp LABELS core engine)

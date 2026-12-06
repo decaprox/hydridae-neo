@@ -2,17 +2,16 @@
 #pragma once
 
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <variant>
 
 #include "hy/core/graph.hpp"
 #include "hy/core/value.hpp"
 #include "hy/engine/async.hpp"
+#include "hy/sys/pi_mutex.hpp"
 
 namespace hy {
 
@@ -39,7 +38,8 @@ struct CallInbox
 using InboxMsg = std::variant<AsyncInbox, SendInbox, CallInbox>;
 
 /// Multi-producer, single-consumer queue. The consumer is the scheduler thread; after close() every
-/// push fails (the engine is gone).
+/// push fails (the engine is gone). The lock inherits priority (X-47): a sender of normal priority
+/// that holds it runs at the scheduler's SCHED_FIFO until it lets go.
 class Inbox
 {
 public:
@@ -55,8 +55,8 @@ public:
     std::size_t size() const;
 
 private:
-    mutable std::mutex m_;
-    std::condition_variable cv_;
+    mutable sys::PiMutex m_;
+    sys::PiCondition cv_;
     std::deque<InboxMsg> q_;
     bool closed_ = false;
 };

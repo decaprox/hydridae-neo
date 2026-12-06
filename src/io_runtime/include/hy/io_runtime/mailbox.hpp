@@ -11,6 +11,8 @@
 #include <QObject>
 #include <QPointer>
 
+#include "hy/sys/pi_mutex.hpp"
+
 namespace hy::io {
 
 template <class T>
@@ -73,7 +75,7 @@ private:
             handler(std::move(item));
     }
 
-    std::mutex m_;
+    sys::PiMutex m_; // the scheduler thread posts at SCHED_FIFO (X-47)
     std::deque<T> pending_;
     QPointer<QObject> target_;
     std::function<void(T)> handler_;

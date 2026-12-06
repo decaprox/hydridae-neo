@@ -13,6 +13,10 @@ ExecStart=/usr/lib/hydridae/hyd-service
 Restart=on-failure
 RestartSec=3
 KillSignal=SIGTERM
+# real time on a PREEMPT_RT kernel (HYD_RT): SCHED_FIFO and locked memory for any HYD_USER, not
+# only root (setpriv keeps these limits)
+LimitRTPRIO=98
+LimitMEMLOCK=infinity
 TimeoutStopSec=15
 
 [Install]

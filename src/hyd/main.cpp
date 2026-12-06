@@ -22,7 +22,9 @@
 #include "commands.hpp"
 #include "engine_settings.hpp"
 #include "hy/engine/engine.hpp"
+#include "hy/sys/paths.hpp"
 #include "libs.hpp"
+#include "realtime.hpp"
 #ifdef HYD_WITH_PLUGINS
 #include "hy/plugin/host.hpp"
 #endif
@@ -59,6 +61,9 @@ struct Startup
     std::string venv_problem; // why it is not used ("": it is, or none was asked)
     bool timeout_flag = false;
 } g_start;
+
+/// Real time on a PREEMPT_RT kernel (X-04, X-47): the plan made at start, what came of it.
+hy::hyd::RtOutcome g_rt;
 
 #ifdef HYD_WITH_SERVER
 /// $XDG_STATE_HOME/hydridae/session-<root and address>.json (~/.local/state when unset): one per
@@ -130,6 +135,13 @@ constexpr const char *usage =
     "  --python-timeout MS  Interrupt a synchronous Python call after MS milliseconds (0: off)\n"
     "  --python-venv DIR    Packages for Python nodes from this venv (also HYDRIDAE_VENV,\n"
     "               VIRTUAL_ENV); made with the same Python as the one built in\n"
+    "  --rt MODE    Real-time scheduling of `run` and `serve`: auto (the default: on a PREEMPT_RT\n"
+    "               kernel), on (any kernel) or off; also HYD_RT. Real time: the scheduler thread\n"
+    "               at SCHED_FIFO, the memory locked\n"
+    "  --rt-prio N  Its SCHED_FIFO priority, 1..98 (default 49: below the kernel's interrupt\n"
+    "               threads); alone it means --rt on\n"
+    "  --rt-cpu N   Pin the scheduler thread to CPU N (e.g. one kept free with isolcpus=N)\n"
+    "  --mlock, --no-mlock  Lock the memory or not, whatever --rt says\n"
     "  -h, --help   Print help\n"
     "  -V, --version\n";
 
@@ -148,6 +160,7 @@ struct Args
     bool check = false;
     std::vector<std::string> probes;
     bool stats = false;
+    hy::hyd::RtFlags rt;
 };
 
 /// A tiny parser for `--name value` and `--name=value`.
@@ -233,6 +246,16 @@ std::expected<Args, std::string> parse_args(int argc, char **argv)
             a.check = true;
         } else if (arg == "--stats") {
             a.stats = true;
+        } else if (arg == "--rt") {
+            err = take(a.rt.mode);
+        } else if (arg == "--rt-prio") {
+            err = take(a.rt.priority);
+        } else if (arg == "--rt-cpu") {
+            err = take(a.rt.cpu);
+        } else if (arg == "--mlock") {
+            a.rt.mlock = true;
+        } else if (arg == "--no-mlock") {
+            a.rt.mlock = false;
         } else if (arg == "-h" || arg == "--help") {
             std::fputs(usage, stdout);
             std::exit(0);
@@ -356,6 +379,27 @@ std::thread spawn_watcher(SharedLibs &shared, hy::EngineHandle handle,
     });
 }
 
+/// X-47: plans real time from the flags and HYD_RT and locks the memory (best before the engine's
+/// threads start). An invalid flag is an error; what the system refuses is a warning later.
+std::expected<void, std::string> start_rt(const Args &a)
+{
+    auto options = hy::hyd::rt_options(a.rt, hy::sys::getenv_string("HYD_RT"));
+    if (!options)
+        return std::unexpected(options.error());
+    g_rt.kernel = hy::sys::kernel_rt();
+    g_rt.plan = hy::sys::plan_rt(*options, g_rt.kernel);
+    if (g_rt.plan.mlock)
+        g_rt.mlock_problem = hy::sys::lock_memory();
+    return {};
+}
+
+/// On the scheduler thread, before its loop.
+void enter_rt()
+{
+    if (g_rt.plan.fifo)
+        g_rt.fifo_problem = hy::sys::make_thread_realtime(g_rt.plan.priority, g_rt.plan.cpu);
+}
+
 std::expected<bool, std::string> cmd_run(const Args &a)
 {
     if (a.positional.size() != 1)
@@ -371,6 +415,8 @@ std::expected<bool, std::string> cmd_run(const Args &a)
             return std::unexpected("--duration: invalid value '" + *a.duration + "'");
         duration = std::chrono::nanoseconds(static_cast<std::int64_t>(secs * 1e9));
     }
+    if (auto rt = start_rt(a); !rt)
+        return std::unexpected(rt.error());
     hy::hyd::Loaded loaded = hy::hyd::build_registry(hy::hyd::lib_dirs(a.libs));
     for (const std::string &p : loaded.problems)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
@@ -412,6 +458,10 @@ std::expected<bool, std::string> cmd_run(const Args &a)
         std::fprintf(stderr, "warning: %s\n", p.c_str());
     for (const hy::EngineEvent &e : engine.drain_events())
         print_event(e);
+    // the engine runs on this thread; the threads above keep the normal priority
+    enter_rt();
+    if (g_rt.fifo_problem || g_rt.mlock_problem)
+        std::fprintf(stderr, "warning: %s\n", hy::hyd::rt_summary(g_rt).c_str());
     engine.run_realtime(g_stop, [](std::vector<hy::EngineEvent> events) {
         for (const hy::EngineEvent &e : events)
             print_event(e);
@@ -421,8 +471,10 @@ std::expected<bool, std::string> cmd_run(const Args &a)
         timer.join();
     if (watcher.joinable())
         watcher.join();
-    if (a.stats)
+    if (a.stats) {
         std::fputs(hy::to_string(engine.metrics()).c_str(), stderr);
+        std::fprintf(stderr, "%s\n", hy::hyd::rt_summary(g_rt).c_str());
+    }
     return true;
 }
 
@@ -556,6 +608,8 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     auto trusted = hy::server::parse_trusted(trust_text);
     if (!trusted)
         return std::unexpected("--trust: " + trusted.error());
+    if (auto rt = start_rt(a); !rt)
+        return std::unexpected(rt.error());
 
     // the engine's log: what it found and started, a line each with the time (any thread)
     const auto log = [](const std::string &text) {
@@ -790,7 +844,11 @@ std::expected<bool, std::string> cmd_serve(const Args &a, int argc, char **argv)
     });
     keeper.start();
 
-    std::thread engine_thread([&] { hy::server::run_engine(engine, hub, g_stop); });
+    std::thread engine_thread([&] {
+        enter_rt(); // threads it starts later (Python, devices) get the normal policy
+        log(hy::hyd::rt_summary(g_rt));
+        hy::server::run_engine(engine, hub, g_stop);
+    });
     std::thread watcher =
         spawn_watcher(libs, engine.handle(), [&hub](hy::Engine &e) { hub.refresh_types(e); });
     app.exec();

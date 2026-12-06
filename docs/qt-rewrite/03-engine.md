@@ -350,6 +350,7 @@ void run_realtime(const std::atomic<bool>& stop, std::function<void(std::vector<
 ## 13. CLI `hyd`
 
 Глобальные флаги: `--lib DIR` (повторяемо), `--plugin FILE` (повторяемо; `HYDRIDAE_PLUGINS=a.so:b.so`).
+Реальное время `run` и `serve` (X-47, [01 §2](01-architecture.md)): `--rt auto|on|off` (`HYD_RT`), `--rt-prio N`, `--rt-cpu N`, `--mlock` / `--no-mlock`; неверное значение — код 2 (`error: --rt: expected off, auto or on, got 'x'`), отказ системы — предупреждение. `serve` пишет в журнал `realtime: scheduler thread SCHED_FIFO 49, memory locked (PREEMPT_RT kernel 6.18…)` или `realtime: off (not a PREEMPT_RT kernel; --rt on to force it)`; `run --stats` — ту же строку после метрик.
 
 | Команда | Поведение |
 |---|---|

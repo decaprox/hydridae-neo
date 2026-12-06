@@ -25,5 +25,12 @@ HYD_TOKEN_FILE=/etc/hydridae/token
 # "loopback" (this machine), "192.168.1.0/24", "10.0.0.5", "fd00::/8". Empty: everyone needs it.
 HYD_TRUST=
 
+# Real-time scheduling: "auto" - on a PREEMPT_RT kernel (Raspberry Pi OS: the linux-image-*-rt
+# package) the engine's scheduler thread runs at SCHED_FIFO 49 and the memory is locked, on other
+# kernels nothing changes; "on" - on any kernel; "off" - never. The log says what came of it
+# (journalctl -u hydridae | grep realtime). The priority, a CPU of its own: HYD_ARGS="--rt-prio 60
+# --rt-cpu 3".
+HYD_RT=auto
+
 # More options of hyd, e.g. "--viewers-control --python-timeout 2000 --lib /opt/mylibs".
 HYD_ARGS=

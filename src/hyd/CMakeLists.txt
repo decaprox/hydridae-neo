@@ -1,6 +1,7 @@
 # The `hyd` executable (03-engine §13). Not a module of the table in 01 §3: it is the program
 # that joins them. `hyd_lib` holds everything but main() so that the tests can link it.
-add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp devices.cpp engine_settings.cpp)
+add_library(hyd_lib STATIC trace.cpp libs.cpp commands.cpp devices.cpp engine_settings.cpp
+            realtime.cpp)
 target_include_directories(hyd_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hyd_lib PUBLIC hy::nodes_std hy::engine hy::core
                       PRIVATE hy_warnings third_party::nlohmann_json)
@@ -36,7 +37,7 @@ target_link_libraries(hy-bench PRIVATE hyd_lib hy::hub hy::protocol hy_warnings)
 
 if(BUILD_TESTING)
   add_executable(hyd_tests tests/trace_test.cpp tests/commands_test.cpp
-                 tests/engine_settings_test.cpp)
+                 tests/engine_settings_test.cpp tests/realtime_test.cpp)
   target_link_libraries(hyd_tests PRIVATE hyd_lib third_party::catch2 hy_warnings)
   set_target_properties(hyd_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
   add_test(NAME hyd.trace COMMAND hyd_tests)

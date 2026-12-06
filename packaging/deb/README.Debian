@@ -13,11 +13,15 @@ Options: /etc/default/hydridae, then `systemctl restart hydridae`.
   HYD_ROOT        the directory of patches (and of libs/), /var/lib/hydridae by default.
   HYD_PATCH       a patch to load at start.
   HYD_TOKEN_FILE  the access token, /etc/hydridae/token (made at installation); empty: none.
+  HYD_RT          real time: auto (the default) - on a PREEMPT_RT kernel the scheduler thread
+                  runs at SCHED_FIFO 49 with the memory locked; on - on any kernel; off - never.
+                  More in HYD_ARGS: --rt-prio N (1..98), --rt-cpu N (a CPU of its own, e.g. with
+                  isolcpus=3 in /boot/firmware/cmdline.txt), --no-mlock.
   HYD_ARGS        more options of hyd (`hyd --help`).
 
 Connect an editor:  hy-editor ws://<pi>:7477 --token "$(ssh root@<pi> cat /etc/hydridae/token)"
 
-Log:     journalctl -u hydridae -f
+Log:     journalctl -u hydridae -f   (the line "realtime: ..." says how the engine is scheduled)
 Status:  systemctl status hydridae
 
 A purge removes /etc/hydridae (the token) but keeps the patches in /var/lib/hydridae.
