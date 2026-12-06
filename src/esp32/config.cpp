@@ -26,18 +26,26 @@ constexpr std::array<std::string_view, 2> sht31_units{"°C", "%"};
 constexpr std::array<int, 2> mpu6050_addrs{0x68, 0x69};
 constexpr std::array<std::string_view, 6> mpu6050_fields{"ax", "ay", "az", "gx", "gy", "gz"};
 constexpr std::array<std::string_view, 6> mpu6050_units{"g", "g", "g", "°/s", "°/s", "°/s"};
+constexpr std::array<int, 1> bmp180_addrs{0x77};
+constexpr std::array<std::string_view, 2> bmp180_fields{"temperature", "pressure"};
+constexpr std::array<std::string_view, 2> bmp180_units{"°C", "hPa"};
 
-// The firmware has a reader for each (hylink.h, `hy_sensor_*`).
-const std::array<SensorType, 3> all_sensors{{
+// The firmware has a reader for each (hylink.h, sensor_init/sensor_read).
+const std::array<SensorType, 4> all_sensors{{
     {"bh1750", "BH1750 light", 0x23, bh1750_addrs, bh1750_fields, bh1750_units},
     {"sht31", "SHT31 temperature, humidity", 0x44, sht31_addrs, sht31_fields, sht31_units},
     {"mpu6050", "MPU-6050 accelerometer, gyroscope", 0x68, mpu6050_addrs, mpu6050_fields,
      mpu6050_units},
+    {"bmp180", "BMP180 temperature, pressure", 0x77, bmp180_addrs, bmp180_fields, bmp180_units},
 }};
 
 std::string_view pull_name(Pull p)
 {
     return p == Pull::Up ? "up" : p == Pull::Down ? "down" : "none";
+}
+Pull parse_pull(const std::string &s)
+{
+    return s == "up" ? Pull::Up : s == "down" ? Pull::Down : Pull::None;
 }
 std::string_view units_name(Units u)
 {
@@ -66,7 +74,7 @@ std::expected<PinConfig, std::string> parse_pin(const json &j)
     p.mode = *m;
     p.name = get_or<std::string>(j, "name", "");
     const std::string pull = get_or<std::string>(j, "pull", "none");
-    p.pull = pull == "up" ? Pull::Up : pull == "down" ? Pull::Down : Pull::None;
+    p.pull = parse_pull(pull);
     p.invert = get_or<bool>(j, "invert", false);
     p.debounce_ms = get_or<int>(j, "debounce", 5);
     p.rate_hz = get_or<double>(j, "rate", 50);
@@ -163,9 +171,27 @@ std::expected<Config, std::string> parse_config(std::string_view text)
             }
         if (const auto it = j.find("buses"); it != j.end() && it->is_array())
             for (const json &b : *it) {
+                if (!b.is_object())
+                    return std::unexpected("a bus must be an object");
                 BusConfig bus;
                 bus.kind = get_or<std::string>(b, "kind", "i2c");
                 bus.name = get_or<std::string>(b, "name", bus.kind);
+                if (bus.kind == "stepper") {
+                    bus.step = get_or<int>(b, "step", -1);
+                    bus.dir = get_or<int>(b, "dir", -1);
+                    bus.en = get_or<int>(b, "en", -1);
+                    bus.home = get_or<int>(b, "home", -1);
+                    bus.home_pull = parse_pull(get_or<std::string>(b, "home_pull", "up"));
+                    bus.home_low = get_or<bool>(b, "home_low", true);
+                    bus.dir_invert = get_or<bool>(b, "dir_invert", false);
+                    bus.en_high = get_or<bool>(b, "en_high", false);
+                    bus.max_speed = get_or<double>(b, "speed", 1000);
+                    bus.accel = get_or<double>(b, "accel", 2000);
+                    bus.rate_hz = get_or<double>(b, "rate", 20);
+                    bus.enabled = get_or<bool>(b, "enabled", true);
+                    c.buses.push_back(std::move(bus));
+                    continue;
+                }
                 bus.sda = get_or<int>(b, "sda", 21);
                 bus.scl = get_or<int>(b, "scl", 22);
                 bus.freq = get_or<int>(b, "freq", 400000);
@@ -193,6 +219,28 @@ std::string to_json(const Config &c)
     for (const PinConfig &p : c.pins)
         j["pins"].push_back(pin_json(p));
     for (const BusConfig &b : c.buses) {
+        if (b.kind == "stepper") {
+            json sj = {{"kind", b.kind},
+                       {"name", b.name},
+                       {"step", b.step},
+                       {"dir", b.dir},
+                       {"dir_invert", b.dir_invert},
+                       {"speed", b.max_speed},
+                       {"accel", b.accel},
+                       {"rate", b.rate_hz}};
+            if (b.en >= 0) {
+                sj["en"] = b.en;
+                sj["en_high"] = b.en_high;
+                sj["enabled"] = b.enabled;
+            }
+            if (b.home >= 0) {
+                sj["home"] = b.home;
+                sj["home_pull"] = pull_name(b.home_pull);
+                sj["home_low"] = b.home_low;
+            }
+            j["buses"].push_back(std::move(sj));
+            continue;
+        }
         json bj = {{"kind", b.kind}, {"name", b.name}, {"sda", b.sda},
                    {"scl", b.scl},   {"freq", b.freq}, {"devices", json::array()}};
         for (const DeviceConfig &d : b.devices) {
@@ -265,9 +313,45 @@ std::vector<std::string> problems(const Config &c)
     }
     if (ledc > 16)
         out.push_back(std::format("{} PWM and servo pins: the ESP32 has 16 LEDC channels", ledc));
-    if (c.buses.size() > 2)
-        out.push_back("the ESP32 has two I2C controllers: at most two buses");
+    if (std::ranges::count(c.buses, std::string("i2c"), &BusConfig::kind) > 2)
+        out.push_back("the ESP32 has two I2C controllers: at most two I2C buses");
+    if (std::ranges::count(c.buses, std::string("stepper"), &BusConfig::kind) > 8)
+        out.push_back("at most eight steppers");
     for (const BusConfig &bus : c.buses) {
+        if (bus.kind == "stepper") {
+            const auto out_pin = [&](int gpio, const char *what) {
+                const std::string w = bus.name + " " + what;
+                if (gpio < 0) {
+                    out.push_back(w + ": no pin");
+                    return;
+                }
+                if (take(gpio, w) && !b->pin(gpio)->output)
+                    out.push_back(std::format("{}: GPIO {} is input only", w, gpio));
+            };
+            out_pin(bus.step, "STEP");
+            out_pin(bus.dir, "DIR");
+            if (bus.en >= 0)
+                out_pin(bus.en, "EN");
+            if (bus.home >= 0 && take(bus.home, bus.name + " HOME")) {
+                const PinCaps *caps = b->pin(bus.home);
+                if (!caps->input)
+                    out.push_back(
+                        std::format("{} HOME: GPIO {} cannot be an input", bus.name, bus.home));
+                if (bus.home_pull != Pull::None && !caps->pull)
+                    out.push_back(std::format("{} HOME: GPIO {} has no internal pull resistor",
+                                              bus.name, bus.home));
+            }
+            if (!(bus.max_speed > 0 && bus.max_speed <= max_step_rate))
+                out.push_back(std::format("{}: speed {} steps/s is out of (0, {}]", bus.name,
+                                          bus.max_speed, max_step_rate));
+            if (!(bus.accel >= 0 && bus.accel <= 1e6))
+                out.push_back(std::format("{}: acceleration {} steps/s² is out of [0, 1000000]",
+                                          bus.name, bus.accel));
+            if (!(bus.rate_hz > 0 && bus.rate_hz <= 1000))
+                out.push_back(
+                    std::format("{}: rate {} Hz is out of (0, 1000]", bus.name, bus.rate_hz));
+            continue;
+        }
         if (bus.kind != "i2c") {
             out.push_back("unknown bus `" + bus.kind + "`");
             continue;
@@ -341,8 +425,31 @@ std::vector<Channel> channels(const Config &c)
         ch.pin = static_cast<int>(i);
         out.push_back(std::move(ch));
     }
-    for (std::size_t bi = 0; bi < c.buses.size(); ++bi)
-        for (std::size_t di = 0; di < c.buses[bi].devices.size(); ++di) {
+    for (std::size_t bi = 0; bi < c.buses.size(); ++bi) {
+        const BusConfig &bus = c.buses[bi];
+        if (bus.kind == "stepper") {
+            const auto add = [&](StepperPort sp, std::string_view port, bool output) {
+                Channel ch;
+                ch.id = id++;
+                ch.output = output;
+                ch.name = bus.name + "." + std::string(port);
+                ch.bus = static_cast<int>(bi);
+                ch.stepper = sp;
+                out.push_back(std::move(ch));
+            };
+            add(StepperPort::Target, "target", true);
+            add(StepperPort::Speed, "speed", true);
+            if (bus.en >= 0)
+                add(StepperPort::Enable, "enable", true);
+            add(StepperPort::Zero, "zero", true);
+            add(StepperPort::Position, "position", false);
+            if (bus.home >= 0)
+                add(StepperPort::Home, "home", false);
+            continue;
+        }
+        if (bus.kind != "i2c")
+            continue;
+        for (std::size_t di = 0; di < bus.devices.size(); ++di) {
             const DeviceConfig &d = c.buses[bi].devices[di];
             const SensorType *t = sensor_type(d.type);
             if (!t)
@@ -358,6 +465,7 @@ std::vector<Channel> channels(const Config &c)
                 out.push_back(std::move(ch));
             }
         }
+    }
     return out;
 }
 
@@ -377,7 +485,22 @@ std::uint32_t config_hash(const Config &c)
 
 std::uint32_t to_wire(const Config &c, const Channel &ch, double v)
 {
-    if (ch.pin < 0 || !std::isfinite(v))
+    if (!std::isfinite(v))
+        return 0;
+    switch (ch.stepper) {
+    case StepperPort::Target: // two's complement on the wire
+        return static_cast<std::uint32_t>(
+            static_cast<std::int32_t>(std::llround(std::clamp(v, -2147483647.0, 2147483647.0))));
+    case StepperPort::Speed:
+        return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0, max_step_rate)));
+    case StepperPort::Enable:
+        return v != 0 ? 1 : 0;
+    case StepperPort::Zero:
+        return 1;
+    default:
+        break;
+    }
+    if (ch.pin < 0)
         return 0;
     const PinConfig &p = c.pins[static_cast<std::size_t>(ch.pin)];
     const auto clamp01 = [](double x) { return std::clamp(x, 0.0, 1.0); };
@@ -400,6 +523,8 @@ std::uint32_t to_wire(const Config &c, const Channel &ch, double v)
 
 double from_wire(const Config &c, const Channel &ch, std::uint32_t raw)
 {
+    if (ch.stepper == StepperPort::Position)
+        return static_cast<std::int32_t>(raw);
     if (ch.pin < 0)
         return raw;
     const PinConfig &p = c.pins[static_cast<std::size_t>(ch.pin)];

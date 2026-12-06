@@ -1152,7 +1152,7 @@ Scans for Bluetooth LE devices on any input; outputs a list of {address, name, r
 
 `esp32 [port]`
 
-An ESP32 on a serial port with a firmware made here: a middle click opens the firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C sensors) and flashes the board through PlatformIO. Inlets are the board's outputs, outlets its inputs and sensor readings.
+An ESP32 on a serial port with a firmware made here: a middle click opens the firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C sensors; stepper drivers) and flashes the board through PlatformIO. Inlets are the board's outputs, outlets its inputs and sensor readings.
 
 **Inlets**
 

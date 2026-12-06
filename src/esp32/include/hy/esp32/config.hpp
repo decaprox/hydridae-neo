@@ -6,7 +6,9 @@
 //  "pins":[{"gpio":2,"mode":"out","name":"led"},
 //          {"gpio":34,"mode":"adc","name":"pot","rate":50,"units":"norm"}],
 //  "buses":[{"kind":"i2c","name":"i2c","sda":21,"scl":22,"freq":400000,
-//            "devices":[{"type":"bh1750","name":"light","addr":35,"rate":2}]}]}
+//            "devices":[{"type":"bh1750","name":"light","addr":35,"rate":2}]},
+//           {"kind":"stepper","name":"x","step":25,"dir":26,"en":27,"home":34,
+//            "home_pull":"none","home_low":true,"speed":1000,"accel":2000,"rate":20}]}
 #pragma once
 
 #include <cstdint>
@@ -49,16 +51,33 @@ struct DeviceConfig
     friend bool operator==(const DeviceConfig &, const DeviceConfig &) = default;
 };
 
-/// A group of pins working together. Only I2C for now.
+/// A group of pins working together: an I2C bus with its sensors (kind "i2c") or a stepper
+/// motor driver with STEP/DIR inputs (kind "stepper": A4988, DRV8825, TMC2208…).
 struct BusConfig
 {
     std::string kind = "i2c";
     std::string name = "i2c";
+    // i2c
     int sda = 21, scl = 22;
     int freq = 400000;
     std::vector<DeviceConfig> devices;
+    // stepper
+    int step = -1, dir = -1;
+    int en = -1;               // the driver's ENABLE, -1: none (wired to enabled)
+    int home = -1;             // a home (end) switch, -1: none
+    Pull home_pull = Pull::Up; // a switch to GND with the pull-up
+    bool home_low = true;      // the switch closed reads low
+    bool dir_invert = false;   // the motor turns the other way
+    bool en_high = false;      // ENABLE is active high (most drivers: low)
+    double max_speed = 1000;   // steps/s, at boot (the `speed` inlet changes it)
+    double accel = 2000;       // steps/s²; 0: none (full speed at once)
+    double rate_hz = 20;       // position reports while it moves
+    bool enabled = true;       // at boot
     friend bool operator==(const BusConfig &, const BusConfig &) = default;
 };
+
+/// The fastest a stepper can be driven (the firmware's step tick is 50 µs).
+inline constexpr double max_step_rate = 10000;
 
 struct Config
 {
@@ -93,6 +112,17 @@ std::vector<std::string> problems(const Config &c);
 /// Softer remarks: strapping pins, ADC2 pins.
 std::vector<std::string> warnings(const Config &c);
 
+/// The ports of a stepper bus.
+enum class StepperPort : std::uint8_t {
+    None,
+    Target,   // inlet: the position to go to, steps
+    Speed,    // inlet: the top speed, steps/s
+    Enable,   // inlet: 0/1 (only with an EN pin)
+    Zero,     // inlet: any value: the position here becomes 0 (and the target)
+    Position, // outlet: steps
+    Home,     // outlet: 0/1, the home switch (only with a HOME pin)
+};
+
 /// One value on the wire between the engine and the board; also one port of the node.
 struct Channel
 {
@@ -101,9 +131,11 @@ struct Channel
     std::string name;                      // the port name
     Mode mode = Mode::Off;                 // of a pin; Off for a sensor field
     int pin = -1;                          // index into Config::pins, or -1
-    int bus = -1, device = -1, field = -1; // a sensor field
+    int bus = -1, device = -1, field = -1; // a sensor field (bus also for a stepper)
+    StepperPort stepper = StepperPort::None;
 };
-/// Every channel in wire order: the pins in config order, then each sensor's fields.
+/// Every channel in wire order: the pins in config order, then the buses in config order (an
+/// I2C bus: each sensor's fields; a stepper: target, speed, enable, zero, position, home).
 std::vector<Channel> channels(const Config &c);
 /// The name a pin's port gets.
 std::string port_name(const PinConfig &p);

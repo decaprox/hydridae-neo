@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "esp32 help",
-    "description": "An ESP32 on a serial port with a firmware made here: a middle click opens the firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C sensors) and flashes the board through PlatformIO. Inlets are the board's outputs, outlets its inputs and sensor readings.",
+    "description": "An ESP32 on a serial port with a firmware made here: a middle click opens the firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C sensors; stepper drivers) and flashes the board through PlatformIO. Inlets are the board's outputs, outlets its inputs and sensor readings.",
     "saved_with": ""
   },
   "nodes": [

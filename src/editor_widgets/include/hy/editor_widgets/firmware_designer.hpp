@@ -124,6 +124,7 @@ private:
     void rebuild_side();
     void add_pin_editor(QVBoxLayout *lay);
     void add_buses(QVBoxLayout *lay);
+    void add_steppers(QVBoxLayout *lay);
     esp32::PinConfig *selected_pin();
 
     editor::Editor *ed_ = nullptr;

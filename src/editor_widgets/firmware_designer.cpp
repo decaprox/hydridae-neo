@@ -1,6 +1,7 @@
 #include "hy/editor_widgets/firmware_designer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 
@@ -99,12 +100,13 @@ QColor bus_color(const editor::Look &l)
     return qc(l.guide);
 }
 
-/// What a GPIO is used for: a pin of the config, a pin of a bus, or nothing.
+/// What a GPIO is used for: a pin of the config, a pin of a bus (its role: SDA, STEP…), or
+/// nothing.
 struct Use
 {
     const esp32::PinConfig *pin = nullptr;
     const esp32::BusConfig *bus = nullptr;
-    bool sda = false;
+    QString role;
 };
 
 Use use_of(const esp32::Config *c, int gpio)
@@ -115,11 +117,23 @@ Use use_of(const esp32::Config *c, int gpio)
     for (const auto &p : c->pins)
         if (p.gpio == gpio && p.mode != Mode::Off)
             u.pin = &p;
-    for (const auto &b : c->buses)
-        if (b.sda == gpio || b.scl == gpio) {
+    for (const auto &b : c->buses) {
+        const auto is = [&](int g, const char *role) {
+            if (g < 0 || g != gpio)
+                return;
             u.bus = &b;
-            u.sda = b.sda == gpio;
+            u.role = QLatin1String(role);
+        };
+        if (b.kind == "stepper") {
+            is(b.step, "STEP");
+            is(b.dir, "DIR");
+            is(b.en, "EN");
+            is(b.home, "HOME");
+        } else {
+            is(b.sda, "SDA");
+            is(b.scl, "SCL");
         }
+    }
     return u;
 }
 
@@ -361,7 +375,7 @@ void BoardView::paintEvent(QPaintEvent *)
             kind = mode_title(u.pin->mode);
         } else if (u.bus) {
             text = q(u.bus->name);
-            kind = u.sda ? QStringLiteral("SDA") : QStringLiteral("SCL");
+            kind = u.role;
         } else if (h.gpio == 1 || h.gpio == 3) {
             kind = QStringLiteral("link to Hydridae");
         } else if (reserved) {
@@ -842,6 +856,7 @@ void FirmwareDesigner::rebuild_side()
     lay->setSpacing(6);
     add_pin_editor(lay);
     add_buses(lay);
+    add_steppers(lay);
     lay->addStretch(1);
     delete side_->takeWidget();
     side_->setWidget(w);
@@ -874,10 +889,12 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
 
     const Use u = use_of(&cfg_, selected_);
     if (u.bus) {
-        auto *l = new QLabel(
-            QStringLiteral("%1 of the I2C bus “%2” (below).")
-                .arg(u.sda ? QStringLiteral("SDA") : QStringLiteral("SCL"), q(u.bus->name)),
-            host);
+        auto *l = new QLabel(QStringLiteral("%1 of the %2 “%3” (below).")
+                                 .arg(u.role,
+                                      u.bus->kind == "stepper" ? QStringLiteral("stepper")
+                                                               : QStringLiteral("I2C bus"),
+                                      q(u.bus->name)),
+                             host);
         l->setWordWrap(true);
         lay->addWidget(l);
         return;
@@ -1097,16 +1114,20 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
     auto *add = new QPushButton(QStringLiteral("+ bus"), host);
     add->setFixedHeight(24);
     add->setFocusPolicy(Qt::NoFocus);
-    add->setEnabled(cfg_.buses.size() < 2);
-    connect(add, &QPushButton::clicked, this, [this] {
-        edit([](esp32::Config &c) {
+    const auto i2c_count = [](const esp32::Config &c) {
+        return std::ranges::count(c.buses, std::string("i2c"), &esp32::BusConfig::kind);
+    };
+    add->setEnabled(i2c_count(cfg_) < 2);
+    connect(add, &QPushButton::clicked, this, [this, i2c_count] {
+        edit([i2c_count](esp32::Config &c) {
             // the first pair of pins nobody uses: the usual ones, then others
             for (const auto &[sda, scl] : {std::pair{21, 22}, {33, 32}, {18, 19}, {16, 17}}) {
                 if (use_of(&c, sda).pin || use_of(&c, sda).bus || use_of(&c, scl).pin ||
                     use_of(&c, scl).bus)
                     continue;
                 esp32::BusConfig bus;
-                bus.name = c.buses.empty() ? "i2c" : "i2c" + std::to_string(c.buses.size());
+                const auto n = i2c_count(c);
+                bus.name = n == 0 ? "i2c" : "i2c" + std::to_string(n);
                 bus.sda = sda;
                 bus.scl = scl;
                 c.buses.push_back(bus);
@@ -1116,7 +1137,7 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
     });
     capr->addWidget(add);
     lay->addLayout(capr);
-    if (cfg_.buses.empty()) {
+    if (i2c_count(cfg_) == 0) {
         auto *l = new QLabel(
             QStringLiteral(
                 "Two pins of the board talking to sensors: add a bus, then sensors on it."),
@@ -1134,6 +1155,8 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
 
     for (std::size_t bi = 0; bi < cfg_.buses.size(); ++bi) {
         const esp32::BusConfig &bus = cfg_.buses[bi];
+        if (bus.kind != "i2c")
+            continue;
         auto *card = new QFrame(host);
         card->setObjectName(QStringLiteral("buscard"));
         auto *cl = new QVBoxLayout(card);
@@ -1323,6 +1346,241 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
             });
         });
         cl->addWidget(adds, 0, Qt::AlignLeft);
+        lay->addWidget(card);
+    }
+}
+
+void FirmwareDesigner::add_steppers(QVBoxLayout *lay)
+{
+    QWidget *host = side_;
+    const esp32::Board *b = esp32::board(cfg_.board);
+    if (!b)
+        return;
+    auto *capr = new QHBoxLayout;
+    capr->addWidget(caption(host, QStringLiteral("STEPPERS")));
+    capr->addStretch(1);
+    auto *add = new QPushButton(QStringLiteral("+ stepper"), host);
+    add->setFixedHeight(24);
+    add->setFocusPolicy(Qt::NoFocus);
+    const auto count =
+        std::ranges::count(cfg_.buses, std::string("stepper"), &esp32::BusConfig::kind);
+    add->setEnabled(count < 8);
+    connect(add, &QPushButton::clicked, this, [this, b] {
+        edit([b](esp32::Config &c) {
+            // STEP and DIR on the first two free outputs that are not strapping pins
+            std::vector<int> free;
+            for (const esp32::PinCaps &pc : b->pins) {
+                const Use u = use_of(&c, pc.gpio);
+                if (pc.output && !pc.strapping && !u.pin && !u.bus &&
+                    !std::ranges::contains(b->reserved, pc.gpio))
+                    free.push_back(pc.gpio);
+            }
+            if (free.size() < 2)
+                return;
+            esp32::BusConfig bus;
+            bus.kind = "stepper";
+            const auto n =
+                std::ranges::count(c.buses, std::string("stepper"), &esp32::BusConfig::kind);
+            static constexpr std::array<const char *, 8> names{"x", "y", "z", "a",
+                                                               "b", "c", "u", "v"};
+            bus.name = names[static_cast<std::size_t>(n) % names.size()];
+            bus.step = free[0];
+            bus.dir = free[1];
+            c.buses.push_back(bus);
+        });
+    });
+    capr->addWidget(add);
+    lay->addLayout(capr);
+    if (count == 0) {
+        auto *l = new QLabel(
+            QStringLiteral("A stepper motor through its driver (A4988, DRV8825, TMC2208…): STEP "
+                           "and DIR, the driver's EN if wired, a home switch if there is one."),
+            host);
+        l->setObjectName(QStringLiteral("fwweak"));
+        l->setWordWrap(true);
+        lay->addWidget(l);
+    }
+
+    std::vector<int> outs, ins;
+    for (const esp32::PinCaps &c : b->pins) {
+        if (std::ranges::contains(b->reserved, c.gpio))
+            continue;
+        if (c.output)
+            outs.push_back(c.gpio);
+        if (c.input)
+            ins.push_back(c.gpio);
+    }
+
+    for (std::size_t bi = 0; bi < cfg_.buses.size(); ++bi) {
+        const esp32::BusConfig &bus = cfg_.buses[bi];
+        if (bus.kind != "stepper")
+            continue;
+        auto *card = new QFrame(host);
+        card->setObjectName(QStringLiteral("buscard"));
+        auto *cl = new QVBoxLayout(card);
+        cl->setContentsMargins(10, 8, 10, 8);
+        cl->setSpacing(6);
+        const auto with_bus = [this, bi](auto fn, bool rebuild = false) {
+            return [this, bi, fn, rebuild](auto v) {
+                edit(
+                    [&](esp32::Config &c) {
+                        if (bi < c.buses.size())
+                            fn(c.buses[bi], v);
+                    },
+                    rebuild);
+            };
+        };
+
+        auto *row = new QHBoxLayout;
+        auto *dot = new QLabel(card);
+        dot->setFixedSize(10, 10);
+        dot->setStyleSheet(
+            QStringLiteral("background: %1; border-radius: 5px;").arg(bus_color(look_).name()));
+        row->addWidget(dot);
+        auto *name = new QLineEdit(q(bus.name), card);
+        connect(name, &QLineEdit::textEdited, this,
+                with_bus([](esp32::BusConfig &b2, const QString &t) {
+                    b2.name = t.trimmed().replace(QLatin1Char(' '), QLatin1Char('_')).toStdString();
+                }));
+        row->addWidget(name, 1);
+        auto *rm = new QPushButton(QStringLiteral("×"), card);
+        rm->setObjectName(QStringLiteral("fwremove"));
+        rm->setFixedSize(24, 24);
+        rm->setToolTip(QStringLiteral("Remove the stepper"));
+        connect(rm, &QPushButton::clicked, this, [this, bi] {
+            edit([bi](esp32::Config &c) {
+                if (bi < c.buses.size())
+                    c.buses.erase(c.buses.begin() + static_cast<std::ptrdiff_t>(bi));
+            });
+        });
+        row->addWidget(rm);
+        cl->addLayout(row);
+
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(6);
+        grid->setVerticalSpacing(4);
+        const auto pin_box = [&](const std::vector<int> &pins, int value, bool optional,
+                                 auto setter) {
+            auto *box = new QComboBox(card);
+            if (optional)
+                box->addItem(QStringLiteral("none"), -1);
+            for (const int g : pins)
+                box->addItem(QStringLiteral("GPIO %1").arg(g), g);
+            box->setCurrentIndex(std::max(0, box->findData(value)));
+            connect(box, &QComboBox::activated, this, [this, box, bi, setter](int i) {
+                const int g = box->itemData(i).toInt();
+                edit([&](esp32::Config &c) {
+                    if (bi < c.buses.size())
+                        setter(c.buses[bi], g);
+                });
+            });
+            return box;
+        };
+        grid->addWidget(new QLabel(QStringLiteral("STEP"), card), 0, 0);
+        grid->addWidget(
+            pin_box(outs, bus.step, false, [](esp32::BusConfig &b2, int g) { b2.step = g; }), 0, 1);
+        grid->addWidget(new QLabel(QStringLiteral("DIR"), card), 0, 2);
+        grid->addWidget(
+            pin_box(outs, bus.dir, false, [](esp32::BusConfig &b2, int g) { b2.dir = g; }), 0, 3);
+        grid->addWidget(new QLabel(QStringLiteral("EN"), card), 1, 0);
+        grid->addWidget(pin_box(outs, bus.en, true, [](esp32::BusConfig &b2, int g) { b2.en = g; }),
+                        1, 1);
+        grid->addWidget(new QLabel(QStringLiteral("HOME"), card), 1, 2);
+        grid->addWidget(pin_box(ins, bus.home, true,
+                                [b](esp32::BusConfig &b2, int g) {
+                                    b2.home = g;
+                                    // a pin without a pull resistor needs an external one
+                                    if (const esp32::PinCaps *pc = b->pin(g); pc && !pc->pull)
+                                        b2.home_pull = esp32::Pull::None;
+                                }),
+                        1, 3);
+
+        const auto spin = [&](double lo, double hi, int dec, const QString &suffix, double v,
+                              auto setter) {
+            auto *sp = new QDoubleSpinBox(card);
+            sp->setRange(lo, hi);
+            sp->setDecimals(dec);
+            sp->setSuffix(suffix);
+            sp->setValue(v);
+            connect(sp, &QDoubleSpinBox::valueChanged, this, with_bus(setter));
+            return sp;
+        };
+        grid->addWidget(new QLabel(QStringLiteral("speed"), card), 2, 0);
+        grid->addWidget(spin(1, esp32::max_step_rate, 0, QStringLiteral(" st/s"), bus.max_speed,
+                             [](esp32::BusConfig &b2, double v) { b2.max_speed = v; }),
+                        2, 1);
+        grid->addWidget(new QLabel(QStringLiteral("accel"), card), 2, 2);
+        auto *acc = spin(0, 1e6, 0, QStringLiteral(" st/s²"), bus.accel,
+                         [](esp32::BusConfig &b2, double v) { b2.accel = v; });
+        acc->setSpecialValueText(QStringLiteral("none"));
+        acc->setToolTip(QStringLiteral("0: no ramps, full speed at once"));
+        grid->addWidget(acc, 2, 3);
+        grid->addWidget(new QLabel(QStringLiteral("report"), card), 3, 0);
+        grid->addWidget(spin(0.5, 1000, 1, QStringLiteral(" Hz"), bus.rate_hz,
+                             [](esp32::BusConfig &b2, double v) { b2.rate_hz = v; }),
+                        3, 1);
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(3, 1);
+        cl->addLayout(grid);
+
+        const auto check = [&](const QString &text, bool on, const QString &tip, auto setter) {
+            auto *c = new QCheckBox(text, card);
+            c->setChecked(on);
+            c->setToolTip(tip);
+            connect(c, &QCheckBox::toggled, this, with_bus(setter));
+            return c;
+        };
+        auto *flags = new QGridLayout;
+        flags->addWidget(check(QStringLiteral("reverse"), bus.dir_invert,
+                               QStringLiteral("The motor turns the other way"),
+                               [](esp32::BusConfig &b2, bool v) { b2.dir_invert = v; }),
+                         0, 0);
+        if (bus.en >= 0) {
+            flags->addWidget(check(QStringLiteral("EN active high"), bus.en_high,
+                                   QStringLiteral("Most drivers are enabled by a low EN"),
+                                   [](esp32::BusConfig &b2, bool v) { b2.en_high = v; }),
+                             0, 1);
+            flags->addWidget(check(QStringLiteral("on at boot"), bus.enabled,
+                                   QStringLiteral("The driver is enabled before the patch says"),
+                                   [](esp32::BusConfig &b2, bool v) { b2.enabled = v; }),
+                             1, 0);
+        }
+        cl->addLayout(flags);
+        if (bus.home >= 0) {
+            auto *hrow = new QHBoxLayout;
+            hrow->addWidget(new QLabel(QStringLiteral("home pull"), card));
+            auto *pull = new QComboBox(card);
+            pull->addItems(
+                {QStringLiteral("none"), QStringLiteral("pull-up"), QStringLiteral("pull-down")});
+            pull->setCurrentIndex(static_cast<int>(bus.home_pull));
+            const esp32::PinCaps *hc = b->pin(bus.home);
+            pull->setEnabled(hc && hc->pull);
+            if (hc && !hc->pull)
+                pull->setToolTip(QStringLiteral("This pin has no internal pull: an external "
+                                                "resistor"));
+            connect(pull, &QComboBox::currentIndexChanged, this,
+                    with_bus([](esp32::BusConfig &b2, int i) {
+                        b2.home_pull = static_cast<esp32::Pull>(i);
+                    }));
+            hrow->addWidget(pull, 1);
+            hrow->addWidget(check(QStringLiteral("closed = low"), bus.home_low,
+                                  QStringLiteral("A switch to GND (with the pull-up) reads low "
+                                                 "when closed"),
+                                  [](esp32::BusConfig &b2, bool v) { b2.home_low = v; }));
+            cl->addLayout(hrow);
+        }
+
+        QStringList ins_t, outs_t;
+        for (const esp32::Channel &ch : esp32::channels(cfg_))
+            if (ch.bus == static_cast<int>(bi) && ch.stepper != esp32::StepperPort::None)
+                (ch.output ? ins_t : outs_t) << q(ch.name);
+        auto *o = new QLabel(
+            QStringLiteral("← %1\n→ %2")
+                .arg(ins_t.join(QStringLiteral(", ")), outs_t.join(QStringLiteral(", "))),
+            card);
+        o->setObjectName(QStringLiteral("fwweak"));
+        o->setWordWrap(true);
+        cl->addWidget(o);
         lay->addWidget(card);
     }
 }

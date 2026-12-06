@@ -197,3 +197,143 @@ TEST_CASE("the generated project", "[esp32][firmware]")
     ss << in.rdbuf();
     CHECK(ss.str() == hylink_source());
 }
+
+TEST_CASE("BMP180: the datasheet's example", "[esp32][bmp180]")
+{
+    // BMP180 datasheet §3.5: AC1..MD, UT 27898, UP 23843, oss 0 -> 15.0 °C, 69964 Pa
+    const std::int16_t cal[11] = {408,
+                                  -72,
+                                  -14383,
+                                  static_cast<std::int16_t>(32741),
+                                  static_cast<std::int16_t>(32757),
+                                  23153,
+                                  6190,
+                                  4,
+                                  -32768,
+                                  -8711,
+                                  2868};
+    float t = 0, p = 0;
+    hylink::bmp180_compute(cal, 27898, 23843, 0, t, p);
+    CHECK(t == Catch::Approx(15.0f));
+    CHECK(p == Catch::Approx(69964.0f));
+
+    auto c = parse_config(R"({"pins":[],"buses":[{"kind":"i2c","devices":[{"type":"bmp180"}]}]})");
+    REQUIRE(c);
+    REQUIRE(problems(*c).empty());
+    const auto ch = channels(*c);
+    REQUIRE(ch.size() == 2);
+    CHECK(ch[0].name == "bmp180.temperature");
+    CHECK(ch[1].name == "bmp180.pressure");
+    CHECK(generate(*c).main_cpp.contains("{0, 0, hylink::BMP180, 0x77,"));
+    c->buses[0].devices[0].addr = 0x76;
+    CHECK(!problems(*c).empty()); // it has one address only
+}
+
+namespace {
+
+/// Runs the board's motion from `pos` towards `target`; the ticks it took and the top speed.
+struct Run
+{
+    std::int32_t pos = 0;
+    int ticks = 0;
+    float top = 0;
+    bool past = false; // stepped beyond the target
+};
+Run run_motion(std::int32_t target, float vmax, float accel, int max_ticks = 2'000'000)
+{
+    Run r;
+    hylink::Motion m;
+    const float dt = 50e-6f;
+    for (; r.ticks < max_ticks; ++r.ticks) {
+        const int st = hylink::motion_tick(m, target - r.pos, vmax, accel, dt);
+        r.pos += st;
+        r.top = std::max(r.top, std::abs(m.v));
+        if ((target >= 0 && r.pos > target) || (target < 0 && r.pos < target))
+            r.past = true;
+        if (r.pos == target && m.v == 0)
+            break;
+    }
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("stepper motion: ramps, stops on the target", "[esp32][stepper]")
+{
+    // 2000 steps at 1000 steps/s, 2000 steps/s²: 0.5 s up, 1.5 s at speed, 0.5 s down
+    const Run a = run_motion(2000, 1000, 2000);
+    CHECK(a.pos == 2000);
+    CHECK(!a.past);
+    CHECK(a.top == Catch::Approx(1000).margin(1));
+    CHECK(a.ticks * 50e-6 == Catch::Approx(2.5).margin(0.1));
+
+    // short: a triangle, never at full speed
+    const Run b = run_motion(-100, 1000, 2000);
+    CHECK(b.pos == -100);
+    CHECK(!b.past);
+    CHECK(b.top < 500);
+
+    // no ramps: full speed at once
+    const Run c = run_motion(500, 1000, 0);
+    CHECK(c.pos == 500);
+    CHECK(c.ticks * 50e-6 == Catch::Approx(0.5).margin(0.01));
+
+    // the target moves behind it: it brakes, turns, gets there
+    hylink::Motion m;
+    std::int32_t pos = 0;
+    for (int i = 0; i < 20000; ++i) // 1 s towards +10000
+        pos += hylink::motion_tick(m, 10000 - pos, 1000, 2000, 50e-6f);
+    REQUIRE(pos > 500);
+    int ticks = 0;
+    while ((pos != 0 || m.v != 0) && ticks++ < 1'000'000)
+        pos += hylink::motion_tick(m, 0 - pos, 1000, 2000, 50e-6f);
+    CHECK(pos == 0);
+}
+
+TEST_CASE("a stepper bus: config, channels, wire, project", "[esp32][stepper]")
+{
+    auto c = parse_config(R"({"pins":[{"gpio":2,"mode":"out","name":"led"}],
+      "buses":[{"kind":"stepper","name":"x","step":25,"dir":26,"en":27,"home":34,
+                "home_pull":"none","speed":800,"accel":0},
+               {"kind":"i2c","sda":21,"scl":22,"devices":[{"type":"bh1750"}]}]})");
+    REQUIRE(c);
+    INFO(problems(*c).size());
+    REQUIRE(problems(*c).empty());
+    const auto again = parse_config(to_json(*c));
+    REQUIRE(again);
+    CHECK(*again == *c);
+
+    const auto ch = channels(*c);
+    REQUIRE(ch.size() == 1 + 6 + 1);
+    CHECK(ch[1].name == "x.target");
+    CHECK(ch[1].output);
+    CHECK(ch[3].name == "x.enable");
+    CHECK(ch[4].name == "x.zero");
+    CHECK(ch[5].name == "x.position");
+    CHECK(!ch[5].output);
+    CHECK(ch[6].name == "x.home");
+    CHECK(ch[7].name == "bh1750.lux");
+
+    CHECK(to_wire(*c, ch[1], -5) == 0xFFFFFFFBu);
+    CHECK(from_wire(*c, ch[5], 0xFFFFFFFBu) == -5);
+    CHECK(to_wire(*c, ch[2], 1e9) == static_cast<std::uint32_t>(max_step_rate));
+
+    const Project p = generate(*c);
+    CHECK(p.main_cpp.contains("{25, 26, 27, 34, false, false, true, 5,"));
+    CHECK(p.main_cpp.contains("case 1: steppers[0].target = (int32_t)v; break;"));
+    CHECK(p.main_cpp.contains("case 3: hylink::stepper_enable(steppers[0], v != 0); break;"));
+    CHECK(p.main_cpp.contains("hylink::stepper_begin(steppers[0]);"));
+    CHECK(p.main_cpp.contains("pinMode(34, INPUT);"));
+    CHECK(p.main_cpp.contains("{6, 34, true, 5, 0, 0, 0}"));   // the home switch as an input
+    CHECK(p.main_cpp.contains("Wire.begin(21, 22, 400000);")); // the first I2C bus: Wire
+    CHECK(p.main_cpp.contains("{7, 0, hylink::BH1750, 0x23,"));
+
+    // the home switch wants a pull the pin does not have; STEP cannot be input only
+    c->buses[0].home_pull = Pull::Up;
+    CHECK(std::ranges::any_of(problems(*c), [](auto &s) { return s.contains("pull"); }));
+    c->buses[0].home_pull = Pull::None;
+    c->buses[0].step = 35;
+    CHECK(std::ranges::any_of(problems(*c), [](auto &s) { return s.contains("input only"); }));
+    c->buses[0].step = 2; // the LED's
+    CHECK(std::ranges::any_of(problems(*c), [](auto &s) { return s.contains("twice"); }));
+}

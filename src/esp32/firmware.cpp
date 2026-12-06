@@ -27,6 +27,8 @@ std::string sensor_kind(std::string_view type)
         return "hylink::BH1750";
     if (type == "sht31")
         return "hylink::SHT31";
+    if (type == "bmp180")
+        return "hylink::BMP180";
     return "hylink::MPU6050";
 }
 
@@ -77,7 +79,7 @@ Project generate(const Config &c)
         c.board, c.baud);
 
     std::vector<Channel> chans = channels(c);
-    std::vector<std::string> din, ain, tin, sensors, setup, set_cases;
+    std::vector<std::string> din, ain, tin, sensors, steppers, setup, set_cases;
     int ledc = 0;
     for (const Channel &ch : chans) {
         if (ch.pin < 0)
@@ -130,21 +132,85 @@ Project generate(const Config &c)
         if (ch.output)
             setup.push_back(std::format("hy_set({}, {}u);", ch.id, to_wire(c, ch, pin.initial)));
     }
-    for (std::size_t bi = 0; bi < c.buses.size(); ++bi) {
+    // the I2C buses on the two controllers, in config order
+    std::vector<int> wire_of(c.buses.size(), -1);
+    std::vector<std::string> wires;
+    for (std::size_t bi = 0, n = 0; bi < c.buses.size(); ++bi) {
         const BusConfig &bus = c.buses[bi];
-        setup.insert(setup.begin(),
-                     std::format("{}.begin({}, {}, {}); // {}", bi ? "Wire1" : "Wire", bus.sda,
-                                 bus.scl, bus.freq, bus.name));
+        if (bus.kind != "i2c")
+            continue;
+        wire_of[bi] = static_cast<int>(n);
+        wires.push_back(std::format("{}.begin({}, {}, {}); // {}", n ? "Wire1" : "Wire", bus.sda,
+                                    bus.scl, bus.freq, bus.name));
+        ++n;
     }
+    setup.insert(setup.begin(), wires.begin(), wires.end());
     for (const Channel &ch : chans)
         if (ch.field == 0) {
             const BusConfig &bus = c.buses[static_cast<std::size_t>(ch.bus)];
             const DeviceConfig &d = bus.devices[static_cast<std::size_t>(ch.device)];
             const SensorType *t = sensor_type(d.type);
             sensors.push_back(std::format("{{{}, {}, {}, 0x{:02X}, {}, 0, false, 0}}", ch.id,
-                                          ch.bus, sensor_kind(d.type),
-                                          d.addr < 0 ? t->addr : d.addr, period_us(d.rate_hz)));
+                                          wire_of[static_cast<std::size_t>(ch.bus)],
+                                          sensor_kind(d.type), d.addr < 0 ? t->addr : d.addr,
+                                          period_us(d.rate_hz)));
         }
+    // the steppers: a table row each, their inlets in hy_set, the home switch as a digital input
+    for (std::size_t bi = 0; bi < c.buses.size(); ++bi) {
+        const BusConfig &bus = c.buses[bi];
+        if (bus.kind != "stepper")
+            continue;
+        const std::size_t k = steppers.size();
+        const auto pin = [](int g) {
+            return g < 0 ? std::string("hylink::NO_PIN") : std::to_string(g);
+        };
+        int ch_pos = 0;
+        for (const Channel &ch : chans) {
+            if (ch.bus != static_cast<int>(bi) || ch.stepper == StepperPort::None)
+                continue;
+            const std::string comment = std::format(" // {}", ch.name);
+            switch (ch.stepper) {
+            case StepperPort::Target:
+                set_cases.push_back(std::format(
+                    "case {}: steppers[{}].target = (int32_t)v; break;{}", ch.id, k, comment));
+                break;
+            case StepperPort::Speed:
+                set_cases.push_back(std::format("case {}: steppers[{}].vmax = (float)v; break;{}",
+                                                ch.id, k, comment));
+                break;
+            case StepperPort::Enable:
+                set_cases.push_back(
+                    std::format("case {}: hylink::stepper_enable(steppers[{}], v != 0); break;{}",
+                                ch.id, k, comment));
+                break;
+            case StepperPort::Zero:
+                set_cases.push_back(
+                    std::format("case {}: steppers[{}].zero = true; break;{}", ch.id, k, comment));
+                break;
+            case StepperPort::Position:
+                ch_pos = ch.id;
+                break;
+            case StepperPort::Home:
+                setup.push_back(std::format("pinMode({}, {});{}", bus.home,
+                                            bus.home_pull == Pull::Up     ? "INPUT_PULLUP"
+                                            : bus.home_pull == Pull::Down ? "INPUT_PULLDOWN"
+                                                                          : "INPUT",
+                                            comment));
+                din.push_back(std::format("{{{}, {}, {}, 5, 0, 0, 0}}", ch.id, bus.home,
+                                          bus.home_low ? "true" : "false"));
+                break;
+            case StepperPort::None:
+                break;
+            }
+        }
+        steppers.push_back(
+            std::format("{{{}, {}, {}, {}, {}, {}, {}, {}, {}, {:.4f}f, {:.4f}f, 0, 0, {}, false}}",
+                        bus.step, bus.dir, pin(bus.en), pin(bus.home),
+                        bus.dir_invert ? "true" : "false", bus.en_high ? "true" : "false",
+                        bus.home_low ? "true" : "false", ch_pos, period_us(bus.rate_hz),
+                        bus.max_speed, bus.accel, bus.en < 0 || bus.enabled ? "true" : "false"));
+        setup.push_back(std::format("hylink::stepper_begin(steppers[{}]); // {}", k, bus.name));
+    }
 
     std::string m;
     m += std::format("// Generated by Hydridae from an `esp32` node: do not edit.\n"
@@ -155,6 +221,7 @@ Project generate(const Config &c)
     m += table("AnalogIn", "ain", ain);
     m += table("TouchIn", "tin", tin);
     m += table("Sensor", "sensors", sensors);
+    m += table("Stepper", "steppers", steppers);
     m += "\nstatic void hy_set(uint8_t ch, uint32_t v)\n{\n    switch (ch) {\n";
     for (const std::string &s : set_cases)
         m += "    " + s + "\n";
@@ -162,9 +229,10 @@ Project generate(const Config &c)
     for (const std::string &s : setup)
         m += "    " + s + "\n";
     m += "}\n\n";
-    m += std::format("static hylink::Firmware fw = {{{}u, 0x{:08X}u, {}, din, din_n, ain, ain_n, "
-                     "tin, tin_n, sensors, sensors_n, hy_setup, hy_set}};\n\n",
-                     c.baud, config_hash(c), chans.size());
+    m +=
+        std::format("static hylink::Firmware fw = {{{}u, 0x{:08X}u, {}, din, din_n, ain, ain_n, "
+                    "tin, tin_n, sensors, sensors_n, steppers, steppers_n, hy_setup, hy_set}};\n\n",
+                    c.baud, config_hash(c), chans.size());
     m += "void setup() { hylink::run_setup(fw); }\nvoid loop() { hylink::run_loop(fw); }\n";
     p.main_cpp = std::move(m);
     return p;

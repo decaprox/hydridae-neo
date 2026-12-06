@@ -424,14 +424,17 @@ public:
     {
         if (inlet >= inlets_.size())
             return;
-        const auto x = v.as_f64();
+        const esp32::Channel &ch = channels_[inlets_[inlet]];
+        auto x = v.as_f64();
+        if (ch.stepper == esp32::StepperPort::Zero)
+            x = 1; // a bang, whatever it carries
         if (!x) {
-            ctx.error(std::format("{}: a number expected", channels_[inlets_[inlet]].name));
+            ctx.error(std::format("{}: a number expected", ch.name));
             return;
         }
-        const esp32::Channel &ch = channels_[inlets_[inlet]];
         const std::uint32_t raw = esp32::to_wire(cfg_, ch, *x);
-        last_[ch.id] = raw;
+        if (ch.stepper != esp32::StepperPort::Zero) // an event, not a state to send again
+            last_[ch.id] = raw;
         if (board_ == BoardState::Ready)
             push({{ch.id, raw}});
     }
@@ -581,7 +584,8 @@ private:
                 const esp32::Channel &ch = channels_[s.ch];
                 const double v = esp32::from_wire(cfg_, ch, s.raw);
                 const bool whole =
-                    ch.mode == esp32::Mode::In || ch.mode == esp32::Mode::Touch ||
+                    ch.stepper != esp32::StepperPort::None || ch.mode == esp32::Mode::In ||
+                    ch.mode == esp32::Mode::Touch ||
                     (ch.mode == esp32::Mode::Adc &&
                      cfg_.pins[static_cast<std::size_t>(ch.pin)].units == esp32::Units::Raw);
                 ctx.emit(static_cast<std::size_t>(outlet_of_[s.ch]),
@@ -632,6 +636,17 @@ std::string text_of(const Value &v)
 PortType port_type(const esp32::Channel &ch, const Config &c)
 {
     using esp32::Mode;
+    using SP = esp32::StepperPort;
+    switch (ch.stepper) {
+    case SP::None:
+        break;
+    case SP::Speed:
+        return PortType::Number;
+    case SP::Zero:
+        return PortType::Any;
+    default:
+        return PortType::Int;
+    }
     switch (ch.mode) {
     case Mode::In:
     case Mode::Out:
@@ -649,6 +664,29 @@ PortType port_type(const esp32::Channel &ch, const Config &c)
 std::string port_doc(const esp32::Channel &ch, const Config &c)
 {
     using esp32::Mode;
+    if (ch.stepper != esp32::StepperPort::None) {
+        const auto &b = c.buses[static_cast<std::size_t>(ch.bus)];
+        switch (ch.stepper) {
+        case esp32::StepperPort::Target:
+            return std::format("stepper (STEP {}, DIR {}): the position to go to, steps", b.step,
+                               b.dir);
+        case esp32::StepperPort::Speed:
+            return std::format("stepper: top speed, steps/s (at boot {})", b.max_speed);
+        case esp32::StepperPort::Enable:
+            return std::format("stepper: the driver on 1 / off 0 (EN GPIO {})", b.en);
+        case esp32::StepperPort::Zero:
+            return "stepper: anything: the position here becomes 0";
+        case esp32::StepperPort::Position:
+            return std::format("stepper: where it is, steps ({} Hz while moving)", b.rate_hz);
+        case esp32::StepperPort::Home:
+            return std::format("stepper: the home switch (GPIO {}), 1 closed; going down onto it "
+                               "stops there and makes the position 0",
+                               b.home);
+        case esp32::StepperPort::None:
+            break;
+        }
+        return {};
+    }
     if (ch.pin < 0) {
         const auto &d =
             c.buses[static_cast<std::size_t>(ch.bus)].devices[static_cast<std::size_t>(ch.device)];
@@ -700,8 +738,8 @@ void register_nodes(Registry &registry)
     NodeDoc doc("esp32", "device",
                 "An ESP32 on a serial port with a firmware made here: a middle click opens the "
                 "firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C "
-                "sensors) and flashes the board through PlatformIO. Inlets are the board's "
-                "outputs, outlets its inputs and sensor readings.");
+                "sensors; stepper drivers) and flashes the board through PlatformIO. Inlets "
+                "are the board's outputs, outlets its inputs and sensor readings.");
     doc.args = "[port]";
     registry.add(std::move(doc),
                  [](std::span<const Value> args,

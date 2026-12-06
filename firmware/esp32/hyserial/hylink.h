@@ -190,6 +190,92 @@ private:
     bool overflow_ = false;
 };
 
+/// BMP180: temperature (°C) and pressure (Pa) from the raw readings and the calibration EEPROM
+/// (AC1 AC2 AC3 AC4 AC5 AC6 B1 B2 MB MC MD, as read from 0xAA), as the datasheet computes them.
+inline void bmp180_compute(const int16_t cal[11], int32_t ut, int32_t up, int oss, float &t_c,
+                           float &p_pa)
+{
+    const int32_t ac1 = cal[0], ac2 = cal[1], ac3 = cal[2];
+    const uint32_t ac4 = (uint16_t)cal[3];
+    const int32_t ac5 = (uint16_t)cal[4], ac6 = (uint16_t)cal[5];
+    const int32_t b1 = cal[6], b2 = cal[7], mc = cal[9], md = cal[10];
+    int32_t x1 = ((ut - ac6) * ac5) >> 15;
+    int32_t x2 = x1 + md == 0 ? 0 : (mc * 2048) / (x1 + md);
+    const int32_t b5 = x1 + x2;
+    t_c = (float)((b5 + 8) >> 4) / 10.0f;
+    const int32_t b6 = b5 - 4000;
+    x1 = (b2 * ((b6 * b6) >> 12)) >> 11;
+    x2 = (ac2 * b6) >> 11;
+    int32_t x3 = x1 + x2;
+    const int32_t b3 = ((((ac1 * 4) + x3) << oss) + 2) / 4;
+    x1 = (ac3 * b6) >> 13;
+    x2 = (b1 * ((b6 * b6) >> 12)) >> 16;
+    x3 = ((x1 + x2) + 2) >> 2;
+    const uint32_t b4 = (ac4 * (uint32_t)(x3 + 32768)) >> 15;
+    const uint32_t b7 = ((uint32_t)up - (uint32_t)b3) * (uint32_t)(50000 >> oss);
+    if (b4 == 0) {
+        p_pa = 0;
+        return;
+    }
+    int32_t p = b7 < 0x80000000u ? (int32_t)((b7 * 2) / b4) : (int32_t)((b7 / b4) * 2);
+    x1 = (p >> 8) * (p >> 8);
+    x1 = (x1 * 3038) >> 16;
+    x2 = (-7357 * p) >> 16;
+    p += (x1 + x2 + 3791) >> 4;
+    p_pa = (float)p;
+}
+
+/// A stepper's motion, advanced one tick at a time: a trapezoid towards the target, braking in
+/// time to stop on it.
+struct Motion
+{
+    float v = 0;   // steps/s, signed
+    float acc = 0; // the fraction of a step done
+};
+
+/// One tick of `dt` seconds with `to_go` = target - position. Returns the step to make: -1, 0 or
+/// +1. accel 0: no ramps.
+inline int motion_tick(Motion &m, int32_t to_go, float vmax, float accel, float dt)
+{
+    if (to_go == 0 && (accel <= 0 || m.v * m.v <= 2 * accel)) { // there (or less than a step off)
+        m.v = 0;
+        m.acc = 0;
+        return 0;
+    }
+    const float want = to_go > 0 ? 1.0f : to_go < 0 ? -1.0f : 0.0f;
+    if (accel <= 0) {
+        m.v = want * vmax;
+    } else {
+        const float dv = accel * dt;
+        const float stop = m.v * m.v / (2 * accel); // steps to stop in
+        const bool away = m.v * want < 0 || want == 0;
+        const float dist = (float)(to_go < 0 ? -(int64_t)to_go : to_go);
+        if (m.v != 0 && (away || dist <= stop + 0.5f || (m.v > 0 ? m.v : -m.v) > vmax)) {
+            // brake (towards 0, not past it)
+            if (m.v > 0)
+                m.v = m.v > dv ? m.v - dv : 0;
+            else
+                m.v = -m.v > dv ? m.v + dv : 0;
+            // a slow crawl at the end: at least the speed one tick of acceleration gives
+            if (!away && m.v == 0 && want != 0)
+                m.v = want * dv;
+        } else {
+            m.v += want * dv;
+            if (m.v > vmax)
+                m.v = vmax;
+            if (m.v < -vmax)
+                m.v = -vmax;
+        }
+    }
+    m.acc += (m.v > 0 ? m.v : -m.v) * dt;
+    if (m.acc < 1)
+        return 0;
+    m.acc -= 1;
+    if (to_go == 0) // braking late (the target jumped onto it): never past it
+        return 0;
+    return m.v > 0 ? 1 : -1;
+}
+
 /// Reads the {ch, varint} pairs of a SET body.
 template <class F>
 inline bool each_sample(const uint8_t *p, size_t n, F &&f)
@@ -218,6 +304,7 @@ inline bool each_sample(const uint8_t *p, size_t n, F &&f)
 #ifdef ARDUINO
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_timer.h>
 
 namespace hylink {
 
@@ -246,7 +333,7 @@ struct TouchIn
     uint32_t next_us;
 };
 
-enum SensorKind : uint8_t { BH1750, SHT31, MPU6050 };
+enum SensorKind : uint8_t { BH1750, SHT31, MPU6050, BMP180 };
 struct Sensor
 {
     uint8_t ch; // the first of its channels
@@ -257,6 +344,35 @@ struct Sensor
     uint32_t next_us;
     bool ok;
     uint32_t complained_ms;
+    // a reading in several steps (BMP180: start a conversion, come back when it is done)
+    uint8_t phase;
+    uint32_t started_us;
+    int32_t raw;
+    int16_t cal[11];
+};
+
+constexpr uint8_t NO_PIN = 0xFF;
+constexpr uint32_t STEP_TICK_US = 50;
+
+/// A STEP/DIR stepper driver. The timer task makes the steps; the loop sets the target and
+/// reports the position.
+struct Stepper
+{
+    uint8_t step, dir, en, home; // NO_PIN: none
+    bool dir_invert, en_high, home_low;
+    uint8_t ch_position;
+    uint32_t period_us; // position reports
+    volatile float vmax;
+    float accel;
+    volatile int32_t target, pos;
+    volatile bool enabled, zero;
+    // the timer task's
+    Motion m;
+    int8_t dirstate;
+    // the loop's
+    uint32_t next_us;
+    int32_t sent;
+    bool sent_any;
 };
 
 struct Firmware
@@ -271,6 +387,8 @@ struct Firmware
     size_t tin_n;
     Sensor *sensors;
     size_t sensors_n;
+    Stepper *steppers;
+    size_t steppers_n;
     void (*setup)();                     // pin modes, buses, initial outputs
     void (*set)(uint8_t ch, uint32_t v); // a SET sample
 };
@@ -356,12 +474,27 @@ inline bool sensor_init(Sensor &s)
         const uint8_t wake[2] = {0x6B, 0x00};
         return i2c_write(w, s.addr, wake, 2);
     }
+    case BMP180: {
+        const uint8_t id_reg = 0xD0, cal_reg = 0xAA;
+        uint8_t id = 0, b[22];
+        if (!i2c_write(w, s.addr, &id_reg, 1) || !i2c_read(w, s.addr, &id, 1) || id != 0x55)
+            return false;
+        if (!i2c_write(w, s.addr, &cal_reg, 1) || !i2c_read(w, s.addr, b, 22))
+            return false;
+        for (int i = 0; i < 11; ++i)
+            s.cal[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]);
+        s.phase = 0;
+        return true;
+    }
     }
     return false;
 }
 
-/// Reads its fields into `out`; the number of fields, 0 on failure.
-inline int sensor_read(Sensor &s, float *out)
+constexpr int BMP180_OSS = 3; // ultra high resolution: 25.5 ms a pressure conversion
+
+/// Reads its fields into `out`; the number of fields, 0 on failure, -1 when it is not done yet
+/// (s.next_us says when to come back).
+inline int sensor_read(Sensor &s, float *out, uint32_t now_us)
 {
     TwoWire &w = bus_of(s.bus);
     switch (s.kind) {
@@ -397,8 +530,134 @@ inline int sensor_read(Sensor &s, float *out)
         out[5] = at(12) / 131.0f;
         return 6;
     }
+    case BMP180: {
+        const uint8_t data = 0xF6;
+        switch (s.phase) {
+        case 0: { // start the temperature
+            const uint8_t cmd[2] = {0xF4, 0x2E};
+            if (!i2c_write(w, s.addr, cmd, 2))
+                return 0;
+            s.started_us = now_us;
+            s.phase = 1;
+            s.next_us = now_us + 5000;
+            return -1;
+        }
+        case 1: { // read it, start the pressure
+            uint8_t b[2];
+            if (!i2c_write(w, s.addr, &data, 1) || !i2c_read(w, s.addr, b, 2)) {
+                s.phase = 0;
+                return 0;
+            }
+            s.raw = (b[0] << 8) | b[1];
+            const uint8_t cmd[2] = {0xF4, (uint8_t)(0x34 + (BMP180_OSS << 6))};
+            if (!i2c_write(w, s.addr, cmd, 2)) {
+                s.phase = 0;
+                return 0;
+            }
+            s.phase = 2;
+            s.next_us = now_us + 26000;
+            return -1;
+        }
+        default: { // read the pressure
+            s.phase = 0;
+            uint8_t b[3];
+            if (!i2c_write(w, s.addr, &data, 1) || !i2c_read(w, s.addr, b, 3))
+                return 0;
+            const int32_t up = (((int32_t)b[0] << 16) | (b[1] << 8) | b[2]) >> (8 - BMP180_OSS);
+            float t, p;
+            bmp180_compute(s.cal, s.raw, up, BMP180_OSS, t, p);
+            out[0] = t;
+            out[1] = p / 100.0f; // hPa
+            return 2;
+        }
+        }
+    }
     }
     return 0;
+}
+
+// ------------------------------------------------------------------------------ steppers
+
+static Stepper *the_steppers = nullptr;
+static size_t the_steppers_n = 0;
+
+inline void stepper_enable(Stepper &s, bool on)
+{
+    s.enabled = on;
+    if (s.en != NO_PIN)
+        digitalWrite(s.en, on == s.en_high ? HIGH : LOW);
+}
+
+inline bool stepper_at_home(const Stepper &s)
+{
+    return s.home != NO_PIN && (digitalRead(s.home) == LOW) == s.home_low;
+}
+
+/// The pins and the state at boot (from hy_setup, after the table is filled).
+inline void stepper_begin(Stepper &s)
+{
+    pinMode(s.step, OUTPUT);
+    digitalWrite(s.step, LOW);
+    pinMode(s.dir, OUTPUT);
+    s.dirstate = 1;
+    digitalWrite(s.dir, s.dir_invert ? LOW : HIGH);
+    if (s.en != NO_PIN)
+        pinMode(s.en, OUTPUT);
+    stepper_enable(s, s.enabled);
+}
+
+/// The timer task: one tick of every stepper.
+inline void stepper_tick(void *)
+{
+    const float dt = STEP_TICK_US / 1e6f;
+    for (size_t i = 0; i < the_steppers_n; ++i) {
+        Stepper &s = the_steppers[i];
+        if (s.zero) {
+            s.zero = false;
+            s.pos = 0;
+            s.target = 0;
+            s.m = Motion{};
+        }
+        if (!s.enabled) {
+            s.m = Motion{};
+            continue;
+        }
+        int32_t to_go = s.target - s.pos;
+        // the home switch: no further down; reaching it going down makes it 0
+        if (to_go < 0 && stepper_at_home(s)) {
+            s.pos = 0;
+            if (s.target < 0)
+                s.target = 0;
+            s.m = Motion{};
+            continue;
+        }
+        const int st = motion_tick(s.m, to_go, s.vmax, s.accel, dt);
+        if (!st)
+            continue;
+        if (st != s.dirstate) {
+            s.dirstate = (int8_t)st;
+            digitalWrite(s.dir, (st > 0) != s.dir_invert ? HIGH : LOW);
+            delayMicroseconds(1); // DIR setup time (DRV8825: 650 ns)
+        }
+        digitalWrite(s.step, HIGH);
+        delayMicroseconds(2); // STEP high time (DRV8825: 1.9 µs)
+        digitalWrite(s.step, LOW);
+        s.pos = s.pos + st;
+    }
+}
+
+inline void steppers_start(Stepper *st, size_t n)
+{
+    the_steppers = st;
+    the_steppers_n = n;
+    if (!n)
+        return;
+    esp_timer_create_args_t args = {};
+    args.callback = stepper_tick;
+    args.name = "hylink-steps";
+    esp_timer_handle_t t;
+    if (esp_timer_create(&args, &t) == ESP_OK)
+        esp_timer_start_periodic(t, STEP_TICK_US);
 }
 
 // ------------------------------------------------------------------------------ the loop
@@ -439,6 +698,12 @@ inline void send_all(Firmware &fw)
         v.sample(fw.ain[i].ch, analog(fw.ain[i]));
     for (size_t i = 0; i < fw.tin_n; ++i)
         v.sample(fw.tin[i].ch, touchRead(fw.tin[i].gpio));
+    for (size_t i = 0; i < fw.steppers_n; ++i) {
+        Stepper &s = fw.steppers[i];
+        s.sent = s.pos;
+        s.sent_any = true;
+        v.sample(s.ch_position, (uint32_t)s.sent);
+    }
     v.flush();
 }
 
@@ -455,6 +720,7 @@ inline void run_setup(Firmware &fw)
     }
     for (size_t i = 0; i < fw.sensors_n; ++i)
         fw.sensors[i].ok = sensor_init(fw.sensors[i]);
+    steppers_start(fw.steppers, fw.steppers_n);
     const uint8_t zero = 0; // ends whatever the boot ROM left on the line
     Serial.write(&zero, 1);
     send_info(fw);
@@ -500,17 +766,36 @@ inline void run_loop(Firmware &fw)
             v.sample(t.ch, touchRead(t.gpio));
         }
     }
+    for (size_t i = 0; i < fw.steppers_n; ++i) {
+        Stepper &s = fw.steppers[i];
+        if ((int32_t)(now_us - s.next_us) < 0)
+            continue;
+        s.next_us = now_us + s.period_us;
+        const int32_t p = s.pos;
+        if (s.sent_any && p == s.sent)
+            continue;
+        s.sent = p;
+        s.sent_any = true;
+        v.sample(s.ch_position, (uint32_t)p);
+    }
     v.flush();
     Frame f(T_FLOATS, serial_write);
     for (size_t i = 0; i < fw.sensors_n; ++i) {
         Sensor &s = fw.sensors[i];
         if ((int32_t)(now_us - s.next_us) < 0)
             continue;
+        if (s.phase == 0)
+            s.started_us = now_us;
         s.next_us = now_us + s.period_us;
         float out[8];
-        const int n = s.ok || (s.ok = sensor_init(s)) ? sensor_read(s, out) : 0;
+        const int n = s.ok || (s.ok = sensor_init(s)) ? sensor_read(s, out, now_us) : 0;
+        if (n < 0) // in progress: sensor_read set next_us
+            continue;
+        if (n > 0 && (int32_t)(s.started_us + s.period_us - now_us) > 0)
+            s.next_us = s.started_us + s.period_us; // the period from the start of the reading
         if (n == 0) {
             s.ok = false;
+            s.phase = 0;
             if (now_ms - s.complained_ms > 5000 || s.complained_ms == 0) {
                 s.complained_ms = now_ms | 1;
                 char msg[48];
