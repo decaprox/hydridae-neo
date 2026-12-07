@@ -1,5 +1,6 @@
 // Every widget kind painted with a state: not blank, and the state shows in the pixels.
 #include <QBuffer>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QPainter>
 #include <QtTest/QtTest>
@@ -404,6 +405,40 @@ private Q_SLOTS:
         Attrs t;
         t["trigger"] = Value::from(0.5);
         QVERIFY(lit(drawn, paint(widget("scope", t), &wave, {300, 200})) > 100);
+    }
+
+    void a_dense_chart_keeps_its_spikes_and_draws_fast()
+    {
+        // 20000 points of noise in 300 pixels, one sample far up: the min/max of each column
+        // keeps it; a frame of them is a few ms (stroked as one path it was ~400 ms)
+        std::vector<double> t(20000), v(20000);
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            t[i] = static_cast<double>(i) / 100.0;
+            v[i] = 0.1 + 0.4 * static_cast<double>((i * 7919) % 13) / 13.0;
+        }
+        v[12345] = 0.9;
+        const Value series =
+            Value::list({Value::list({Value::array(Array::f64(t)), Value::array(Array::f64(v))})});
+        Attrs range;
+        range["min"] = Value::from(0.0);
+        range["max"] = Value::from(1.0);
+        paint(widget("chart", range), &series, {300, 150}); // fonts and caches warm
+        QElapsedTimer clock;
+        clock.start();
+        const QImage img = paint(widget("chart", range), &series, {300, 150});
+        QVERIFY2(clock.elapsed() < 100, qPrintable(QString::number(clock.elapsed())));
+        const Rgba col = Look::dark().series[0];
+        int top = img.height();
+        for (int y = 0; y < img.height() && top == img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (std::abs(c.red() - col.r) < 40 && std::abs(c.green() - col.g) < 40 &&
+                    std::abs(c.blue() - col.b) < 40) {
+                    top = y;
+                    break;
+                }
+            }
+        QVERIFY2(top < img.height() / 3, qPrintable(QString::number(top))); // the spike is there
     }
 
     void the_lines_of_chart_series_are_solid()

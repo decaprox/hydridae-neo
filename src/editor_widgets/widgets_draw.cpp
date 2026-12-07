@@ -520,6 +520,46 @@ QString tick_label(double v, const AxisTicks &t)
     return s + t.prefix;
 }
 
+// The points of a series on the screen, at most two a pixel column: its lowest and its highest
+// in the order they came (a column's samples beyond those draw nothing the eye can tell).
+template <class ToScreen>
+std::vector<QPointF> column_extremes(const std::vector<std::pair<double, double>> &s,
+                                     ToScreen to_screen)
+{
+    std::vector<QPointF> out;
+    out.reserve(std::min<std::size_t>(s.size(), 4096));
+    bool open = false;
+    double col = 0;
+    QPointF lo, hi;
+    const auto close = [&] {
+        if (!open)
+            return;
+        const bool lo_first = lo.x() <= hi.x();
+        out.push_back(lo_first ? lo : hi);
+        if (lo != hi)
+            out.push_back(lo_first ? hi : lo);
+    };
+    for (const auto &[x, y] : s) {
+        const QPointF pt = to_screen(x, y);
+        if (!std::isfinite(pt.x()) || !std::isfinite(pt.y()))
+            continue;
+        const double c = std::floor(pt.x());
+        if (!open || c != col) {
+            close();
+            open = true;
+            col = c;
+            lo = hi = pt;
+            continue;
+        }
+        if (pt.y() < lo.y())
+            lo = pt;
+        if (pt.y() > hi.y())
+            hi = pt;
+    }
+    close();
+    return out;
+}
+
 // Axes with value labels, a grid, and the series; `time_axis`: the x axis counts seconds back
 // from now (a strip chart), else it shows the x range.
 void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>> &series,
@@ -612,19 +652,28 @@ void draw_lines(Ctx &c, const std::vector<std::vector<std::pair<double, double>>
             ++k;
             continue;
         }
-        QPainterPath path;
-        bool first = true;
-        for (const auto &[x, y] : s) {
-            // not pressed onto the edges: a value off the scale leaves the plot (the clip cuts
-            // it) instead of drawing a level line that is not there (owner, 2026-12-04)
-            const QPointF pt(plot.left() + (x - x0) / (x1 - x0) * plot.width(),
-                             plot.bottom() - (y - y0) / (y1 - y0) * plot.height());
-            first ? path.moveTo(pt) : path.lineTo(pt);
-            first = false;
-        }
+        // not pressed onto the edges: a value off the scale leaves the plot (the clip cuts it)
+        // instead of drawing a level line that is not there (owner, 2026-12-04)
+        const auto pts = column_extremes(s, [&](double x, double y) {
+            return QPointF(plot.left() + (x - x0) / (x1 - x0) * plot.width(),
+                           plot.bottom() - (y - y0) / (y1 - y0) * plot.height());
+        });
+        // Separate segments, not one path: a wide antialiased path of dense data is stroked
+        // as a whole (its joins, then a fill of an outline crossing itself), 50..400 ms a frame
+        // at a few thousand points; the segments take ~2 ms and look the same. Round caps
+        // close the joins where the points are sparse; dense, a column apart, flat ones do.
+        std::vector<QLineF> segs;
+        segs.reserve(pts.size());
+        for (std::size_t i = 1; i < pts.size(); ++i)
+            segs.emplace_back(pts[i - 1], pts[i]);
+        const bool dense = static_cast<double>(pts.size()) > plot.width();
         c.p.setBrush(Qt::NoBrush);
-        c.p.setPen(QPen(series_ink(c, k), normal, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        c.p.drawPath(path);
+        c.p.setPen(QPen(series_ink(c, k), normal, Qt::SolidLine, dense ? Qt::FlatCap : Qt::RoundCap,
+                        Qt::RoundJoin));
+        if (pts.size() == 1)
+            c.p.drawPoint(pts.front());
+        else
+            c.p.drawLines(segs.data(), static_cast<int>(segs.size()));
         ++k;
     }
     c.p.restore();
