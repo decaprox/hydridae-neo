@@ -8,11 +8,13 @@
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "hy/editor_widgets/drawing.hpp"
@@ -240,11 +242,12 @@ ModePill::ModePill(QWidget *parent)
 {
     setObjectName(QStringLiteral("modepill"));
     setFixedSize(sizeHint());
+    setMouseTracking(true); // the tooltip follows the part under the mouse
 }
 
 QSize ModePill::sizeHint() const
 {
-    return {px(156), px(30)};
+    return {px(184), px(30)};
 }
 
 void ModePill::set_look(const Look &look)
@@ -276,6 +279,14 @@ void ModePill::set_run(bool run)
     update();
 }
 
+void ModePill::set_presets_open(bool open)
+{
+    if (presets_open_ == open)
+        return;
+    presets_open_ = open;
+    update();
+}
+
 void ModePill::set_run_enabled(bool enabled)
 {
     if (run_enabled_ == enabled)
@@ -293,6 +304,8 @@ QRect ModePill::part_rect(Part part) const
         return {px(64), px(4), px(60), px(22)};
     case Part::Run:
         return {px(124), px(4), px(28), px(22)};
+    case Part::Presets:
+        return {px(152), px(4), px(28), px(22)};
     }
     return {};
 }
@@ -316,20 +329,48 @@ void ModePill::paintEvent(QPaintEvent *)
         p.drawText(part_rect(part), Qt::AlignCenter,
                    part == Part::Patch ? QStringLiteral("Patch") : QStringLiteral("Panel"));
     }
-    // the run button: an outline triangle; in run mode a filled one on the active fill
-    const QRect run = part_rect(Part::Run);
-    if (run_)
-        p.fillRect(run, qc(look_.hover));
-    const QColor ink = qc(!run_enabled_ ? look_.dim : look_.text);
-    const QPointF c = QRectF(run).center();
-    const double s = scale_;
-    const QPolygonF tri(
-        {{c.x() - 3 * s, c.y() - 5 * s}, {c.x() - 3 * s, c.y() + 5 * s}, {c.x() + 5 * s, c.y()}});
+    // the lock button: a padlock, open while the canvas can be edited; locked: closed, the body
+    // filled, on the active fill
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(ink, static_cast<qreal>(editor::line_normal), Qt::SolidLine, Qt::FlatCap,
-                  Qt::MiterJoin));
-    p.setBrush(run_ ? QBrush(qc(look_.selection)) : QBrush(Qt::NoBrush));
-    p.drawPolygon(tri);
+    const double s = scale_;
+    const QPen pen(qc(!run_enabled_ ? look_.dim : look_.text),
+                   static_cast<qreal>(editor::line_normal) * s, Qt::SolidLine, Qt::FlatCap,
+                   Qt::MiterJoin);
+    {
+        const QRect lock = part_rect(Part::Run);
+        if (run_)
+            p.fillRect(lock, qc(look_.hover));
+        const QPointF c = QRectF(lock).center();
+        const QRectF body(c.x() - 5 * s, c.y() - 1 * s, 10 * s, 7 * s);
+        p.setPen(pen);
+        p.setBrush(run_ ? QBrush(qc(look_.selection)) : QBrush(Qt::NoBrush));
+        p.drawRect(body);
+        // the shackle: an arch over the body; open, it is lifted and its right leg is free
+        const double lift = run_ ? 0 : 3 * s;
+        const QRectF arch(c.x() - 3.5 * s, c.y() - 7 * s - lift, 7 * s, 7 * s);
+        QPainterPath shackle;
+        shackle.moveTo(arch.left(), body.top());
+        shackle.lineTo(arch.left(), arch.center().y());
+        shackle.arcTo(arch, 180, -180);
+        shackle.lineTo(arch.right(), run_ ? body.top() : arch.center().y() + 1.5 * s);
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(shackle);
+    }
+    // the presets button: three sliders
+    {
+        const QRect pr = part_rect(Part::Presets);
+        if (presets_open_)
+            p.fillRect(pr, qc(look_.hover));
+        const QPointF c = QRectF(pr).center();
+        p.setPen(QPen(qc(look_.text), static_cast<qreal>(editor::line_normal) * s));
+        const double knob[3] = {-2.5, 2.5, -0.5};
+        for (int i = 0; i < 3; ++i) {
+            const double y = c.y() + (i - 1) * 4 * s;
+            p.drawLine(QPointF(c.x() - 6 * s, y), QPointF(c.x() + 6 * s, y));
+            p.fillRect(QRectF(c.x() + knob[i] * s - 1.5 * s, y - 1.5 * s, 3 * s, 3 * s),
+                       qc(look_.text));
+        }
+    }
 }
 
 void ModePill::mousePressEvent(QMouseEvent *e)
@@ -343,6 +384,28 @@ void ModePill::mousePressEvent(QMouseEvent *e)
         Q_EMIT panel_clicked();
     else if (part_rect(Part::Run).contains(at) && run_enabled_)
         Q_EMIT run_clicked();
+    else if (part_rect(Part::Presets).contains(at))
+        Q_EMIT presets_clicked();
+}
+
+bool ModePill::event(QEvent *e)
+{
+    if (e->type() == QEvent::ToolTip) {
+        const QPoint at = static_cast<QHelpEvent *>(e)->pos();
+        QString tip;
+        if (part_rect(Part::Run).contains(at))
+            tip = run_ ? QStringLiteral("Locked: widgets work, the patch cannot be edited "
+                                        "(click or Ctrl+E to unlock)")
+                       : QStringLiteral("Lock the canvas (Ctrl+E)");
+        else if (part_rect(Part::Presets).contains(at))
+            tip = QStringLiteral("Presets (Ctrl+1…9 recall, Ctrl+Shift+1…9 store)");
+        if (tip.isEmpty())
+            QToolTip::hideText();
+        else
+            QToolTip::showText(static_cast<QHelpEvent *>(e)->globalPos(), tip, this);
+        return true;
+    }
+    return QWidget::event(e);
 }
 
 // ------------------------------------------------------------------ CrumbBar
@@ -479,6 +542,86 @@ void LogMark::paintEvent(QPaintEvent *)
         p.fillPath(r.path, r.ink);
 }
 
+// ------------------------------------------------------------------ HostMark
+
+HostMark::HostMark(QWidget *parent)
+    : QWidget(parent)
+{
+    setObjectName(QStringLiteral("hostmark"));
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    setAttribute(Qt::WA_NoSystemBackground, true);
+}
+
+QString HostMark::host_of(const QString &address)
+{
+    QString a = address.trimmed();
+    if (const qsizetype scheme = a.indexOf(QStringLiteral("://")); scheme >= 0)
+        a = a.mid(scheme + 3);
+    if (const qsizetype slash = a.indexOf(QLatin1Char('/')); slash >= 0)
+        a = a.left(slash);
+    if (a.startsWith(QLatin1Char('['))) { // [v6]:port
+        const qsizetype close = a.indexOf(QLatin1Char(']'));
+        return close > 0 ? a.mid(1, close - 1) : a.mid(1);
+    }
+    if (a.count(QLatin1Char(':')) == 1) // host:port; a bare v6 address keeps its colons
+        a = a.left(a.indexOf(QLatin1Char(':')));
+    return a;
+}
+
+QFont HostMark::font() const
+{
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    f.setPixelSize(std::max(6, px(12)));
+    return f;
+}
+
+QSize HostMark::sizeHint() const
+{
+    return {QFontMetrics(font()).horizontalAdvance(host_) + px(8), px(30)};
+}
+
+void HostMark::set_look(const Look &look)
+{
+    look_ = look;
+    update();
+}
+
+void HostMark::set_scale(double scale)
+{
+    scale_ = scale;
+    updateGeometry();
+    update();
+}
+
+void HostMark::set_host(const QString &host)
+{
+    if (host_ == host)
+        return;
+    host_ = host;
+    setToolTip(host);
+    updateGeometry();
+    update();
+}
+
+void HostMark::paintEvent(QPaintEvent *)
+{
+    if (host_.isEmpty())
+        return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QFont f = font();
+    const QFontMetrics fm(f);
+    const QString text = fm.elidedText(host_, Qt::ElideMiddle, width() - px(4));
+    const int x = width() - px(4) - fm.horizontalAdvance(text);
+    const int base = (height() + fm.ascent() - fm.descent()) / 2;
+    QPainterPath path;
+    path.addText(QPointF(x, base), f, text);
+    // a halo of the canvas colour first, so that the name reads over the grid
+    p.strokePath(path,
+                 QPen(qc(look_.bg), 3.0 * scale_, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.fillPath(path, qc(look_.weak));
+}
+
 // ------------------------------------------------------------------ Shell
 
 Shell::Shell(QWidget *parent)
@@ -488,7 +631,11 @@ Shell::Shell(QWidget *parent)
     , pill_(new ModePill(this))
     , crumbs_(new CrumbBar(this))
     , log_(new LogMark(this))
+    , host_(new HostMark(this))
+    , corner_(new QWidget(this))
 {
+    corner_->setObjectName(QStringLiteral("hotcorner"));
+    corner_->setAttribute(Qt::WA_NoSystemBackground, true);
     setObjectName(QStringLiteral("shell"));
     // a press anywhere in a floating window raises it
     qApp->installEventFilter(this);
@@ -509,6 +656,7 @@ void Shell::set_look(const Look &look)
     pill_->set_look(look);
     crumbs_->set_look(look);
     log_->set_look(look);
+    host_->set_look(look);
 }
 
 void Shell::set_scale(double scale)
@@ -517,6 +665,7 @@ void Shell::set_scale(double scale)
     button_->set_scale(scale);
     pill_->set_scale(scale);
     log_->set_scale(scale);
+    host_->set_scale(scale);
     for (FloatingWindow *w : windows_)
         w->set_scale(scale);
     layout_children();
@@ -551,6 +700,15 @@ void Shell::set_crumbs(const QStringList &names)
     layout_children();
 }
 
+void Shell::set_host(const QString &address)
+{
+    const QString host = HostMark::host_of(address);
+    if (host == host_->host())
+        return;
+    host_->set_host(host);
+    layout_children();
+}
+
 void Shell::apply_visibility()
 {
     // presenting: the panel and nothing else, not even the menu button
@@ -559,6 +717,8 @@ void Shell::apply_visibility()
     pill_->setVisible(chrome);
     crumbs_->setVisible(chrome && crumbs_wanted_);
     log_->setVisible(chrome && log_shown_);
+    host_->setVisible(chrome);
+    corner_->setVisible(present_);
     for (FloatingWindow *w : windows_)
         w->set_host_visible(chrome);
     restack();
@@ -568,6 +728,7 @@ void Shell::restack()
 {
     // from the bottom: the log, the windows (the pinned ones last), the chrome
     log_->raise();
+    host_->raise();
     for (const bool pinned : {false, true})
         for (FloatingWindow *w : windows_)
             if (w->pinned() == pinned)
@@ -575,6 +736,7 @@ void Shell::restack()
     button_->raise();
     pill_->raise();
     crumbs_->raise();
+    corner_->raise();
 }
 
 FloatingWindow *Shell::add_window(const QString &id, const QString &title)
@@ -619,6 +781,8 @@ void Shell::reset_layout()
 
 bool Shell::eventFilter(QObject *o, QEvent *e)
 {
+    if (o == corner_ && e->type() == QEvent::Enter)
+        Q_EMIT corner_entered();
     if (e->type() == QEvent::MouseButtonPress && o->isWidgetType())
         for (QWidget *w = static_cast<QWidget *>(o); w; w = w->parentWidget())
             if (auto *fw = qobject_cast<FloatingWindow *>(w)) {
@@ -695,6 +859,11 @@ void Shell::layout_children()
     const int w = std::min(std::max(0, width() - px(24)), log_->sizeHint().width());
     const int h = log_->sizeHint().height();
     log_->setGeometry(width() - px(12) - w, height() - px(10) - h, w, h);
+    corner_->setGeometry(width() - px(16), 0, px(16), px(16));
+    // the host: right of the switch, up to the right edge, in the row of the menu button
+    const int pill_right = (width() + pill_->width()) / 2 + px(8);
+    const int hw = std::min(host_->sizeHint().width(), std::max(0, width() - px(12) - pill_right));
+    host_->setGeometry(width() - px(12) - hw, px(8), hw, px(30));
 }
 
 } // namespace hy::editor_widgets

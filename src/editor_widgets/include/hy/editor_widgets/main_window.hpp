@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QListWidget>
 #include <QMainWindow>
@@ -47,6 +48,12 @@ class CodeOverlay;
 class FirmwareDesigner;
 class PythonLsp;
 
+/// What to check after a failed connection, from the reason the transport gave (Qt's socket
+/// errors, the transport's own words); empty when there is nothing to add to the reason.
+QString explain_connect_error(const QString &reason);
+
+class PresetsPopup;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -66,7 +73,34 @@ public:
     editor::Editor *editor() noexcept { return editor_.get(); }
     PatchView *view() noexcept { return view_; }
     const editor::Settings &settings() const noexcept { return settings_; }
+    /// The reason the last attempt failed, as the transport or the engine gave it; empty: none.
     QString connect_error() const;
+    /// The connect screen's words for it: what went wrong at `address` and what to check.
+    QString connect_error_title() const;
+    QString connect_error_hint() const;
+    /// The addresses under "Recent" on the connect screen (Settings::recent, newest first).
+    QStringList recent_shown() const;
+    /// Connects to a recent address, as a click on its row does.
+    void connect_recent(const QString &address);
+    /// Forgets a recent address, as its × does.
+    void forget_recent(const QString &address);
+    /// Opens the presets window under the presets button (in Present: at the top right corner);
+    /// closes it when it is open.
+    void open_presets();
+    PresetsPopup *presets_popup() noexcept { return presets_popup_; }
+    /// Stores the values now under a name (an existing one is replaced) and makes it active.
+    void store_preset_named(const QString &name);
+    void delete_preset(const QString &name);
+    /// Recalls a preset and makes it the active one.
+    void recall_preset(const QString &name);
+    /// Ctrl+N: the N-th preset (1-based); false when there is none or recalling is not allowed.
+    bool recall_preset_at(int n);
+    /// Ctrl+Shift+N: the values now into the N-th preset (replaced), or into a new one when there
+    /// are fewer than N; false when storing is not allowed.
+    bool store_preset_at(int n);
+    /// The preset recalled or stored last (empty: none), and whether a widget moved since.
+    QString active_preset() const { return active_preset_; }
+    bool active_preset_modified() const;
     /// Runs the action of a menu item by its id (`edit.undo`, `view.run_mode`…).
     void trigger(const QString &id);
     /// Polls the session once (the timer does this every 16 ms).
@@ -151,16 +185,20 @@ private:
     QString layout_key(const FloatingWindow *w) const;
     void build_connect_page();
     void update_menus();
-    /// Main menu → Presets (X-43): store, recall, delete; filled from Session::presets.
-    void rebuild_presets_menu();
-    void store_preset();
+    /// The presets window: from Session::presets, asked again when unknown and every few seconds
+    /// (another editor may have changed them).
+    void update_presets();
+    void open_presets(const QPoint &global);
     void update_palette();
     void update_status();
     void update_shell();
     void update_console();
     void header_action();
     void add_from_palette(const QString &type);
-    void show_connect_page(const QString &error);
+    void show_connect_page(const QString &error, bool refused = false);
+    void rebuild_recent();
+    /// Connects with what the connect screen says.
+    void start_from_page();
     void apply_theme();
     /// The theme to draw with: Dark, Light, or the desktop's scheme for "System".
     editor::Theme theme() const;
@@ -181,7 +219,10 @@ private:
     QCheckBox *want_edit_ = nullptr;
     QCheckBox *compress_ = nullptr; // X-41
     QComboBox *rate_ = nullptr;
-    QLabel *error_label_ = nullptr;
+    QLabel *error_label_ = nullptr; // the reason as it came
+    QLabel *error_title_ = nullptr, *error_hint_ = nullptr;
+    QWidget *error_box_ = nullptr;
+    QWidget *recent_box_ = nullptr;
     PatchView *view_ = nullptr;
     InspectorView *inspector_ = nullptr;
     PythonLsp *lsp_ = nullptr;             // completion of `py` code, started on the first request
@@ -202,8 +243,7 @@ private:
     std::unique_ptr<PanelWindow> panel_;
     MenuHeader *header_ = nullptr;
     QMenu *main_menu_ = nullptr;
-    QMenu *presets_menu_ = nullptr;
-    std::optional<std::vector<std::string>> shown_presets_; // what presets_menu_ shows
+    PresetsPopup *presets_popup_ = nullptr;
     FloatingWindow *log_window_ = nullptr;
     std::vector<NodeId> shown_scope_;
     PaletteView *palette_ = nullptr;
@@ -220,6 +260,11 @@ private:
     int reconnect_attempt_ = 0;
     bool reconnecting_ = false;
     QString lost_reason_;
+    QString last_attempt_reason_; // logged once while it stays the same
+    QString active_preset_;
+    std::uint64_t inputs_at_preset_ = 0;
+    bool preset_storing_ = false; // a store was sent; the names have not come back with it yet
+    QElapsedTimer presets_asked_;
     std::vector<NodeId> lost_scope_; // the open subpatches when it was lost
     std::uint64_t lost_session_ = 0; // the engine's session then
     int seen_restarts_ = 0;

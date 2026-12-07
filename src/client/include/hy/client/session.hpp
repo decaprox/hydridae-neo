@@ -102,6 +102,8 @@ public:
     protocol::Role role = protocol::Role::Viewer;
     std::optional<std::string> editor;
     std::deque<LogLine> logs;
+    /// A line of the client's own in the log (the connection, presets), after the engine's.
+    void note(std::string text, bool error = false) { log(std::nullopt, std::move(text), error); }
     std::map<PortRef, Value> values;
     /// The last error from a request, with its time (a transient status line).
     std::optional<std::pair<std::string, Clock::time_point>> status;
@@ -144,6 +146,9 @@ public:
     void recall_preset(std::string name);
     void delete_preset(std::string name);
     std::optional<std::vector<std::string>> presets;
+    /// How many times this client moved a widget (`widget_input`): the editor tells by it that the
+    /// widgets no longer are as a preset set them.
+    std::uint64_t widget_inputs = 0;
     /// Nodes the UI should select (after create/paste).
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).

@@ -35,6 +35,7 @@ bool Session::echo_pending(Clock::time_point now) const
 void Session::widget_input(NodeId node, Value value, Clock::time_point now)
 {
     ++revision_;
+    ++widget_inputs;
     changed_widgets_.insert(node);
     if (!(value == Value::bang()))
         ui_local_.insert_or_assign(node, std::pair{value, now});

@@ -36,6 +36,7 @@
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_widgets/patch_preview.hpp"
 #include "hy/editor_widgets/plot_view.hpp"
+#include "hy/editor_widgets/presets_popup.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
@@ -78,6 +79,47 @@ private Q_SLOTS:
         QVERIFY(w.connected()); // trying
         QTRY_VERIFY_WITH_TIMEOUT(!w.connected(), 3000);
         QVERIFY(!w.connect_error().isEmpty());
+        // the screen says where, what happened and what to check
+        QCOMPARE(w.connect_error_title(), QString("Could not connect to 127.0.0.1:1"));
+        QVERIFY2(w.connect_error_hint().contains("nothing listens"), qPrintable(w.connect_error()));
+    }
+
+    void connect_errors_are_explained()
+    {
+        QVERIFY(explain_connect_error("Connection refused").contains("nothing listens"));
+        QVERIFY(explain_connect_error("Host not found").contains("No host"));
+        QVERIFY(explain_connect_error("no answer from the engine").contains("No answer"));
+        QVERIFY(explain_connect_error("Network unreachable").contains("route"));
+        QVERIFY(explain_connect_error("something new").isEmpty());
+    }
+
+    void the_connect_screen_lists_recent_hosts_to_connect_again()
+    {
+        Settings s;
+        s.recent = {"pi.local:7477", "10.0.0.5:7477"};
+        MainWindow w(s, false);
+        w.resize(900, 640);
+        w.show();
+        QCOMPARE(w.recent_shown(), QStringList({"pi.local:7477", "10.0.0.5:7477"}));
+        QList<QPushButton *> rows;
+        for (QPushButton *b : w.findChildren<QPushButton *>(QStringLiteral("recent")))
+            if (b->isVisibleTo(&w))
+                rows << b;
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.front()->text(), QString("pi.local:7477"));
+        // a failed attempt from the list: the error over the form, the list stays
+        w.connect_recent(QStringLiteral("127.0.0.1:1"));
+        QVERIFY(w.connected());
+        QTRY_VERIFY_WITH_TIMEOUT(!w.connected(), 3000);
+        QCOMPARE(w.connect_error_title(), QString("Could not connect to 127.0.0.1:1"));
+        QCOMPARE(w.recent_shown().size(), 2); // only an engine that answered is remembered
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w.grab().save(dir + "/connect-screen.png");
+        w.forget_recent(QStringLiteral("pi.local:7477"));
+        QCOMPARE(w.recent_shown(), QStringList({"10.0.0.5:7477"}));
+        // an engine that welcomed us goes first
+        auto c = window();
+        QCOMPARE(c->settings().recent.front(), std::string("loop"));
     }
 
     void menus_follow_the_editor_state()
@@ -2460,7 +2502,8 @@ private Q_SLOTS:
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 400);
         QCOMPARE(w->menu_button()->geometry(), QRect(8, 8, 30, 30));
-        QCOMPARE(w->mode_pill()->size(), QSize(156, 30));
+        QCOMPARE(w->mode_pill()->size(),
+                 QSize(184, 30)); // + the presets button (owner, 2026-12-07)
         QCOMPARE(w->mode_pill()->y(), 8);
         const int centre = w->mode_pill()->x() + w->mode_pill()->width() / 2;
         QVERIFY(std::abs(centre - w->shell()->width() / 2) <= 1);
@@ -2486,12 +2529,163 @@ private Q_SLOTS:
                 titles << a->text();
         }
         QVERIFY(header);
-        QCOMPARE(titles, (QStringList{"File", "Edit", "View", "Presets", "Help"}));
+        QCOMPARE(titles, (QStringList{"File", "Edit", "View",
+                                      "Help"})); // presets: the button of the switch
         // the items of the old menus are all there, with their shortcuts
         QVERIFY(w->action("file.save")->shortcut() == QKeySequence("Ctrl+S"));
         QVERIFY(w->action("view.run_mode")->shortcut() == QKeySequence("Ctrl+E"));
         w->main_menu()->hide();
         QVERIFY(!w->main_menu()->isVisible());
+    }
+
+    void the_host_is_shown_in_the_top_right_corner()
+    {
+        QCOMPARE(HostMark::host_of("pi.local:7777"), QString("pi.local"));
+        QCOMPARE(HostMark::host_of("ws://10.0.0.5:7777/hyd"), QString("10.0.0.5"));
+        QCOMPARE(HostMark::host_of("[::1]:7777"), QString("::1"));
+        QCOMPARE(HostMark::host_of("bench"), QString("bench"));
+        auto w = window();
+        w->resize(1000, 700);
+        QApplication::processEvents();
+        HostMark *mark = w->shell()->host_mark();
+        QCOMPARE(mark->host(), QString("loop"));
+        QVERIFY(mark->isVisible());
+        const QRect r = mark->geometry();
+        QVERIFY(r.right() > w->shell()->width() - 30); // at the right edge
+        QVERIFY(r.top() < 20);                         // at the top
+        QVERIFY(!r.intersects(w->shell()->mode_pill()->geometry()));
+        // the inspector opens under it, not over it
+        QVERIFY(!w->inspector_window()->geometry().intersects(r));
+    }
+
+    void presets_open_like_a_menu_under_their_button_and_ctrl_digits_work()
+    {
+        auto w = window();
+        w->resize(1000, 700);
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->activateWindow(); // shortcuts need the active window
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        QTRY_VERIFY(w->session()->presets.has_value()); // asked by itself
+        w->editor()->add_object("toggle", {0, 0});
+        w->poll();
+        const NodeId t = *w->editor()->selection.begin();
+        const auto settle = [&] {
+            w->poll();
+            hub.flush(engine, hub::Hub::Clock::now() + std::chrono::seconds(2));
+            w->poll();
+        };
+        // the button of the switch opens the window under it
+        ModePill *pill = w->mode_pill();
+        QTest::mouseClick(pill, Qt::LeftButton, {},
+                          pill->part_rect(ModePill::Part::Presets).center());
+        PresetsPopup *pop = w->presets_popup();
+        QVERIFY(pop && pop->isVisible());
+        QVERIFY(pill->presets_open());
+        QVERIFY(pop->geometry().top() >= pill->mapToGlobal(QPoint(0, pill->height())).y());
+        QVERIFY(pop->row_texts().isEmpty());
+        // a name and Store: a new preset, active
+        pop->name_field()->setText("warm");
+        pop->store_button()->click();
+        QTRY_COMPARE(pop->row_texts(), QStringList({"1  warm"}));
+        QCOMPARE(w->active_preset(), QString("warm"));
+        // a widget moved: the active row says so
+        w->session()->widget_input(t, Value::from(true));
+        settle();
+        QTRY_COMPARE(pop->row_texts(), QStringList({"1  warm •"}));
+        // empty name: "preset 2"; the toggle is on in it
+        pop->store_button()->click();
+        QTRY_COMPARE(pop->row_texts(), QStringList({"1  warm", "2  preset 2"}));
+        // a click on a row recalls it: the toggle is off again
+        pop->recall_button(0)->click();
+        QCOMPARE(w->active_preset(), QString("warm"));
+        QTRY_VERIFY((settle(), w->session()->ui_states.at(t) == Value::from(false)));
+        // replace: the values now into the row; delete: two clicks
+        QVERIFY(pop->replace_button(1) && pop->delete_button(1));
+        pop->delete_button(1)->click();
+        QTRY_COMPARE(pop->delete_button(1)->text(), QString("delete?"));
+        pop->delete_button(1)->click();
+        QTRY_COMPARE(pop->row_texts(), QStringList({"1  warm"}));
+        // the log says what happened to the presets
+        QStringList log;
+        for (const auto &l : w->session()->logs)
+            log << QString::fromStdString(l.text);
+        QVERIFY(log.contains("preset stored: warm"));
+        QVERIFY(log.contains("preset recalled: warm"));
+        QVERIFY(log.contains("preset deleted: preset 2"));
+        // the button again closes it
+        pop->hide();
+        QVERIFY(!pill->presets_open());
+        // Ctrl+Shift+2: a new second preset, Ctrl+1 recalls the first
+        w->session()->widget_input(t, Value::from(true));
+        settle();
+        QTest::keyClick(w.get(), Qt::Key_2, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(*w->session()->presets, (std::vector<std::string>{"warm", "preset 2"}));
+        QTest::keyClick(w.get(), Qt::Key_1, Qt::ControlModifier);
+        QCOMPARE(w->active_preset(), QString("warm"));
+        QTRY_VERIFY((settle(), w->session()->ui_states.at(t) == Value::from(false)));
+        QVERIFY(!w->recall_preset_at(9));
+        // a viewer: the list, no store, no recall without --viewers-control
+        auto v = window(protocol::Role::Viewer);
+        QTRY_VERIFY(
+            (v->poll(), v->session()->presets.has_value() && !v->session()->presets->empty()));
+        v->open_presets();
+        QVERIFY(v->presets_popup()->isVisible());
+        QTRY_COMPARE(v->presets_popup()->row_texts().size(), 2);
+        QVERIFY(!v->presets_popup()->store_button()->isVisibleTo(v->presets_popup()));
+        QVERIFY(!v->presets_popup()->recall_button(0)->isEnabled());
+        QVERIFY(!v->store_preset_at(1));
+        v->presets_popup()->hide();
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            w->open_presets();
+            QTest::qWait(50);
+            QImage shot = w->grab().toImage();
+            QPainter p(&shot);
+            p.drawPixmap(w->presets_popup()->pos() - w->mapToGlobal(QPoint(0, 0)),
+                         w->presets_popup()->grab());
+            p.end();
+            shot.save(dir + "/presets-popup.png");
+        }
+    }
+
+    void present_opens_the_presets_from_the_top_right_corner()
+    {
+        auto w = window();
+        w->resize(1000, 700);
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->set_mode(ModePill::Mode::Panel);
+        w->set_present(true);
+        QWidget *corner = w->shell()->hot_corner();
+        QVERIFY(corner->isVisible());
+        QVERIFY(corner->geometry().right() >= w->shell()->width() - 1 && corner->y() == 0);
+        QEvent enter(QEvent::Enter);
+        QApplication::sendEvent(corner, &enter);
+        QVERIFY(w->presets_popup() && w->presets_popup()->isVisible());
+        w->presets_popup()->hide();
+        w->set_present(false);
+        QVERIFY(!corner->isVisible());
+    }
+
+    void lock_is_a_padlock_and_settings_and_disconnect_are_in_the_main_menu()
+    {
+        auto w = window();
+        QCOMPARE(w->action("view.run_mode")->text(), QString("Lock"));
+        QAction *settings = w->action("file.settings");
+        QAction *disc = w->action("file.disconnect");
+        QVERIFY(w->main_menu()->actions().contains(settings));
+        QVERIFY(w->main_menu()->actions().contains(disc));
+        for (QAction *a : w->main_menu()->actions())
+            if (a->menu() && a->text() == "File") {
+                QVERIFY(!a->menu()->actions().contains(settings));
+                QVERIFY(!a->menu()->actions().contains(disc));
+            }
+        // the padlock: drawn differently locked and unlocked
+        ModePill *pill = w->mode_pill();
+        pill->set_run(false);
+        const QImage open = pill->grab().toImage();
+        pill->set_run(true);
+        const QImage closed = pill->grab().toImage();
+        const QRect r = pill->part_rect(ModePill::Part::Run);
+        QVERIFY(open.copy(r) != closed.copy(r));
     }
 
     void the_led_tells_the_connection_by_shape()
@@ -2757,7 +2951,7 @@ private Q_SLOTS:
         QCOMPARE(pal->pos(), QPoint(8, 42));
         QCOMPARE(pal->width(), 198);
         QCOMPARE(ins->width(), 280);
-        QCOMPARE(ins->y(), 8);
+        QCOMPARE(ins->y(), 42); // under the host name, as the palette is under the menu button
         QCOMPARE(ins->x(), w->shell()->width() - 288);
         // the title bar is 24 px; the buttons are 20 x 20, pin - close from the left; there is no
         // fold button (a double click on the title folds)

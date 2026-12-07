@@ -130,12 +130,30 @@ QLabel { background: transparent; }
 QLabel#error { color: %7; }
 QLabel#weak { color: %8; }
 QLabel#dim { color: %15; }
+QFrame#connerror { background: %6; border: none; border-top: 2px solid %12;
+  border-bottom: 2px solid %12; }
+QLabel#connerrortitle { font-weight: bold; }
+QPushButton#recent { text-align: left; padding: 5px 6px; color: %2; border: none;
+  background: transparent; }
+QPushButton#recent:hover { background: %11; }
+QToolButton#recentforget { color: %15; padding: 5px 8px; }
 #floatingwindow QFrame#hairline { background: %5; border: none; }
 QLabel#section { color: %15; font-size: 10px; padding-top: 6px; padding-bottom: 3px;
   border-bottom: 1px solid %5; }
 QLabel#chip { border: 1px solid %5; color: %15; padding: 0 5px; font-size: 11px; }
 #floatingwindow QLabel#value { background: %1; border: 1px solid %5; padding: 0 6px; }
 QToolButton#crumb { padding: 2px 4px; }
+QFrame#presetspopup { background: %6; border: none; border-top: 2px solid %12;
+  border-bottom: 2px solid %12; }
+QLabel#presetstitle { font-weight: bold; }
+QFrame#presetspopup QWidget#presetrow { background: transparent; }
+QPushButton#preset, QPushButton#presetactive { text-align: left; padding: 4px 6px; border: none;
+  background: transparent; color: %2; }
+QPushButton#presetactive { font-weight: bold; border-left: 2px solid %3; }
+QPushButton#preset:hover, QPushButton#presetactive:hover { background: %11; }
+QPushButton#presetreplace, QPushButton#presetdelete { border: none; background: transparent;
+  color: %15; padding: 4px 7px; }
+QPushButton#presetreplace:hover, QPushButton#presetdelete:hover { background: %11; color: %2; }
 
 QMenu { background: %6; border: none; border-top: 2px solid %12; border-bottom: 2px solid %12;
   padding: 0; }

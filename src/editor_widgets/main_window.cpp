@@ -11,8 +11,12 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QFontDatabase>
 #include <QFormLayout>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QInputDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -21,6 +25,7 @@
 #include <QShortcut>
 #include <QStyleHints>
 #include <QTime>
+#include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QWidgetAction>
@@ -28,6 +33,7 @@
 #include "hy/client_qt/websocket_transport.hpp"
 #include "hy/editor_core/palette.hpp"
 #include "hy/editor_widgets/palette_view.hpp"
+#include "hy/editor_widgets/presets_popup.hpp"
 #include "hy/editor_widgets/style.hpp"
 
 namespace hy::editor_widgets {
@@ -84,6 +90,22 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     connect(esc_, &QShortcut::activated, this, [this] { set_present(false); });
     connect(shell_->mode_pill(), &ModePill::run_clicked, this,
             [this] { trigger(QStringLiteral("view.run_mode")); });
+    // presets (X-43): the window under the presets button of the switch (in Present: from the top
+    // right corner), and Ctrl+1…9 / Ctrl+Shift+1…9 everywhere (the detached panel and Present too)
+    connect(shell_->mode_pill(), &ModePill::presets_clicked, this, [this] { open_presets(); });
+    connect(shell_, &Shell::corner_entered, this, [this] {
+        if (presenting_ && !(presets_popup_ && presets_popup_->isVisible()))
+            open_presets();
+    });
+    for (int n = 1; n <= 9; ++n) {
+        const auto digit = static_cast<Qt::Key>(Qt::Key_0 + n);
+        auto *recall = new QShortcut(QKeySequence(Qt::CTRL | digit), this);
+        recall->setContext(Qt::ApplicationShortcut);
+        connect(recall, &QShortcut::activated, this, [this, n] { recall_preset_at(n); });
+        auto *store = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | digit), this);
+        store->setContext(Qt::ApplicationShortcut);
+        connect(store, &QShortcut::activated, this, [this, n] { store_preset_at(n); });
+    }
     show_connect_page({});
     apply_scale();
     apply_theme();
@@ -141,12 +163,37 @@ void MainWindow::build_connect_page()
     connect_page_ = new QWidget(stack_);
     auto *outer = new QVBoxLayout(connect_page_);
     outer->addStretch();
-    auto *form_box = new QWidget(connect_page_);
+    auto *column = new QWidget(connect_page_);
+    auto *col = new QVBoxLayout(column);
+    col->setContentsMargins(0, 0, 0, 0);
+    col->setSpacing(12);
+    // why the last attempt failed: a tray with heavy rules, what happened, what to check, and the
+    // reason as it came (dim)
+    error_box_ = new QFrame(column);
+    error_box_->setObjectName(QStringLiteral("connerror"));
+    auto *elay = new QVBoxLayout(error_box_);
+    elay->setContentsMargins(10, 8, 10, 8);
+    elay->setSpacing(4);
+    error_title_ = new QLabel(error_box_);
+    error_title_->setObjectName(QStringLiteral("connerrortitle"));
+    error_title_->setWordWrap(true);
+    error_hint_ = new QLabel(error_box_);
+    error_hint_->setWordWrap(true);
+    error_label_ = new QLabel(error_box_);
+    error_label_->setObjectName(QStringLiteral("dim"));
+    error_label_->setWordWrap(true);
+    error_label_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    elay->addWidget(error_title_);
+    elay->addWidget(error_hint_);
+    elay->addWidget(error_label_);
+    error_box_->hide();
+    col->addWidget(error_box_);
+
+    auto *form_box = new QWidget(column);
     auto *form = new QFormLayout(form_box);
-    error_label_ = new QLabel(form_box);
-    error_label_->setObjectName(QStringLiteral("error"));
-    form->addRow(error_label_);
+    form->setContentsMargins(0, 0, 0, 0);
     addr_edit_ = new QLineEdit(QString::fromStdString(settings_.addr), form_box);
+    addr_edit_->setPlaceholderText(QStringLiteral("host:port"));
     name_edit_ = new QLineEdit(QString::fromStdString(settings_.client_name()), form_box);
     token_edit_ = new QLineEdit(form_box);
     token_edit_->setEchoMode(QLineEdit::Password);
@@ -171,24 +218,152 @@ void MainWindow::build_connect_page()
     form->addRow(QStringLiteral("Updates"), rate_);
     auto *go = new QPushButton(QStringLiteral("Connect"), form_box);
     form->addRow(go);
-    form_box->setMaximumWidth(420);
-    outer->addWidget(form_box, 0, Qt::AlignHCenter);
+    col->addWidget(form_box);
+
+    // the engines this editor was connected to, newest first: a click connects again
+    recent_box_ = new QWidget(column);
+    col->addWidget(recent_box_);
+
+    column->setFixedWidth(420);
+    outer->addWidget(column, 0, Qt::AlignHCenter);
     outer->addStretch();
-    auto start = [this] {
-        settings_.name = name_edit_->text().toStdString();
-        settings_.want_edit = want_edit_->isChecked();
-        settings_.compress = compress_->isChecked();
-        settings_.max_rate_hz = rate_->currentData().toDouble();
-        connect_to(addr_edit_->text(), token_edit_->text());
-    };
-    connect(go, &QPushButton::clicked, this, start);
-    connect(addr_edit_, &QLineEdit::returnPressed, this, start);
+    connect(go, &QPushButton::clicked, this, [this] { start_from_page(); });
+    connect(addr_edit_, &QLineEdit::returnPressed, this, [this] { start_from_page(); });
     stack_->addWidget(connect_page_);
+    rebuild_recent();
 }
 
-void MainWindow::show_connect_page(const QString &error)
+void MainWindow::start_from_page()
+{
+    settings_.name = name_edit_->text().toStdString();
+    settings_.want_edit = want_edit_->isChecked();
+    settings_.compress = compress_->isChecked();
+    settings_.max_rate_hz = rate_->currentData().toDouble();
+    connect_to(addr_edit_->text().trimmed(), token_edit_->text());
+}
+
+void MainWindow::rebuild_recent()
+{
+    if (!recent_box_)
+        return;
+    delete recent_box_->layout();
+    for (QObject *o : recent_box_->children())
+        if (o->isWidgetType())
+            delete o;
+    auto *lay = new QVBoxLayout(recent_box_);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+    recent_box_->setVisible(!settings_.recent.empty());
+    if (settings_.recent.empty())
+        return;
+    auto *caption = new QLabel(QStringLiteral("RECENT"), recent_box_);
+    caption->setObjectName(QStringLiteral("section"));
+    lay->addWidget(caption);
+    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    for (const std::string &a : settings_.recent) {
+        const QString addr = QString::fromStdString(a);
+        auto *row = new QWidget(recent_box_);
+        auto *rl = new QHBoxLayout(row);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->setSpacing(0);
+        auto *b = new QPushButton(row);
+        b->setObjectName(QStringLiteral("recent"));
+        b->setFlat(true);
+        b->setText(addr);
+        b->setFont(mono);
+        b->setToolTip(QStringLiteral("Connect to %1").arg(addr));
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        b->setCursor(Qt::PointingHandCursor);
+        auto *x = new QToolButton(row);
+        x->setObjectName(QStringLiteral("recentforget"));
+        x->setText(QStringLiteral("×"));
+        x->setToolTip(QStringLiteral("Forget %1").arg(addr));
+        rl->addWidget(b, 1);
+        rl->addWidget(x);
+        lay->addWidget(row);
+        connect(b, &QPushButton::clicked, this, [this, addr] { connect_recent(addr); });
+        // later: the row goes away under the click
+        connect(x, &QToolButton::clicked, this, [this, addr] {
+            QTimer::singleShot(0, this, [this, addr] { forget_recent(addr); });
+        });
+    }
+}
+
+QStringList MainWindow::recent_shown() const
+{
+    QStringList out;
+    for (const std::string &a : settings_.recent)
+        out << QString::fromStdString(a);
+    return out;
+}
+
+void MainWindow::connect_recent(const QString &address)
+{
+    addr_edit_->setText(address);
+    start_from_page();
+}
+
+void MainWindow::forget_recent(const QString &address)
+{
+    std::erase(settings_.recent, address.toStdString());
+    if (persist_)
+        settings_.save(Settings::default_path());
+    rebuild_recent();
+}
+
+QString explain_connect_error(const QString &reason)
+{
+    const QString r = reason.toLower();
+    const auto has = [&r](const char *s) { return r.contains(QLatin1String(s)); };
+    if (has("refused"))
+        return QStringLiteral("The host is there, but nothing listens on this port. Is the engine "
+                              "running (hyd serve), and on this port?");
+    if (has("host not found") || has("not known") || has("no such host") || has("name resolution"))
+        return QStringLiteral("No host by this name. Check the spelling, or use its IP address.");
+    if (has("network is unreachable") || has("network unreachable") || has("no route"))
+        return QStringLiteral("This computer has no route to that network. Check the network "
+                              "connection (Wi-Fi, cable, VPN).");
+    if (has("no answer") || has("timed out") || has("timeout"))
+        return QStringLiteral("No answer. The host may be off or asleep, on another network, or a "
+                              "firewall drops the port.");
+    if (has("stopped answering"))
+        return QStringLiteral("The engine went silent: the host or the network went down.");
+    if (has("closed") || has("remote host"))
+        return QStringLiteral("The connection was closed before the engine answered. Is it a "
+                              "Hydridae engine, of a version this editor understands?");
+    if (has("ssl") || has("tls") || has("certificate"))
+        return QStringLiteral("A secure connection could not be made: check ws:// against "
+                              "wss://.");
+    if (has("token"))
+        return QStringLiteral("Check the token (the Token field, or HYD_TOKEN).");
+    return {};
+}
+
+QString MainWindow::connect_error_title() const
+{
+    return error_title_ ? error_title_->text() : QString();
+}
+
+QString MainWindow::connect_error_hint() const
+{
+    return error_hint_ ? error_hint_->text() : QString();
+}
+
+void MainWindow::show_connect_page(const QString &error, bool refused)
 {
     error_label_->setText(error);
+    const QString addr = QString::fromStdString(settings_.addr);
+    error_title_->setText(refused
+                              ? QStringLiteral("The engine at %1 refused the connection").arg(addr)
+                              : QStringLiteral("Could not connect to %1").arg(addr));
+    QString hint = explain_connect_error(error);
+    if (refused && hint.isEmpty())
+        hint = QStringLiteral("It answered, but did not let this editor in.");
+    error_hint_->setText(hint);
+    error_hint_->setVisible(!hint.isEmpty());
+    error_box_->setVisible(!error.isEmpty());
+    addr_edit_->setText(addr);
+    rebuild_recent();
     stack_->setCurrentWidget(connect_page_);
     update_menus();
     update_status();
@@ -606,6 +781,9 @@ void MainWindow::disconnect()
 {
     // X-46: no more tries (connect_to sets the maker again after this)
     make_transport_ = nullptr;
+    active_preset_.clear();
+    preset_storing_ = false;
+    presets_asked_.invalidate();
     reconnecting_ = false;
     reconnect_attempt_ = 0;
     if (reconnect_timer_)
@@ -709,6 +887,8 @@ void MainWindow::apply_theme()
     install_app_style(look);
     qApp->setStyleSheet(app_stylesheet(look, settings_.scale));
     shell_->set_look(look);
+    if (presets_popup_)
+        presets_popup_->set_look(look);
     if (header_)
         header_->set_look(look);
     if (palette_)
@@ -765,8 +945,9 @@ void MainWindow::build_windows()
         shell_->add_window(QStringLiteral("inspector"), QStringLiteral("Inspector"));
     inspector_window_->set_min_size({220, 60});
     inspector_window_->set_default_rect([px](const QSize &p, double sc) {
-        return QRect(p.width() - px(288, sc), px(8, sc), px(280, sc),
-                     std::max(px(120, sc), std::min(px(380, sc), p.height() - px(16, sc))));
+        // under the row of the host name (top right), as the palette is under the menu button
+        return QRect(p.width() - px(288, sc), px(42, sc), px(280, sc),
+                     std::max(px(120, sc), std::min(px(380, sc), p.height() - px(50, sc))));
     });
     inspector_scroll_ = new QScrollArea(inspector_window_);
     inspector_scroll_->setWidgetResizable(true);
@@ -966,37 +1147,35 @@ void MainWindow::build_menus()
         const char *title;
     };
     const MenuState none;
+    const auto add_item = [this](QMenu *m, const MenuItem &it) {
+        if (it.separator) {
+            m->addSeparator();
+            return;
+        }
+        auto *a = m->addAction(QString::fromStdString(it.label));
+        a->setData(QString::fromStdString(it.id));
+        if (!it.shortcut.empty())
+            a->setShortcut(QKeySequence(QString::fromStdString(it.shortcut)));
+        a->setShortcutContext(Qt::WindowShortcut);
+        a->setCheckable(it.checkable);
+        const QString id = QString::fromStdString(it.id);
+        actions_[id] = a;
+        addAction(a); // the shortcuts work while the menu is closed
+        connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
+    };
     for (const Def &d : {Def{Menu::File, "File"}, Def{Menu::Edit, "Edit"}, Def{Menu::View, "View"},
                          Def{Menu::Help, "Help"}}) {
         QMenu *m = main_menu_->addMenu(QString::fromLatin1(d.title));
         menus_[d.menu] = m;
-        for (const MenuItem &it : menu_items(d.menu, none)) {
-            if (it.separator) {
-                m->addSeparator();
-                continue;
-            }
-            auto *a = m->addAction(QString::fromStdString(it.label));
-            a->setData(QString::fromStdString(it.id));
-            if (!it.shortcut.empty())
-                a->setShortcut(QKeySequence(QString::fromStdString(it.shortcut)));
-            a->setShortcutContext(Qt::WindowShortcut);
-            a->setCheckable(it.checkable);
-            const QString id = QString::fromStdString(it.id);
-            actions_[id] = a;
-            addAction(a); // the shortcuts work while the menu is closed
-            connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
-        }
+        for (const MenuItem &it : menu_items(d.menu, none))
+            add_item(m, it);
         connect(m, &QMenu::aboutToShow, this, [this] { update_menus(); });
     }
-    // Presets (X-43), after View: filled from the engine's answer
-    presets_menu_ = new QMenu(QStringLiteral("Presets"), main_menu_);
-    main_menu_->insertMenu(menus_[Menu::Help]->menuAction(), presets_menu_);
-    connect(presets_menu_, &QMenu::aboutToShow, this, [this] {
-        if (session_)
-            session_->ask_presets(); // the answer rebuilds it (poll)
-        rebuild_presets_menu();
-    });
-    rebuild_presets_menu();
+    // Settings and Disconnect right in the main menu, under the submenus (owner, 2026-12-07)
+    main_menu_->addSeparator();
+    menus_[Menu::Top] = main_menu_;
+    for (const MenuItem &it : menu_items(Menu::Top, none))
+        add_item(main_menu_, it);
     // View -> Scale
     QMenu *scale = menus_[Menu::View]->addMenu(QStringLiteral("Scale"));
     for (const char *sc : {"75", "100", "125", "150", "175", "200"}) {
@@ -1017,74 +1196,163 @@ void MainWindow::build_menus()
     }
 }
 
-void MainWindow::rebuild_presets_menu()
+bool MainWindow::active_preset_modified() const
 {
-    QMenu *m = presets_menu_;
-    m->clear();
-    shown_presets_ = session_ ? session_->presets : std::nullopt;
-    if (!session_) {
-        m->addAction(QStringLiteral("Not connected"))->setEnabled(false);
-        return;
-    }
-    if (!session_->supports_panel_batch()) {
-        m->addAction(QStringLiteral("This engine has no presets"))->setEnabled(false);
-        return;
-    }
-    const bool edit = session_->can_edit();
-    auto *store = m->addAction(QStringLiteral("Store preset…"));
-    store->setToolTip(QStringLiteral("The values of every input widget now, under a name"));
-    store->setEnabled(edit);
-    connect(store, &QAction::triggered, this, [this] { store_preset(); });
-    if (!session_->presets) {
-        m->addSection(QStringLiteral("…"));
-        return;
-    }
-    const auto &names = *session_->presets;
-    if (names.empty()) {
-        m->addSection(QStringLiteral("no presets yet"));
-        return;
-    }
-    m->addSection(QStringLiteral("Recall"));
-    for (const std::string &n : names) {
-        auto *a = m->addAction(QString::fromStdString(n));
-        connect(a, &QAction::triggered, this, [this, n] {
-            if (session_)
-                session_->recall_preset(n);
-        });
-    }
-    m->addSeparator();
-    QMenu *del = m->addMenu(QStringLiteral("Delete"));
-    del->setEnabled(edit);
-    for (const std::string &n : names) {
-        auto *a = del->addAction(QString::fromStdString(n));
-        connect(a, &QAction::triggered, this, [this, n] {
-            if (session_)
-                session_->delete_preset(n);
-        });
-    }
+    return session_ && !active_preset_.isEmpty() && session_->widget_inputs != inputs_at_preset_;
 }
 
-void MainWindow::store_preset()
+void MainWindow::recall_preset(const QString &name)
+{
+    if (!session_ || !session_->supports_panel_batch() ||
+        !(session_->can_edit() || session_->viewers_control))
+        return;
+    session_->recall_preset(name.toStdString());
+    session_->note("preset recalled: " + name.toStdString());
+    active_preset_ = name;
+    inputs_at_preset_ = session_->widget_inputs;
+    update_presets();
+}
+
+bool MainWindow::recall_preset_at(int n)
+{
+    if (!session_ || !session_->presets || n < 1 ||
+        n > static_cast<int>(session_->presets->size()) ||
+        !(session_->can_edit() || session_->viewers_control))
+        return false;
+    const QString name =
+        QString::fromStdString((*session_->presets)[static_cast<std::size_t>(n - 1)]);
+    recall_preset(name);
+    show_banner(QStringLiteral("Preset %1: %2").arg(n).arg(name), 1200);
+    return true;
+}
+
+bool MainWindow::store_preset_at(int n)
+{
+    if (!session_ || !session_->can_edit() || !session_->supports_panel_batch() ||
+        !session_->presets || n < 1)
+        return false;
+    const auto &names = *session_->presets;
+    QString name;
+    if (n <= static_cast<int>(names.size())) {
+        name = QString::fromStdString(names[static_cast<std::size_t>(n - 1)]);
+    } else { // a new one, at the end
+        for (int i = static_cast<int>(names.size()) + 1;; ++i) {
+            name = QStringLiteral("preset %1").arg(i);
+            if (std::ranges::find(names, name.toStdString()) == names.end())
+                break;
+        }
+    }
+    store_preset_named(name);
+    show_banner(QStringLiteral("Stored into preset %1: %2")
+                    .arg(std::min(n, static_cast<int>(names.size()) + 1))
+                    .arg(name),
+                1500);
+    return true;
+}
+
+void MainWindow::store_preset_named(const QString &name)
+{
+    if (!session_ || !session_->can_edit() || !session_->supports_panel_batch())
+        return;
+    const QString n = name.trimmed();
+    if (n.isEmpty())
+        return;
+    const bool replaced =
+        session_->presets &&
+        std::ranges::find(*session_->presets, n.toStdString()) != session_->presets->end();
+    session_->store_preset(n.toStdString());
+    session_->note((replaced ? "preset replaced with the values now: " : "preset stored: ") +
+                   n.toStdString());
+    preset_storing_ = true; // until the names come back with it
+    active_preset_ = n;
+    inputs_at_preset_ = session_->widget_inputs;
+    update_presets();
+}
+
+void MainWindow::delete_preset(const QString &name)
 {
     if (!session_ || !session_->can_edit())
         return;
-    QStringList items;
-    const std::vector<std::string> names = session_->presets.value_or(std::vector<std::string>{});
-    QString fresh;
-    for (int i = static_cast<int>(names.size()) + 1;; ++i) {
-        fresh = QStringLiteral("preset %1").arg(i);
-        if (std::ranges::find(names, fresh.toStdString()) == names.end())
-            break;
+    session_->delete_preset(name.toStdString());
+    session_->note("preset deleted: " + name.toStdString());
+    if (active_preset_ == name)
+        active_preset_.clear();
+    update_presets();
+}
+
+void MainWindow::open_presets(const QPoint &global)
+{
+    if (!presets_popup_) {
+        presets_popup_ = new PresetsPopup(this);
+        presets_popup_->set_look(Look::of(theme()));
+        connect(presets_popup_, &PresetsPopup::recall, this,
+                [this](const QString &n) { recall_preset(n); });
+        connect(presets_popup_, &PresetsPopup::store, this,
+                [this](const QString &n) { store_preset_named(n); });
+        connect(presets_popup_, &PresetsPopup::remove, this,
+                [this](const QString &n) { delete_preset(n); });
+        connect(presets_popup_, &PresetsPopup::closed, this,
+                [this] { shell_->mode_pill()->set_presets_open(false); });
     }
-    items << fresh;
-    for (const std::string &n : names)
-        items << QString::fromStdString(n);
-    bool ok = false;
-    const QString name = QInputDialog::getItem(
-        this, QStringLiteral("Store preset"), QStringLiteral("Name (an existing one is replaced):"),
-        items, 0, true, &ok);
-    if (ok && !name.trimmed().isEmpty() && session_)
-        session_->store_preset(name.trimmed().toStdString());
+    if (session_)
+        session_->ask_presets();
+    presets_asked_.restart();
+    update_presets();
+    shell_->mode_pill()->set_presets_open(true);
+    presets_popup_->open_at(global);
+}
+
+void MainWindow::open_presets()
+{
+    if (presets_popup_ && presets_popup_->isVisible()) {
+        presets_popup_->hide();
+        return;
+    }
+    if (presenting_) { // from the top right corner, its right edge at the edge of the window
+        const QPoint corner = shell_->mapToGlobal(QPoint(shell_->width(), 0));
+        open_presets(QPoint(corner.x() - 300 - 8, corner.y() + 8));
+        return;
+    }
+    ModePill *pill = shell_->mode_pill();
+    const QRect b = pill->part_rect(ModePill::Part::Presets);
+    open_presets(pill->mapToGlobal(QPoint(b.left(), pill->height() + 4)));
+}
+
+void MainWindow::update_presets()
+{
+    PresetsPopup::State st;
+    if (!session_ || !session_->welcomed || reconnecting_) {
+        st.note = QStringLiteral("Not connected.");
+    } else if (!session_->supports_panel_batch()) {
+        st.note = QStringLiteral("This engine has no presets.");
+    } else {
+        // unknown (a new document, a new connection) or old: asked again; often while the
+        // window is open, another editor may change them
+        const int every = !session_->presets                                ? 500
+                          : (presets_popup_ && presets_popup_->isVisible()) ? 1000
+                                                                            : 5000;
+        if (!presets_asked_.isValid() || presets_asked_.elapsed() > every) {
+            presets_asked_.restart();
+            session_->ask_presets();
+        }
+        if (session_->presets)
+            for (const std::string &n : *session_->presets)
+                st.names << QString::fromStdString(n);
+        else
+            st.note = QStringLiteral("…");
+        if (st.names.contains(active_preset_))
+            preset_storing_ = false;
+        else if (session_->presets && !preset_storing_)
+            active_preset_.clear(); // deleted, or another document
+        st.active = active_preset_;
+        st.modified = active_preset_modified();
+        st.can_store = session_->can_edit();
+        st.can_recall = session_->can_edit() || session_->viewers_control;
+    }
+    if (presets_popup_ && presets_popup_->isVisible())
+        presets_popup_->set_state(st);
+    else if (presets_popup_)
+        presets_popup_->set_state(st); // cheap when unchanged; ready for the next open
 }
 
 void MainWindow::update_menus()
@@ -1348,6 +1616,19 @@ void MainWindow::update_inset()
 void MainWindow::start_reconnect(const QString &why)
 {
     if (!reconnecting_) {
+        session_->note("connection to " + session_->addr + " lost: " + why.toStdString() +
+                           "; reconnecting",
+                       true);
+        last_attempt_reason_ = why;
+    } else if (why != last_attempt_reason_) { // the same reason again says nothing new
+        session_->note(QStringLiteral("reconnect attempt %1: %2")
+                           .arg(reconnect_attempt_)
+                           .arg(why)
+                           .toStdString(),
+                       true);
+        last_attempt_reason_ = why;
+    }
+    if (!reconnecting_) {
         reconnecting_ = true;
         reconnect_attempt_ = 0;
         lost_reason_ = why;
@@ -1384,12 +1665,18 @@ void MainWindow::reconnect_now()
 
 void MainWindow::reconnected()
 {
+    const int attempts = reconnect_attempt_;
     reconnecting_ = false;
     reconnect_attempt_ = 0;
     if (reconnect_timer_)
         reconnect_timer_->stop();
     const bool restarted = session_->engine_session != lost_session_;
     seen_restarts_ = session_->engine_restarts;
+    session_->note(QStringLiteral("connected to %1 again after %2 attempt(s)%3")
+                       .arg(QString::fromStdString(session_->addr))
+                       .arg(attempts)
+                       .arg(restarted ? QStringLiteral("; the engine restarted") : QString())
+                       .toStdString());
     if (restarted) {
         show_banner(QStringLiteral("Connected again. The engine restarted: what it shows now is "
                                    "its resumed session."),
@@ -1453,12 +1740,14 @@ void MainWindow::poll()
             start_reconnect(why);
             return;
         }
+        const bool refused = session_->rejected;
         disconnect();
-        show_connect_page(why);
+        show_connect_page(why, refused);
         return;
     }
     if (reconnecting_ && session_->welcomed && !session_->reconnecting)
         reconnected();
+    update_presets();
     if (!was && session_->welcomed) {
         settings_.remember(session_->addr);
         if (persist_)
@@ -1468,8 +1757,6 @@ void MainWindow::poll()
     // widget. Mouse and key events refresh the view themselves.
     if (lsp_)
         lsp_->poll(); // what the engine's language server said
-    if (presets_menu_ && session_->presets != shown_presets_)
-        rebuild_presets_menu();
     const bool changed = session_->revision() != seen_revision_ || session_->echo_pending();
     seen_revision_ = session_->revision();
     // only widget states (a scope at 30 frames a second): repaint those widgets, not the canvas
@@ -1561,6 +1848,7 @@ void MainWindow::update_shell()
     shell_->menu_button()->set_link(link);
     header_->set_state(link, address, role, action);
     header_->setToolTip(tip);
+    shell_->set_host(address);
     // the run button is the edit lock's: Ctrl+E locks the canvas for running
     shell_->mode_pill()->set_mode(mode_);
     shell_->mode_pill()->set_run(locked());

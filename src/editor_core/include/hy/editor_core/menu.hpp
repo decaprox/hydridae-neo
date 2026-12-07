@@ -40,7 +40,8 @@ struct MenuItem
     bool separator = false;
 };
 
-enum class Menu { File, Edit, View, Help };
+/// `Top`: the items right in the main menu, after the submenus (Settings, Disconnect).
+enum class Menu { File, Edit, View, Help, Top };
 
 std::vector<MenuItem> menu_items(Menu menu, const MenuState &s);
 

@@ -41,8 +41,6 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 item("file.save", "Save", "Ctrl+S", edit),
                 item("file.save_as", "Save as…", "Ctrl+Shift+S", edit),
                 sep(),
-                item("file.settings", "Settings…", "Ctrl+,", true),
-                item("file.disconnect", "Disconnect", "", true),
                 item("file.quit", "Quit", "", true)};
     case Menu::Edit:
         return {item("edit.undo", "Undo", "Ctrl+Z", edit && s.can_undo),
@@ -61,7 +59,7 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 item("edit.open_sub", "Open subpatch", "Ctrl+Down", edit && s.selected_is_subpatch),
                 item("edit.close_sub", "Close subpatch", "Ctrl+Up", edit && s.in_subpatch)};
     case Menu::View:
-        return {check("view.run_mode", "Run mode", s.lock_key, s.locked),
+        return {check("view.run_mode", "Lock", s.lock_key, s.locked),
                 item("view.lock_key", "Lock key…", "", true),
                 item("view.reset_zoom", "Reset zoom", "", true),
                 item("view.reset_layout", "Reset layout", "", true),
@@ -76,43 +74,48 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
     case Menu::Help:
         return {item("help.shortcuts", "Keyboard shortcuts", "", true),
                 item("help.about", "About", "", true)};
+    case Menu::Top: // the ids are the old ones of the File menu
+        return {item("file.settings", "Settings…", "Ctrl+,", true),
+                item("file.disconnect", "Disconnect", "", true)};
     }
     return {};
 }
 
 std::vector<std::pair<std::string, std::string>> shortcut_list(std::string_view lock_key)
 {
-    return {
-        {"Ctrl+O", "Open"},
-        {"Ctrl+S", "Save"},
-        {"Ctrl+Shift+S", "Save as"},
-        {"Ctrl+Z", "Undo"},
-        {"Ctrl+Shift+Z", "Redo"},
-        {"Ctrl+X / Ctrl+C / Ctrl+V", "Cut / Copy / Paste"},
-        {"Ctrl+D", "Duplicate"},
-        {"Del", "Delete"},
-        {"Ctrl+A", "Select all"},
-        {"N", "New object"},
-        {"M", "New message box (type its content)"},
-        {"B / T / C", "New bang / toggle / note under the mouse"},
-        {"I / F / S / D / L", "New integer box / float box / slider / dial / LED"},
-        {"Enter", "Edit text"},
-        {"Ctrl+G", "Encapsulate selection"},
-        {"Ctrl+Down / Ctrl+Up", "Open / close subpatch"},
-        {std::string(lock_key), "Run mode (patch) / arrange and lock (panel); View → Lock key…"},
-        {"Ctrl+F", "Search the palette"},
-        {"Ctrl+Tab", "Switch between the patch and the panel"},
-        {"F2", "Detach the panel into a window / attach it back"},
-        {"F11", "Present: only the panel, full screen (panel mode)"},
-        {"Esc", "Leave Present; finish writing a note"},
-        {"wheel", "Pan"},
-        {"Shift+wheel", "Pan sideways"},
-        {"Ctrl+wheel", "Zoom"},
-        {"middle / right drag", "Pan"},
-        {"double click", "New object / edit text"},
-        {"wheel (panel)", "Zoom the sheet around the pointer"},
-        {"Shift+click (panel)", "Add a widget to the selection / take it out"},
-        {"double click (panel, arrange)", "New note on the sheet / write a note"}};
+    return {{"Ctrl+O", "Open"},
+            {"Ctrl+S", "Save"},
+            {"Ctrl+Shift+S", "Save as"},
+            {"Ctrl+Z", "Undo"},
+            {"Ctrl+Shift+Z", "Redo"},
+            {"Ctrl+X / Ctrl+C / Ctrl+V", "Cut / Copy / Paste"},
+            {"Ctrl+D", "Duplicate"},
+            {"Del", "Delete"},
+            {"Ctrl+A", "Select all"},
+            {"N", "New object"},
+            {"M", "New message box (type its content)"},
+            {"B / T / C", "New bang / toggle / note under the mouse"},
+            {"I / F / S / D / L", "New integer box / float box / slider / dial / LED"},
+            {"Enter", "Edit text"},
+            {"Ctrl+G", "Encapsulate selection"},
+            {"Ctrl+Down / Ctrl+Up", "Open / close subpatch"},
+            {std::string(lock_key),
+             "Lock / unlock the patch, or the panel (arrange); View → Lock key…"},
+            {"Ctrl+F", "Search the palette"},
+            {"Ctrl+Tab", "Switch between the patch and the panel"},
+            {"Ctrl+1 … 9", "Recall preset 1 … 9"},
+            {"Ctrl+Shift+1 … 9", "Store the values now into preset 1 … 9"},
+            {"F2", "Detach the panel into a window / attach it back"},
+            {"F11", "Present: only the panel, full screen (panel mode)"},
+            {"Esc", "Leave Present; finish writing a note"},
+            {"wheel", "Pan"},
+            {"Shift+wheel", "Pan sideways"},
+            {"Ctrl+wheel", "Zoom"},
+            {"middle / right drag", "Pan"},
+            {"double click", "New object / edit text"},
+            {"wheel (panel)", "Zoom the sheet around the pointer"},
+            {"Shift+click (panel)", "Add a widget to the selection / take it out"},
+            {"double click (panel, arrange)", "New note on the sheet / write a note"}};
 }
 
 } // namespace hy::editor

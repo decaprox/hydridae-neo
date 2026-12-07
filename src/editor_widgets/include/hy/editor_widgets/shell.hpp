@@ -4,6 +4,8 @@
 //   - the menu button with the LED of the connection (top left) and the menu header,
 //   - the "Patch | Panel" switch with the run button (top centre),
 //   - the breadcrumbs of the open subpatches (right of the menu button),
+//   - in Present, a hot corner at the top right: the mouse there opens the presets,
+//   - the name of the engine's host, dim, in the top right corner,
 //   - the log, a dim watermark in the bottom right corner,
 //   - the floating windows (Palette, Inspector, Log window: floating_window.hpp), kept inside it.
 // They are drawn as trays and tables (M13-00 §4.12), without frames or shadows. Pictures follow
@@ -93,12 +95,13 @@ private:
     Link link_ = Link::Lost;
 };
 
-/// The switch: the tabs "Patch | Panel" and the run button ▶ in a tray of 156 × 30 px.
+/// The switch: the tabs "Patch | Panel", the lock button (a padlock: closed while the canvas is
+/// locked) and the presets button (three sliders) in a tray of 184 × 30 px.
 class ModePill : public QWidget
 {
     Q_OBJECT
 public:
-    enum class Part { Patch, Panel, Run };
+    enum class Part { Patch, Panel, Run, Presets }; // Run: the lock button
     explicit ModePill(QWidget *parent = nullptr);
     void set_look(const editor::Look &look);
     void set_scale(double scale);
@@ -106,12 +109,15 @@ public:
     enum class Mode { Patch, Panel };
     void set_mode(Mode mode);
     Mode mode() const noexcept { return mode_; }
-    /// Run mode (`Ctrl+E`): the canvas is locked.
+    /// Lock (`Ctrl+E`, once "run mode"): the canvas is locked.
     void set_run(bool run);
     bool run() const noexcept { return run_; }
-    /// The run button works only for a client with the edit lock.
+    /// The lock button works only for a client with the edit lock.
     void set_run_enabled(bool enabled);
     bool run_enabled() const noexcept { return run_enabled_; }
+    /// The presets window is open: the button has the active fill.
+    void set_presets_open(bool open);
+    bool presets_open() const noexcept { return presets_open_; }
     QRect part_rect(Part part) const;
     QSize sizeHint() const override;
 
@@ -119,8 +125,10 @@ Q_SIGNALS:
     void patch_clicked();
     void panel_clicked();
     void run_clicked();
+    void presets_clicked();
 
 protected:
+    bool event(QEvent *e) override;
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *e) override;
 
@@ -128,7 +136,7 @@ private:
     int px(int v) const { return static_cast<int>(v * scale_ + 0.5); }
     editor::Look look_ = editor::Look::dark();
     double scale_ = 1;
-    bool run_ = false, run_enabled_ = true;
+    bool run_ = false, run_enabled_ = true, presets_open_ = false;
     Mode mode_ = Mode::Patch;
 };
 
@@ -186,6 +194,33 @@ private:
     std::vector<Line> lines_;
 };
 
+/// The host the client is connected to, in the top right corner: dim monospace text with a halo of
+/// the colour of the canvas, like the log. The mouse goes through it to the canvas.
+class HostMark : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit HostMark(QWidget *parent = nullptr);
+    void set_look(const editor::Look &look);
+    void set_scale(double scale);
+    /// The host part of an engine address: "ws://pi.local:7777/x" → "pi.local", "[::1]:7777" →
+    /// "::1".
+    static QString host_of(const QString &address);
+    void set_host(const QString &host);
+    QString host() const { return host_; }
+    QSize sizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+
+private:
+    QFont font() const;
+    int px(int v) const { return static_cast<int>(v * scale_ + 0.5); }
+    editor::Look look_ = editor::Look::dark();
+    double scale_ = 1;
+    QString host_;
+};
+
 /// The central widget: a stack (connect screen, patch view, panel) with the small widgets and the
 /// floating windows over it. From the bottom: the stack, the log, the windows (the pinned ones
 /// last), the menu button, the switch, the crumbs.
@@ -200,6 +235,12 @@ public:
     ModePill *mode_pill() noexcept { return pill_; }
     CrumbBar *crumb_bar() noexcept { return crumbs_; }
     LogMark *log_mark() noexcept { return log_; }
+    HostMark *host_mark() noexcept { return host_; }
+    /// The top right corner while presenting (a few pixels): the mouse there says
+    /// `corner_entered`.
+    QWidget *hot_corner() noexcept { return corner_; }
+    /// The engine's address ("host:port"): its host is shown in the top right corner.
+    void set_host(const QString &address);
     void set_look(const editor::Look &look);
     void set_scale(double scale);
     /// Without a patch (the connect screen) only the menu button is shown.
@@ -236,6 +277,7 @@ public:
 
 Q_SIGNALS:
     void backdrop_clicked();
+    void corner_entered();
 
 protected:
     void resizeEvent(QResizeEvent *) override;
@@ -254,6 +296,8 @@ private:
     ModePill *pill_;
     CrumbBar *crumbs_;
     LogMark *log_;
+    HostMark *host_;
+    QWidget *corner_;
     std::vector<FloatingWindow *> windows_; // by the time of the last raise, the top last
     editor::Look look_ = editor::Look::dark();
     bool patch_chrome_ = false, log_shown_ = true, crumbs_wanted_ = false, present_ = false;

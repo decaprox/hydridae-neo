@@ -32,7 +32,12 @@ WebSocketTransport::WebSocketTransport(const QString &addr, protocol::Hello hell
     connect(&socket_, &QWebSocket::disconnected, this, [this] {
         if (!closed_) {
             closed_ = true;
-            inbox_.emplace_back(client::NetClosed{"the connection was closed"});
+            // a refused or failed attempt says `disconnected` before `errorOccurred`: the error
+            // is already known and says more ("Connection refused", "Host not found")
+            const bool failed = socket_.error() != QAbstractSocket::UnknownSocketError &&
+                                socket_.error() != QAbstractSocket::RemoteHostClosedError;
+            inbox_.emplace_back(client::NetClosed{failed ? socket_.errorString().toStdString()
+                                                         : "the connection was closed"});
             Q_EMIT readable();
         }
     });

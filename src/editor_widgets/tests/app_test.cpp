@@ -300,6 +300,16 @@ private Q_SLOTS:
         QCOMPARE(w.session()->snapshot.nodes.size(), std::size_t{1}); // the metro, resumed
         QVERIFY(w.session()->snapshot.doc.dirty);
         QVERIFY(w.menu_header()->role().startsWith("editor"));
+        // the log tells the loss and the return
+        QStringList log;
+        for (const auto &l : w.session()->logs)
+            log << QString::fromStdString(l.text);
+        const QString all = log.join('\n');
+        QVERIFY2(all.contains("connection to " + addr + " lost: ") && all.contains("reconnecting"),
+                 qPrintable(all));
+        QVERIFY2(all.contains("connected to " + addr + " again after") &&
+                     all.contains("the engine restarted"),
+                 qPrintable(all));
         second.terminate();
         second.waitForFinished(5000);
     }
