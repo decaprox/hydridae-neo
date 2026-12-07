@@ -276,6 +276,14 @@ TEST_CASE("BMP180: the datasheet's example", "[esp32][bmp180]")
     CHECK(t == Catch::Approx(15.0f));
     CHECK(p == Catch::Approx(69964.0f));
 
+    // the oversampling follows the rate: the finest that fits, the fastest past 77 Hz
+    CHECK(hylink::bmp180_oss_for(500000) == 3); // 2 Hz
+    CHECK(hylink::bmp180_oss_for(26000) == 3);
+    CHECK(hylink::bmp180_oss_for(20000) == 2); // 50 Hz
+    CHECK(hylink::bmp180_oss_for(10000) == 1); // 100 Hz
+    CHECK(hylink::bmp180_oss_for(5000) == 0);  // 200 Hz
+    CHECK(hylink::bmp180_oss_for(1000) == 0);
+
     auto c = parse_config(R"({"pins":[],"buses":[{"kind":"i2c","devices":[{"type":"bmp180"}]}]})");
     REQUIRE(c);
     REQUIRE(problems(*c).empty());

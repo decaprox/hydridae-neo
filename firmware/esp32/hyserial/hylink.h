@@ -227,6 +227,24 @@ inline void bmp180_compute(const int16_t cal[11], int32_t ut, int32_t up, int os
     p_pa = (float)p;
 }
 
+/// BMP180: a pressure conversion's time at each oversampling (the datasheet's maxima: 4.5, 7.5,
+/// 13.5, 25.5 ms, and a little for the bus); a temperature one takes 4.5 ms.
+constexpr uint32_t BMP180_PRESSURE_US[4] = {5000, 8000, 14000, 26000};
+constexpr uint32_t BMP180_TEMPERATURE_US = 5000;
+/// How often the temperature is measured again: the pressure in between is compensated with the
+/// last one (the datasheet suggests once a second).
+constexpr uint32_t BMP180_TEMPERATURE_EVERY_US = 1000000;
+
+/// The finest oversampling whose pressure conversion fits in the period (0 when none does: the
+/// readings then come as fast as the sensor gives them, about 180 a second).
+inline uint8_t bmp180_oss_for(uint32_t period_us)
+{
+    for (uint8_t oss = 3; oss > 0; --oss)
+        if (BMP180_PRESSURE_US[oss] <= period_us)
+            return oss;
+    return 0;
+}
+
 /// A stepper's motion, advanced one tick at a time: a trapezoid towards the target, braking in
 /// time to stop on it.
 struct Motion
@@ -351,6 +369,9 @@ struct Sensor
     uint32_t started_us;
     int32_t raw;
     int16_t cal[11];
+    uint8_t oss;      // BMP180: the oversampling its rate allows
+    bool have_temp;   // BMP180: `raw` holds a temperature
+    uint32_t temp_us; // BMP180: when it was measured
 };
 
 constexpr uint8_t NO_PIN = 0xFF;
@@ -490,13 +511,13 @@ inline bool sensor_init(Sensor &s)
         for (int i = 0; i < 11; ++i)
             s.cal[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]);
         s.phase = 0;
+        s.oss = bmp180_oss_for(s.period_us);
+        s.have_temp = false;
         return true;
     }
     }
     return false;
 }
-
-constexpr int BMP180_OSS = 3; // ultra high resolution: 25.5 ms a pressure conversion
 
 /// Reads its fields into `out`; the number of fields, 0 on failure, -1 when it is not done yet
 /// (s.next_us says when to come back).
@@ -538,14 +559,26 @@ inline int sensor_read(Sensor &s, float *out, uint32_t now_us)
     }
     case BMP180: {
         const uint8_t data = 0xF6;
+        const auto start_pressure = [&]() {
+            const uint8_t cmd[2] = {0xF4, (uint8_t)(0x34 + (s.oss << 6))};
+            if (!i2c_write(w, s.addr, cmd, 2)) {
+                s.phase = 0;
+                return 0;
+            }
+            s.phase = 2;
+            s.next_us = now_us + BMP180_PRESSURE_US[s.oss];
+            return -1;
+        };
         switch (s.phase) {
-        case 0: { // start the temperature
+        case 0: { // the temperature when it is due, else straight to the pressure
+            s.started_us = now_us;
+            if (s.have_temp && now_us - s.temp_us < BMP180_TEMPERATURE_EVERY_US)
+                return start_pressure();
             const uint8_t cmd[2] = {0xF4, 0x2E};
             if (!i2c_write(w, s.addr, cmd, 2))
                 return 0;
-            s.started_us = now_us;
             s.phase = 1;
-            s.next_us = now_us + 5000;
+            s.next_us = now_us + BMP180_TEMPERATURE_US;
             return -1;
         }
         case 1: { // read it, start the pressure
@@ -555,23 +588,18 @@ inline int sensor_read(Sensor &s, float *out, uint32_t now_us)
                 return 0;
             }
             s.raw = (b[0] << 8) | b[1];
-            const uint8_t cmd[2] = {0xF4, (uint8_t)(0x34 + (BMP180_OSS << 6))};
-            if (!i2c_write(w, s.addr, cmd, 2)) {
-                s.phase = 0;
-                return 0;
-            }
-            s.phase = 2;
-            s.next_us = now_us + 26000;
-            return -1;
+            s.have_temp = true;
+            s.temp_us = now_us;
+            return start_pressure();
         }
         default: { // read the pressure
             s.phase = 0;
             uint8_t b[3];
             if (!i2c_write(w, s.addr, &data, 1) || !i2c_read(w, s.addr, b, 3))
                 return 0;
-            const int32_t up = (((int32_t)b[0] << 16) | (b[1] << 8) | b[2]) >> (8 - BMP180_OSS);
+            const int32_t up = (((int32_t)b[0] << 16) | (b[1] << 8) | b[2]) >> (8 - s.oss);
             float t, p;
-            bmp180_compute(s.cal, s.raw, up, BMP180_OSS, t, p);
+            bmp180_compute(s.cal, s.raw, up, s.oss, t, p);
             out[0] = t;
             out[1] = p / 100.0f; // hPa
             return 2;
@@ -854,8 +882,10 @@ inline void run_loop(Firmware &fw)
         const int n = s.ok || (s.ok = sensor_init(s)) ? sensor_read(s, out, now_us) : 0;
         if (n < 0) // in progress: sensor_read set next_us
             continue;
-        if (n > 0 && (int32_t)(s.started_us + s.period_us - now_us) > 0)
-            s.next_us = s.started_us + s.period_us; // the period from the start of the reading
+        if (n > 0) { // the period from the start of the reading; the next one now if it took longer
+            const uint32_t due = s.started_us + s.period_us;
+            s.next_us = (int32_t)(due - now_us) > 0 ? due : now_us;
+        }
         if (n == 0) {
             s.ok = false;
             s.phase = 0;
