@@ -3173,9 +3173,9 @@ Mean (left) and standard deviation (right) of the last N values.
 
 ### `py`
 
-`py [@out N] [@async]`
+`py [name] [args…] [@out N] [@async]`
 
-Python code. Inlets = parameters of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), state. @out N outlets, @async runs on the Python worker thread.
+Python code; the first argument names it (`name` in the code). Inlets = parameters of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), state. @out N outlets, @async runs on the Python worker thread.
 
 **Inlets**
 

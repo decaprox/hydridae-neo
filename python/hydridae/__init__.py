@@ -250,23 +250,23 @@ def _required(fn):
 class _Inline:
     """Wraps the namespace of an inline ``py`` node."""
 
-    def __init__(self, code, args, attrs):
+    def __init__(self, code, args, attrs, name=""):
         self.ns = {
             "__name__": "__py_node__",
             "emit": emit, "post": post, "error": error, "schedule": schedule,
             "now": now, "inlet": inlet, "bang": bang,
             "Quantity": Quantity, "Waveform": Waveform, "Array": Array, "array": array,
-            "args": args, "attrs": attrs, "state": {},
+            "name": name, "args": args, "attrs": attrs, "state": {},
         }
-        exec(compile(code, "<py node>", "exec"), self.ns)
+        exec(compile(code, f"<py {name}>" if name else "<py node>", "exec"), self.ns)
 
     def method(self, name):
         fn = self.ns.get(name)
         return fn if callable(fn) else None
 
 
-def _create_inline(code, args, attrs):
-    obj = _Inline(code, args, attrs)
+def _create_inline(code, args, attrs, name=""):
+    obj = _Inline(code, args, attrs, name)
     fire = obj.method("fire")
     return obj, [(n, i == 0) for i, n in enumerate(_params(fire))], _required(fire)
 

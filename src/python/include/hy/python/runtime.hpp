@@ -66,7 +66,9 @@ std::string_view sdk_source() noexcept;
 // py::error_already_set.
 
 /// `(obj, [(name, hot)…], required)` for the `py` node.
-py::tuple create_inline(const std::string &code, const py::list &args, const py::dict &attrs);
+/// `name`: the node's first argument, a word (`name` in the code), or empty.
+py::tuple create_inline(const std::string &code, const py::list &args, const py::dict &attrs,
+                        const std::string &name = {});
 /// `(obj, inlets, outlet_names, required)` for a library class.
 py::tuple create_class(const py::object &cls, const py::list &args, const py::dict &attrs);
 /// `(result, actions)`.

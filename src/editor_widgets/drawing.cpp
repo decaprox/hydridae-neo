@@ -252,28 +252,4 @@ void draw_math(QPainter &p, const editor::MathLayout &m, QPointF origin, double 
     p.restore();
 }
 
-void draw_python_sign(QPainter &p, const QRectF &square, const QColor &ink, const QColor &paper)
-{
-    // two blocks, one up-left (filled) and one down-right (outlined), overlapping in the middle,
-    // each with an eye: the two snakes of Python, small enough for a box
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing, true);
-    const double u = square.width() / 12.0;
-    const QPointF o = square.topLeft();
-    const auto at = [&](double x, double y) { return o + QPointF(x * u, y * u); };
-    const double r = 2.0 * u;
-    p.setPen(Qt::NoPen);
-    p.setBrush(ink);
-    p.drawRoundedRect(QRectF(at(0.5, 0.5), at(7.5, 7.5)), r, r);
-    p.setBrush(paper);
-    p.setPen(QPen(ink, std::max(1.0, 1.4 * u)));
-    p.drawRoundedRect(QRectF(at(4.5, 4.5), at(11.5, 11.5)), r, r);
-    p.setPen(Qt::NoPen);
-    p.setBrush(paper);
-    p.drawEllipse(at(2.6, 2.6), 0.9 * u, 0.9 * u);
-    p.setBrush(ink);
-    p.drawEllipse(at(9.4, 9.4), 0.9 * u, 0.9 * u);
-    p.restore();
-}
-
 } // namespace hy::editor_widgets

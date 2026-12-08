@@ -19,9 +19,10 @@ Registry registry()
 }
 
 NodeId py(Harness &h, std::string_view code,
-          std::initializer_list<std::pair<const char *, Value>> extra = {})
+          std::initializer_list<std::pair<const char *, Value>> extra = {},
+          std::vector<Value> args = {})
 {
-    NodeDef def("py");
+    NodeDef def("py", std::move(args));
     std::vector<Value> lines;
     std::string_view rest = code;
     while (true) {
@@ -127,6 +128,28 @@ TEST_CASE("exceptions mark the node and recover", "[py]")
     h.send(n, 0, I(4));
     REQUIRE(out.take() == std::vector{F(0.25)});
     REQUIRE(!h.error(n)); // success clears the error
+}
+
+TEST_CASE("the first argument, a word, is the name; the rest are args", "[py]")
+{
+    Harness h(registry());
+    const char *code = "def fire(x):\n    return [name, *args]";
+    const NodeId named = py(h, code, {}, {Value::symbol("noise"), I(5)});
+    const auto out = h.probe(named, 0);
+    h.send(named, 0, I(0));
+    REQUIRE(out.take() == std::vector{Value::list({Value::symbol("noise"), I(5)})});
+    // an old patch: a number first is no name, every argument stays in args
+    const NodeId old = py(h, code, {}, {I(1), I(2)});
+    const auto old_out = h.probe(old, 0);
+    h.send(old, 0, I(0));
+    REQUIRE(old_out.take() == std::vector{Value::list({Value::symbol(""), I(1), I(2)})});
+    // the name is in the traceback
+    const NodeId bad = py(h, "def fire(x):\n    return 1 / x", {}, {Value::symbol("div")});
+    h.logs();
+    h.send(bad, 0, I(0));
+    const auto logs = h.logs();
+    REQUIRE(std::ranges::any_of(
+        logs, [](const std::string &l) { return l.find("<py div>") != std::string::npos; }));
 }
 
 TEST_CASE("a syntax error makes a stub, the code stays in the patch", "[py]")

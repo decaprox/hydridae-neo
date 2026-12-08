@@ -337,6 +337,13 @@ std::expected<Instance, std::string> create_inline_node(std::span<const Value> a
     if (auto ok = init(); !ok)
         return std::unexpected(ok.error());
     const std::string code = code_of(attrs);
+    // the first argument, a word, is the node's name: `name` in its code and `<py name>` in its
+    // tracebacks; a patch with a number first (or none) has no name and keeps all its args
+    std::string name;
+    if (!args.empty() && (args[0].get_if<Symbol>() || args[0].get_if<StringPtr>())) {
+        name = text_of(args[0]);
+        args = args.subspan(1);
+    }
     std::size_t n_out = 1;
     if (const auto o = attrs.find("out"); o != attrs.end() && o->second.is_number())
         n_out = static_cast<std::size_t>(std::clamp<std::int64_t>(o->second.to_i64_lossy(), 0, 32));
@@ -345,7 +352,7 @@ std::expected<Instance, std::string> create_inline_node(std::span<const Value> a
     py::gil_scoped_acquire gil;
     try {
         auto [a, d] = py_args_attrs(args, attrs);
-        const py::tuple r = create_inline(code, a, d);
+        const py::tuple r = create_inline(code, a, d, name);
         std::vector<std::pair<std::string, bool>> inlets;
         for (const py::handle i : py::reinterpret_borrow<py::list>(r[1])) {
             const py::tuple t = py::reinterpret_borrow<py::tuple>(i);
@@ -442,10 +449,10 @@ void stop_worker()
 void register_nodes(Registry &registry)
 {
     NodeDoc doc("py", "python",
-                "Python code. Inlets = parameters of `def fire(...)`, the return value goes to "
-                "outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), "
+                "Python code; the first argument names it (`name` in the code). Inlets = parameters "
+                "of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), "
                 "state. @out N outlets, @async runs on the Python worker thread.");
-    doc.args = "[@out N] [@async]";
+    doc.args = "[name] [args…] [@out N] [@async]";
     registry.add(std::move(doc), create_inline_node);
 }
 

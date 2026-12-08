@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "py help",
-    "description": "Python code. Inlets = parameters of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), state. @out N outlets, @async runs on the Python worker thread.",
+    "description": "Python code; the first argument names it (`name` in the code). Inlets = parameters of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), state. @out N outlets, @async runs on the Python worker thread.",
     "saved_with": ""
   },
   "nodes": [

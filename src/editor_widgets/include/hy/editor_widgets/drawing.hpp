@@ -39,10 +39,6 @@ void draw_object_dimensions(QPainter &p, const editor::Look &look, const QRectF 
 
 /// A tray (menu button, switch, alignment and format bars): the fill of a window (`lit`: the
 /// hover fill), a heavy rule on top, a thin one at the bottom, no sides.
-/// The sign of a `py` box in `square`: two overlapping blocks with an eye each (the two snakes),
-/// monochrome — `ink` (the text's) on `paper` (the box's).
-void draw_python_sign(QPainter &p, const QRectF &square, const QColor &ink, const QColor &paper);
-
 void draw_tray(QPainter &p, const QRectF &r, const editor::Look &look, bool lit = false);
 
 /// The two heavy rules of a window that is a table: top and bottom, no sides.

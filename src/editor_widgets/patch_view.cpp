@@ -448,14 +448,7 @@ void PatchView::draw_nodes(QPainter &p)
                 p.setPen(
                     QPen(qc(failing ? look_.error : look_.frame), static_cast<qreal>(line_heavy)));
                 p.drawRect(qr(r));
-                if (n.ty == "py") { // the sign of Python in the middle, no text
-                    const double side = 0.6 * static_cast<double>(r.h);
-                    draw_python_sign(p,
-                                     QRectF(static_cast<double>(r.x + r.w / 2) - side / 2,
-                                            static_cast<double>(r.y + r.h / 2) - side / 2, side,
-                                            side),
-                                     qc(look_.text), qc(look_.node));
-                } else if (const auto math = formula_layout(n)) {
+                if (const auto math = formula_layout(n)) {
                     // a formula shows its lines typeset, centred in the box
                     const double z = static_cast<double>(v.zoom);
                     const double em = static_cast<double>(math_em) * z;

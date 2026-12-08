@@ -1190,16 +1190,16 @@ private Q_SLOTS:
         QVERIFY(w->inspector() != nullptr);
     }
 
-    void a_py_box_is_a_square_with_the_sign_and_the_middle_button_opens_its_code()
+    void a_py_box_is_an_ordinary_box_and_the_middle_button_opens_its_code()
     {
         auto w = window();
         QTRY_VERIFY(w->shell()->width() > 600);
-        w->editor()->add_object("py", {40, 40});
+        w->editor()->add_object("py noise", {40, 40});
         w->poll();
         const protocol::NodeView &n = w->session()->snapshot.nodes[0];
+        QCOMPARE(QString::fromStdString(n.text), QStringLiteral("py noise"));
         const editor::Rect r = node_rect(n, w->editor()->view);
-        QCOMPARE(r.w, r.h); // a square, as a widget
-        QCOMPARE(r.h, py_side * w->editor()->view.zoom);
+        QCOMPARE(r.h, node_h * w->editor()->view.zoom); // a box of text, as every other
         const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
         // a double click edits its text, as on every box (owner, 2026-12-04)
         QTest::mouseDClick(w->view(), Qt::LeftButton, {}, mid);

@@ -211,9 +211,10 @@ void forget_numpy()
     the_sdk->numpy.reset();
 }
 
-py::tuple create_inline(const std::string &code, const py::list &args, const py::dict &attrs)
+py::tuple create_inline(const std::string &code, const py::list &args, const py::dict &attrs,
+                        const std::string &name)
 {
-    return sdk().module.attr("_create_inline")(code, args, attrs);
+    return sdk().module.attr("_create_inline")(code, args, attrs, name);
 }
 
 py::tuple create_class(const py::object &cls, const py::list &args, const py::dict &attrs)
