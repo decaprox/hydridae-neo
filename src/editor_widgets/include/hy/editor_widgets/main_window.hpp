@@ -53,6 +53,7 @@ class PythonLsp;
 QString explain_connect_error(const QString &reason);
 
 class PresetsPopup;
+class CommandLine;
 
 class MainWindow : public QMainWindow
 {
@@ -88,6 +89,9 @@ public:
     /// closes it when it is open.
     void open_presets();
     PresetsPopup *presets_popup() noexcept { return presets_popup_; }
+    /// Alt+X: the command line at the bottom, every menu command by name.
+    CommandLine *command_line() noexcept { return command_line_; }
+    void open_command_line();
     /// Stores the values now under a name (an existing one is replaced) and makes it active.
     void store_preset_named(const QString &name);
     void delete_preset(const QString &name);
@@ -244,6 +248,7 @@ private:
     MenuHeader *header_ = nullptr;
     QMenu *main_menu_ = nullptr;
     PresetsPopup *presets_popup_ = nullptr;
+    CommandLine *command_line_ = nullptr;
     FloatingWindow *log_window_ = nullptr;
     std::vector<NodeId> shown_scope_;
     PaletteView *palette_ = nullptr;

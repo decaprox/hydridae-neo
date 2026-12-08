@@ -17,6 +17,7 @@
 #include "hy/editor_core/panel_canvas.hpp"
 #include "hy/editor_core/widgets_model.hpp"
 #include "hy/editor_widgets/code_completer.hpp"
+#include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/python_highlighter.hpp"
 
 namespace hy::editor_widgets {
@@ -291,6 +292,7 @@ void InspectorView::build()
     code_ = nullptr;
     note_text_ = nullptr;
     tone_ = nullptr;
+    choose_file_ = read_again_ = nullptr;
     panel_fields_ = {};
     show_in_patch_ = nullptr;
     shown_place_.reset();
@@ -587,7 +589,10 @@ void InspectorView::build()
             QWidget *w = field_for(grid, a.text, a.hint, a.options, offered(std::to_string(i)),
                                    [this, id, i](const QString &t) { apply_arg(id, i, t); });
             gl->addWidget(cap, row, 0);
-            gl->addWidget(w, row, 1);
+            if (n->ty == "csv" && i == 0) // its file, on either machine, beside the path (X-48)
+                gl->addWidget(with_file_buttons(grid, w, id, edit), row, 1);
+            else
+                gl->addWidget(w, row, 1);
             ++row;
             arg_fields_.push_back(field_edit(w));
         }
@@ -751,6 +756,39 @@ void InspectorView::build()
         watched_.push_back(PortRef{n->id, static_cast<std::uint16_t>(i)});
     }
     lay->addStretch();
+}
+
+QWidget *InspectorView::with_file_buttons(QWidget *parent, QWidget *field, NodeId id, bool edit)
+{
+    auto *row = new QWidget(parent);
+    auto *rl = new QHBoxLayout(row);
+    rl->setContentsMargins(0, 0, 0, 0);
+    rl->setSpacing(4);
+    field->setParent(row);
+    rl->addWidget(field, 1);
+    choose_file_ = new QPushButton(QStringLiteral("…"), row);
+    choose_file_->setToolTip(QStringLiteral(
+        "Choose the file: on the engine's machine or on this computer (copied to the engine's, "
+        "beside the patch)"));
+    read_again_ = new QPushButton(QStringLiteral("↻"), row);
+    read_again_->setToolTip(QStringLiteral("Read the file again"));
+    for (auto *b : {choose_file_, read_again_}) {
+        b->setFixedHeight(24);
+        b->setEnabled(edit);
+        rl->addWidget(b);
+    }
+    connect(choose_file_, &QPushButton::clicked, this, [this, id] {
+        const NodeView *now = ed_->session().snapshot.node(id);
+        if (!now)
+            return;
+        const NodeView shown = *now; // the snapshot may change while the dialog is open
+        choose_csv_file(this, ed_->session(), look_, shown);
+        refresh();
+    });
+    connect(read_again_, &QPushButton::clicked, this, [this, id] {
+        ed_->session().req(protocol::req::SendValue{PortRef{id, 0}, Value::bang()});
+    });
+    return row;
 }
 
 void InspectorView::apply_note_text()

@@ -327,7 +327,7 @@ void register_csv(Registry &r)
                   "the file again; a path or `open path` reads another; `as …` changes the "
                   "form. @sep , ; or tab (guessed); @header 1/0 (guessed: a first row of "
                   "text over numbers). A relative path is from the engine's folder. In the "
-                  "editor, right click -> Choose file… picks one on either machine.")
+                  "editor, the inspector's … beside the path picks one on either machine.")
               .with_args("[path] [@as rows|array|dict|records] [@sep ,] [@header 1]"),
           [](std::span<const Value> args,
              const Attrs &attrs) -> std::expected<Instance, std::string> {

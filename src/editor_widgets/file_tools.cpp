@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -262,14 +263,18 @@ FileCopyDialog::FileCopyDialog(client::Session &s, const editor::Look &look, QWi
     , status_(new QLabel(this))
     , pump_(new QTimer(this))
 {
-    (void)look;
+    setObjectName(QStringLiteral("copyfiles"));
     setWindowTitle(QStringLiteral("Copy files"));
+    set_look(look);
     resize(1100, 620);
     auto *lay = new QVBoxLayout(this);
     auto *panes = new QHBoxLayout();
     const auto pane = [this](const QString &title, QLineEdit *path, QTreeWidget *list,
                              auto up_clicked) {
-        auto *box = new QVBoxLayout();
+        auto *frame = new QFrame(this);
+        frame->setObjectName(QStringLiteral("pane"));
+        auto *box = new QVBoxLayout(frame);
+        box->setContentsMargins(8, 8, 8, 8);
         auto *head = new QLabel(title, this);
         QFont f = head->font();
         f.setBold(true);
@@ -277,6 +282,8 @@ FileCopyDialog::FileCopyDialog(client::Session &s, const editor::Look &look, QWi
         box->addWidget(head);
         auto *bar = new QHBoxLayout();
         auto *up = new QToolButton(this);
+        up->setObjectName(QStringLiteral("nav"));
+        up->setFixedSize(26, 26);
         up->setText(QStringLiteral("↑"));
         up->setToolTip(QStringLiteral("Parent folder"));
         connect(up, &QToolButton::clicked, this, up_clicked);
@@ -295,10 +302,12 @@ FileCopyDialog::FileCopyDialog(client::Session &s, const editor::Look &look, QWi
         list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        list->setObjectName(QStringLiteral("files"));
+        path->setObjectName(QStringLiteral("field"));
         box->addWidget(list, 1);
-        return box;
+        return frame;
     };
-    panes->addLayout(
+    panes->addWidget(
         pane(QStringLiteral("This computer"), local_path_, local_,
              [this] { go_local(QDir(local_dir_).absoluteFilePath(QStringLiteral(".."))); }),
         1);
@@ -306,11 +315,13 @@ FileCopyDialog::FileCopyDialog(client::Session &s, const editor::Look &look, QWi
     mid->addStretch(1);
     to_engine_->setToolTip(QStringLiteral("Copy the selected files to the engine's folder"));
     to_local_->setToolTip(QStringLiteral("Copy the selected files to this computer's folder"));
+    to_engine_->setObjectName(QStringLiteral("accent"));
+    to_local_->setObjectName(QStringLiteral("accent"));
     mid->addWidget(to_engine_);
     mid->addWidget(to_local_);
     mid->addStretch(1);
     panes->addLayout(mid);
-    panes->addLayout(pane(QStringLiteral("Engine's machine"), engine_path_, engine_,
+    panes->addWidget(pane(QStringLiteral("Engine's machine"), engine_path_, engine_,
                           [this] {
                               const QString up = q(editor::parent_dir(engine_dir_.toStdString()));
                               go_engine(up.isEmpty() ? QStringLiteral(".") : up);
@@ -321,6 +332,7 @@ FileCopyDialog::FileCopyDialog(client::Session &s, const editor::Look &look, QWi
     status_->setWordWrap(true);
     bottom->addWidget(status_, 1);
     auto *close = new QPushButton(QStringLiteral("Close"), this);
+    close->setObjectName(QStringLiteral("plain"));
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
     bottom->addWidget(close);
     lay->addLayout(bottom);
@@ -347,6 +359,45 @@ FileCopyDialog::FileCopyDialog(client::Session &s, const editor::Look &look, QWi
     s_->ask_places();
     go_local(QDir::homePath());
     go_engine(engine_upload_dir(s));
+}
+
+void FileCopyDialog::set_look(const editor::Look &look)
+{
+    // the shades of the file dialog: each side a panel, its fields and list an inset
+    const auto col = [](editor::Rgba x) { return QColor(x.r, x.g, x.b); };
+    const QColor window = col(look.panel), deep = col(look.bg), ink = col(look.text);
+    const bool dark = window.lightness() < 128;
+    const QColor panel = dark ? window.lighter(118) : window.darker(104);
+    const QColor button = dark ? window.lighter(150) : window.darker(112);
+    const QColor field = dark ? deep.lighter(110) : deep;
+    const QColor chosen = dark ? window.lighter(190) : window.darker(125);
+    const QColor accent(71, 114, 179);
+    const auto c = [](const QColor &x) { return x.name(); };
+    setStyleSheet(
+        QStringLiteral(
+            "#copyfiles { background: %1; }"
+            "#copyfiles QLabel { background: transparent; color: %6; }"
+            "QFrame#pane { background: %2; border: 1px solid %9; border-radius: 5px; }"
+            "QToolButton#nav { background: %3; color: %6; border: 1px solid %9; "
+            "border-radius: 4px; }"
+            "QToolButton#nav:hover { background: %8; }"
+            "QLineEdit#field { background: %4; color: %6; border: 1px solid %9; "
+            "border-radius: 4px; padding: 3px 6px; }"
+            "QLineEdit#field:focus { border: 1px solid %7; }"
+            "QTreeWidget#files { background: %4; border: 1px solid %9; border-radius: 4px; "
+            "outline: none; color: %6; }"
+            "QTreeWidget#files::item { padding: 2px 4px; border: none; }"
+            "QTreeWidget#files::item:selected { background: %8; color: %6; }"
+            "QHeaderView::section { background: %2; color: %6; border: none; "
+            "border-right: 1px solid %9; border-bottom: 1px solid %9; padding: 4px 8px; }"
+            "QPushButton#plain { background: %3; color: %6; border: 1px solid %9; "
+            "border-radius: 4px; padding: 5px 14px; }"
+            "QPushButton#plain:hover { background: %8; }"
+            "QPushButton#accent { background: %7; color: white; border: none; "
+            "border-radius: 4px; padding: 6px 14px; }"
+            "QPushButton#accent:hover { background: %5; }")
+            .arg(c(window), c(panel), c(button), c(field), c(accent.lighter(120)), c(ink),
+                 c(accent), c(chosen), c(col(look.rule))));
 }
 
 void FileCopyDialog::go_local(const QString &dir)

@@ -33,6 +33,7 @@
 
 #include "hy/editor_widgets/code_completer.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
+#include "hy/editor_widgets/command_line.hpp"
 #include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_widgets/patch_preview.hpp"
@@ -3746,6 +3747,72 @@ private Q_SLOTS:
                  after.text.c_str());
         QVERIFY(QString::fromStdString(after.text).contains("@as dict"));
         QVERIFY(!after.error);
+        // the inspector has the file's buttons; Read again reads what the file has now
+        w->inspector()->refresh();
+        QVERIFY(w->inspector()->choose_file_button() != nullptr);
+        QVERIFY(w->inspector()->read_again_button() != nullptr);
+        // beside the path field, in its row
+        QVERIFY(w->inspector()->arg_field(0) != nullptr);
+        QCOMPARE(w->inspector()->choose_file_button()->parentWidget(),
+                 w->inspector()->arg_field(0)->parentWidget());
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            w->inspector()->resize(320, 420);
+            w->inspector()->grab().save(dir + "/csv-inspector.png");
+        }
+        std::ofstream(path.toStdString(), std::ios::binary) << "a,b\n1,2\n3,4\n5,6\n";
+        QTest::mouseClick(w->inspector()->read_again_button(), Qt::LeftButton);
+        const auto three = [&] {
+            w->poll();
+            return w->session()->snapshot.nodes[0].status == std::optional<std::string>("3 × 2");
+        };
+        QTRY_VERIFY(three());
+    }
+
+    // Alt+X: the command line at the bottom runs a menu command by name (owner, 2026-12-08)
+    void the_command_line_runs_menu_commands()
+    {
+        auto w = window();
+        w->resize(1280, 760);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        CommandLine *line = w->command_line();
+        QVERIFY(line != nullptr && !line->isVisible()); // only when called
+        QTest::keyClick(w.get(), Qt::Key_X, Qt::AltModifier);
+        QTRY_VERIFY(line->isVisible());
+        QCOMPARE(line->geometry().bottom(), line->parentWidget()->height() - 1); // at the bottom
+        QVERIFY(line->list()->count() > 10); // every enabled command
+        QTest::keyClicks(line->edit(), "snap");
+        QCOMPARE(line->list()->currentItem()->data(Qt::UserRole).toString(),
+                 QStringLiteral("view.snap"));
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            line->edit()->clear();
+            QTest::keyClicks(line->edit(), "th");
+            w->grab().save(dir + "/command-line.png");
+            line->edit()->clear();
+            QTest::keyClicks(line->edit(), "snap");
+        }
+        const bool snapping = w->view()->canvas().snapping;
+        QTest::keyClick(line->edit(), Qt::Key_Return);
+        QVERIFY(!line->isVisible());
+        QCOMPARE(w->view()->canvas().snapping, !snapping);
+        // words narrow, in any order; Esc closes without running
+        QTest::keyClick(w.get(), Qt::Key_X, Qt::AltModifier);
+        QTRY_VERIFY(line->isVisible());
+        QTest::keyClicks(line->edit(), "dark theme");
+        QCOMPARE(line->list()->count(), 1);
+        QCOMPARE(line->list()->currentItem()->data(Qt::UserRole).toString(),
+                 QStringLiteral("view.theme.Dark"));
+        QTest::keyClick(line->edit(), Qt::Key_Escape);
+        QVERIFY(!line->isVisible());
+        // nothing matches: Enter keeps the line
+        QTest::keyClick(w.get(), Qt::Key_X, Qt::AltModifier);
+        QTRY_VERIFY(line->isVisible());
+        QTest::keyClicks(line->edit(), "zzzz");
+        QCOMPARE(line->list()->count(), 0);
+        QTest::keyClick(line->edit(), Qt::Key_Return);
+        QVERIFY(line->isVisible());
+        QTest::keyClick(line->edit(), Qt::Key_G, Qt::ControlModifier);
+        QVERIFY(!line->isVisible());
     }
 };
 

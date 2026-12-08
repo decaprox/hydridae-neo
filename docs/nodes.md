@@ -2036,7 +2036,7 @@ Converts any input to a bang.
 
 `csv [path] [@as rows|array|dict|records] [@sep ,] [@header 1]`
 
-Reads a CSV file. @as rows (default): a list of rows, each a list of cells (numbers as numbers); array: an array per column (a list of them, or one array for one column; a column with text is a list); dict: column name -> its array; records: a list of dicts, one per row. Bang (or `load`) reads the file again; a path or `open path` reads another; `as …` changes the form. @sep , ; or tab (guessed); @header 1/0 (guessed: a first row of text over numbers). A relative path is from the engine's folder. In the editor, right click -> Choose file… picks one on either machine.
+Reads a CSV file. @as rows (default): a list of rows, each a list of cells (numbers as numbers); array: an array per column (a list of them, or one array for one column; a column with text is a list); dict: column name -> its array; records: a list of dicts, one per row. Bang (or `load`) reads the file again; a path or `open path` reads another; `as …` changes the form. @sep , ; or tab (guessed); @header 1/0 (guessed: a first row of text over numbers). A relative path is from the engine's folder. In the editor, the inspector's … beside the path picks one on either machine.
 
 **Inlets**
 
@@ -3373,13 +3373,19 @@ Clickable button; outputs bang when clicked or on any input.
 
 `chart [series=1] [@keep span|all]`
 
-Strip chart: one series per inlet, keeps @span seconds (default 10). `clear` empties. @min @max fix the scale.
+Strip chart: one series per inlet, keeps @span seconds (default 10). `clear` empties. @min @max fix the scale. `dump` sends the points kept out of the outlet: `[times values]`, two arrays (times in seconds of the engine's clock); `dump values` or `dump times` only one of them; with several series a list of these, one per series.
 
 **Inlets**
 
 | # | name | type | fires | description |
 |---|------|------|-------|-------------|
-| 0 | `0` | any | hot | series 0: number or clear |
+| 0 | `0` | any | hot | series 0: number, clear or dump |
+
+**Outlets**
+
+| # | name | type | description |
+|---|------|------|-------------|
+| 0 | `data` | any | on dump: [times values] arrays (a list of them for several series) |
 
 ### `display`
 

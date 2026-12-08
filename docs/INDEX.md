@@ -122,7 +122,7 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 189-228 · 4.1k · 6. `expr` и `formula`
 229-235 · 1.2k · 7. Справка и тесты
 
-### qt-rewrite/06-editor.md · 347 lines · 82.4k chars · ≈29.4k tok
+### qt-rewrite/06-editor.md · 349 lines · 82.9k chars · ≈29.6k tok
 Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
 10-39 · 2.7k · 1. Решение: Qt Widgets + собственный канвас на `QPainter`
   20-39 · 1.8k · 1.1. Слои и классы
@@ -136,12 +136,12 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 210-226 · 13.7k · 9. Инспектор
 227-231 · 1.1k · 10. Консоль и окно устройств
 232-245 · 6.0k · 11. Панель (фронт-панель)
-246-262 · 4.9k · 12. Меню и горячие клавиши
-263-322 · 8.0k · 13. Темы, шрифты, масштаб
-  297-322 · 4.8k · 13.1. Стиль интерфейса: «чертёж / блок-схема»
-323-329 · 1.1k · 14. Подпатчи в редакторе
-330-340 · 1.6k · 15. Тесты редактора
-341-347 · 1.2k · 16. Улучшения относительно Rust
+246-264 · 5.4k · 12. Меню и горячие клавиши
+265-324 · 8.0k · 13. Темы, шрифты, масштаб
+  299-324 · 4.8k · 13.1. Стиль интерфейса: «чертёж / блок-схема»
+325-331 · 1.1k · 14. Подпатчи в редакторе
+332-342 · 1.6k · 15. Тесты редактора
+343-349 · 1.2k · 16. Улучшения относительно Rust
 
 ### qt-rewrite/07-python-plugins-devices.md · 227 lines · 39.5k chars · ≈14.1k tok
 Python, плагины (C ABI), устройства, камеры и CV
@@ -180,7 +180,7 @@ Python, плагины (C ABI), устройства, камеры и CV
 145-153 · 0.6k · 9. Определение «готово» (DoD) для любого этапа
 154-169 · 1.0k · 10. Матрица паритета с Rust (из `TASKS.md`)
 
-### qt-rewrite/09-roadmap.md · 204 lines · 31.1k chars · ≈11.1k tok
+### qt-rewrite/09-roadmap.md · 205 lines · 31.4k chars · ≈11.2k tok
 Этапы M0–M11 с критериями выхода, реестр отличий от Rust, риски, открытые вопросы, оценка
 5-14 · 1.7k · 1. Стратегия
 15-84 · 7.7k · 2. Этапы
@@ -196,13 +196,13 @@ Python, плагины (C ABI), устройства, камеры и CV
   69-73 · 0.5k · M9. Устройства I: протоколы без Bluetooth/камер (≈ 4 нед.) — [07 §3–4](07-python-plugins-d
   74-78 · 0.5k · M10. Устройства II: BLE/OW18B, sigrok, камеры, CV (≈ 4 нед.) — [07 §4.1, 5, 6](07-python-p
   79-84 · 0.7k · M11. Эксплуатация (≈ 3 нед.)
-85-139 · 15.3k · 3. Реестр «Отличий от Rust»
-140-157 · 2.3k · 4. Риски и меры
-158-173 · 2.1k · 5. Открытые вопросы (по умолчанию принято то, что в спецификации)
-174-186 · 0.5k · 6. Итоговая оценка
-187-204 · 1.3k · Приложение. Заготовка `CLAUDE.md` для C++-дерева
+85-140 · 15.6k · 3. Реестр «Отличий от Rust»
+141-158 · 2.3k · 4. Риски и меры
+159-174 · 2.1k · 5. Открытые вопросы (по умолчанию принято то, что в спецификации)
+175-187 · 0.5k · 6. Итоговая оценка
+188-205 · 1.3k · Приложение. Заготовка `CLAUDE.md` для C++-дерева
 
-### qt-rewrite/golden/README.md · 62 lines · 4.3k chars · ≈1.6k tok
+### qt-rewrite/golden/README.md · 62 lines · 4.6k chars · ≈1.6k tok
 Золотые трассы: состав, генерация, check.sh, правила изменения эталона
 
 ### adr/0001-engine-client-separation.md · 96 lines · 5.5k chars · ≈2.0k tok
@@ -295,7 +295,7 @@ DreamSourceLab DSLogic Plus (логический анализатор)
 ### devices/ow18b.md · 30 lines · 1.6k chars · ≈0.6k tok
 OWON OW18B (BLE мультиметр)
 
-### nodes.md · 3822 lines · 87.9k chars · ≈31.4k tok
+### nodes.md · 3828 lines · 88.3k chars · ≈31.5k tok
 Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
 (entry ends at the next entry's start − 1)
 7-26 · Categories
@@ -314,7 +314,7 @@ OWON OW18B (BLE мультиметр)
 3192-3237 · store: float@3196 int@3217
 3238-3293 · structure: clone@3242 inlet@3250 outlet@3268 p@3286
 3294-3337 · time: delay@3298 metro@3319
-3338-3703 · ui: bar@3342 button@3354 chart@3372 display@3384 gauge@3396 histogram@3408 knob@3420 led@3439 logic@3451 menu@3463 message@3482 note@3502 number@3510 plot@3529 radio@3541 scope@3560 slider@3572 table@3591 textedit@3603 textlog@3621 toggle@3633 valve@3653 video@3674 xy@3692
-3704-3822 · wave: wave.concat@3708 wave.dt@3727 wave.info@3746 wave.samples@3768 wave.slice@3786 wave.times@3806
+3338-3709 · ui: bar@3342 button@3354 chart@3372 display@3390 gauge@3402 histogram@3414 knob@3426 led@3445 logic@3457 menu@3469 message@3488 note@3508 number@3516 plot@3535 radio@3547 scope@3566 slider@3578 table@3597 textedit@3609 textlog@3627 toggle@3639 valve@3659 video@3680 xy@3698
+3710-3828 · wave: wave.concat@3714 wave.dt@3733 wave.info@3752 wave.samples@3774 wave.slice@3792 wave.times@3812
 
-total: 28 files · 491.4k chars · ≈175k tok
+total: 28 files · 492.8k chars · ≈176k tok

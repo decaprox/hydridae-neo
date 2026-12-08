@@ -29,7 +29,7 @@ help/button	examples/help/button.hyp	1000	docs/qt-rewrite/golden/help/button.scr
 help/camera	examples/help/camera.hyp	1000	-	cv	excluded: real-time frame source (gst-launch)
 help/case	examples/help/case.hyp	1000	docs/qt-rewrite/golden/help/case.script	flow	ok
 help/change	examples/help/change.hyp	1000	docs/qt-rewrite/golden/help/change.script	flow	ok
-help/chart	examples/help/chart.hyp	1000	docs/qt-rewrite/golden/help/chart.script	ui	ok
+help/chart	docs/qt-rewrite/golden/help/chart.hyp	1000	docs/qt-rewrite/golden/help/chart.script	ui	ok
 help/clip	examples/help/clip.hyp	1000	docs/qt-rewrite/golden/help/clip.script	math	ok
 help/collect	examples/help/collect.hyp	1000	docs/qt-rewrite/golden/help/collect.script	array	ok
 help/counter	examples/help/counter.hyp	1000	docs/qt-rewrite/golden/help/counter.script	flow	ok

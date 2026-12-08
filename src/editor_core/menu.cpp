@@ -103,6 +103,7 @@ std::vector<std::pair<std::string, std::string>> shortcut_list(std::string_view 
             {std::string(lock_key),
              "Lock / unlock the patch, or the panel (arrange); View → Lock key…"},
             {"Ctrl+F", "Search the palette"},
+            {"Alt+X", "Command line: any menu command by name (Esc or Ctrl+G closes)"},
             {"Ctrl+Tab", "Switch between the patch and the panel"},
             {"Ctrl+1 … 9", "Recall preset 1 … 9"},
             {"Ctrl+Shift+1 … 9", "Store the values now into preset 1 … 9"},

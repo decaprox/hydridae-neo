@@ -65,7 +65,7 @@ std::expected<void, QString> write_local_file(const QString &path,
 /// patch, else the engine's root (absolute when the engine has said where it is).
 QString engine_upload_dir(const client::Session &s);
 
-/// The `csv` node's file (right click → Choose file…): chosen on either machine; a file of this
+/// The `csv` node's file (the inspector's … beside the path): chosen on either machine; a file of this
 /// one is copied to the engine's first (beside the patch). The node reads it at once and its box
 /// keeps the path.
 /// The `csv` node reads the file of the engine's machine at `path` and its box keeps it.
@@ -81,6 +81,7 @@ class FileCopyDialog : public QDialog
     Q_OBJECT
 public:
     FileCopyDialog(client::Session &s, const editor::Look &look, QWidget *parent = nullptr);
+    void set_look(const editor::Look &look);
     void go_local(const QString &dir);
     void go_engine(const QString &dir);
     QString local_dir() const { return local_dir_; }

@@ -194,6 +194,40 @@ TEST_CASE("a chart gives every point it keeps for a file, the screen gets fewer"
     REQUIRE(points(*shown) < 3000);
 }
 
+TEST_CASE("a chart dumps the points it keeps as arrays on `dump`", "[ui]")
+{
+    Harness hh = h();
+    const NodeId c = hh.add("chart @span 100000");
+    auto out = hh.probe(c, 0);
+    for (int i = 0; i < 2500; ++i) // more than the screen gets: all of them come out
+        hh.send(c, 0, I(i));
+    hh.send(c, 0, Value::symbol("dump"));
+    auto got = out.take();
+    REQUIRE(got.size() == 1);
+    const ListPtr &tv = *got[0].get_if<ListPtr>();
+    REQUIRE(tv->size() == 2);
+    REQUIRE(floats((*tv)[1]).size() == 2500);
+    REQUIRE(floats((*tv)[1]).back() == 2499);
+    REQUIRE(floats((*tv)[0]).size() == 2500);
+    hh.send(c, 0, Value::list({Value::symbol("dump"), Value::symbol("values")}));
+    REQUIRE(floats(out.take().at(0)).front() == 0);
+    hh.send(c, 0, Value::list({Value::symbol("dump"), Value::symbol("nope")}));
+    REQUIRE(out.take().empty());
+    REQUIRE(hh.error(c).has_value());
+
+    const NodeId two = hh.add("chart 2");
+    auto out2 = hh.probe(two, 0);
+    hh.send(two, 0, F(1.5));
+    hh.send(two, 1, F(-1));
+    hh.send(two, 1, F(-2));
+    hh.send(two, 1, Value::list({Value::symbol("dump"), Value::symbol("v")})); // any inlet
+    const Value dumped = out2.take().at(0);
+    const ListPtr &both = *dumped.get_if<ListPtr>();
+    REQUIRE(both->size() == 2);
+    REQUIRE(floats((*both)[0]) == std::vector<double>{1.5});
+    REQUIRE(floats((*both)[1]) == std::vector<double>{-1, -2});
+}
+
 TEST_CASE("message box sends its arguments on a click or any input", "[ui]")
 {
     Harness hh = h();

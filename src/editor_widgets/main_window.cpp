@@ -1,11 +1,14 @@
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_core/devices.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
+#include "hy/editor_widgets/command_line.hpp"
 #include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/firmware_designer.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 
 #include <cmath>
+#include <functional>
+#include <map>
 
 #include <QAction>
 #include <QApplication>
@@ -86,6 +89,12 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
         if (mode_ == ModePill::Mode::Panel && !panel_)
             set_present(!presenting_);
     });
+    // Alt+X: the command line at the bottom, as Emacs's M-x (owner, 2026-12-08)
+    command_line_ = new CommandLine(shell_);
+    connect(command_line_, &CommandLine::run, this, [this](const QString &id) { trigger(id); });
+    auto *alt_x = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_X), this);
+    alt_x->setContext(Qt::WindowShortcut);
+    connect(alt_x, &QShortcut::activated, this, [this] { open_command_line(); });
     esc_ = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     esc_->setEnabled(false);
     connect(esc_, &QShortcut::activated, this, [this] { set_present(false); });
@@ -888,6 +897,8 @@ void MainWindow::apply_theme()
     install_app_style(look);
     qApp->setStyleSheet(app_stylesheet(look, settings_.scale));
     shell_->set_look(look);
+    if (command_line_)
+        command_line_->set_look(look);
     if (presets_popup_)
         presets_popup_->set_look(look);
     if (header_)
@@ -1195,6 +1206,36 @@ void MainWindow::build_menus()
         actions_[id] = a;
         connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
     }
+}
+
+void MainWindow::open_command_line()
+{
+    update_menus(); // what is enabled now
+    std::map<const QAction *, QString> ids;
+    for (const auto &[id, a] : actions_)
+        ids[a] = id;
+    std::vector<CommandLine::Command> commands;
+    const std::function<void(const QMenu *, const QString &)> walk = [&](const QMenu *m,
+                                                                         const QString &path) {
+        for (const QAction *a : m->actions()) {
+            if (a->isSeparator() || !a->isVisible())
+                continue;
+            const QString label = a->text().remove(QLatin1Char('&'));
+            if (a->menu()) {
+                walk(a->menu(), path.isEmpty() ? label : path + QStringLiteral(" › ") + label);
+                continue;
+            }
+            const auto it = ids.find(a);
+            if (it == ids.end() || !a->isEnabled())
+                continue;
+            commands.push_back({it->second,
+                                path.isEmpty() ? label : path + QStringLiteral(" › ") + label,
+                                a->shortcut().toString(QKeySequence::NativeText)});
+        }
+    };
+    walk(main_menu_, QString());
+    command_line_->set_look(Look::of(theme()));
+    command_line_->open(std::move(commands));
 }
 
 bool MainWindow::active_preset_modified() const

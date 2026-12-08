@@ -76,6 +76,10 @@ public:
     QLineEdit *new_attr_name() const noexcept { return new_attr_name_; }
     QLineEdit *new_attr_value() const noexcept { return new_attr_value_; }
     QPushButton *later_button() const noexcept { return later_; }
+    /// The buttons beside the path of a `csv` node: choose its file on either machine, read it
+    /// again (X-48).
+    QPushButton *choose_file_button() const noexcept { return choose_file_; }
+    QPushButton *read_again_button() const noexcept { return read_again_; }
 
     /// The language server that completes the code of `py` nodes (null: none).
     void set_lsp(PythonLsp *lsp) { lsp_ = lsp; }
@@ -105,6 +109,8 @@ private:
     void apply_arg(NodeId id, std::size_t index, const QString &text);
     std::vector<ParamChoices> choices_of(const std::string &type) const;
     void add_attr();
+    /// A field with the file buttons of a `csv` node after it: choose, read again (X-48).
+    QWidget *with_file_buttons(QWidget *parent, QWidget *field, NodeId id, bool edit);
 
     editor::Editor *ed_;
     editor::Look look_ = editor::Look::dark();
@@ -118,6 +124,8 @@ private:
     QPlainTextEdit *code_ = nullptr;
     QPlainTextEdit *note_text_ = nullptr;
     QComboBox *tone_ = nullptr;
+    QPushButton *choose_file_ = nullptr;
+    QPushButton *read_again_ = nullptr;
     std::array<QLineEdit *, 4> panel_fields_{};
     QPushButton *show_in_patch_ = nullptr;
     bool panel_mode_ = false;

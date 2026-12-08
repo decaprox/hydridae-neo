@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "chart help",
-    "description": "Strip chart: one series per inlet, keeps @span seconds (default 10). `clear` empties. @min @max fix the scale.",
+    "description": "Strip chart: one series per inlet, keeps @span seconds (default 10). `clear` empties. @min @max fix the scale. `dump` sends the points kept out of the outlet: `[times values]`, two arrays (times in seconds of the engine's clock); `dump values` or `dump times` only one of them; with several series a list of these, one per series.",
     "saved_with": ""
   },
   "nodes": [
@@ -25,9 +25,31 @@
         40.0,
         40.0
       ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "chart.data"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
     }
   ],
   "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
     {
       "from": [
         2,

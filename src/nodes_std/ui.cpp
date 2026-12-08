@@ -527,9 +527,13 @@ public:
             ctx.ui_changed();
             return;
         }
+        if (const auto what = dump_of(value)) { // the points kept, out of the outlet
+            dump(ctx, *what);
+            return;
+        }
         const auto v = value.as_f64();
         if (!v) {
-            ctx.error("expected a number or clear, got " + quoted(value));
+            ctx.error("expected a number, clear or dump, got " + quoted(value));
             return;
         }
         const double t = ctx.now().as_millis_f64() / 1000.0;
@@ -613,6 +617,49 @@ public:
     }
 
 private:
+    enum class Dump { Both, Values, Times };
+    /// `dump`, `dump values`, `dump times`; nullopt: not a dump.
+    static std::optional<Dump> dump_of(const Value &value)
+    {
+        std::vector<Value> xs;
+        if (const ListPtr *l = value.get_if<ListPtr>(); l && *l)
+            xs = **l;
+        else
+            xs = {value};
+        const auto word = [&](std::size_t i) {
+            const auto *sym = i < xs.size() ? xs[i].get_if<Symbol>() : nullptr;
+            return sym ? sym->view() : std::string_view{};
+        };
+        if (word(0) != "dump" || xs.size() > 2)
+            return std::nullopt;
+        if (xs.size() == 1)
+            return Dump::Both;
+        if (word(1) == "values" || word(1) == "v")
+            return Dump::Values;
+        if (word(1) == "times" || word(1) == "t")
+            return Dump::Times;
+        return std::nullopt;
+    }
+    /// One series: its arrays (`[times values]`, or the one asked for); several: a list of them.
+    void dump(Ctx &ctx, Dump what)
+    {
+        std::vector<Value> out;
+        for (const auto &s : series_) {
+            std::vector<double> t, v;
+            for (const auto &[a, b] : s) {
+                t.push_back(a);
+                v.push_back(b);
+            }
+            if (what == Dump::Values)
+                out.push_back(Value::array(Array::f64(std::move(v))));
+            else if (what == Dump::Times)
+                out.push_back(Value::array(Array::f64(std::move(t))));
+            else
+                out.push_back(xy_value(std::move(t), std::move(v)));
+        }
+        ctx.emit(0, out.size() == 1 ? std::move(out[0]) : Value::list(std::move(out)));
+    }
+
     /// X-41: after this many points appended to what a client holds, a thinned state again.
     static constexpr std::size_t kResetAfterPoints = 3 * kMaxSendPoints;
 
@@ -1111,7 +1158,10 @@ void register_ui(Registry &r)
                   .with_widget("logic");
           });
     r.add(doc("chart", "Strip chart: one series per inlet, keeps @span seconds (default 10). "
-                       "`clear` empties. @min @max fix the scale.")
+                       "`clear` empties. @min @max fix the scale. `dump` sends the points kept "
+                       "out of the outlet: `[times values]`, two arrays (times in seconds of the "
+                       "engine's clock); `dump values` or `dump times` only one of them; with "
+                       "several series a list of these, one per series.")
               .with_args("[series=1] [@keep span|all]"),
           [](std::span<const Value> args, const Attrs &attrs) -> Created {
               const auto given = args.empty() ? std::nullopt : to_i64(args[0]);
@@ -1120,7 +1170,9 @@ void register_ui(Registry &r)
               Ports p;
               for (std::size_t i = 0; i < n; ++i)
                   p = p.hot(std::to_string(i), PortType::Any,
-                            "series " + std::to_string(i) + ": number or clear");
+                            "series " + std::to_string(i) + ": number, clear or dump");
+              p = p.outlet("data", PortType::Any,
+                           "on dump: [times values] arrays (a list of them for several series)");
               const double span = std::fmax(attr_f64(attrs, "span").value_or(10.0), 0.001);
               const auto keep = attrs.find("keep");
               return Instance::make<Chart>(std::move(p), n, span,
