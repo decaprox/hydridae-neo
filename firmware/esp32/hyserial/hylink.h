@@ -601,8 +601,9 @@ inline int sensor_read(Sensor &s, float *out, uint32_t now_us)
             float t, p;
             bmp180_compute(s.cal, s.raw, up, s.oss, t, p);
             out[0] = t;
-            out[1] = p / 100.0f; // hPa
-            return 2;
+            out[1] = p / 100.0f;                 // hPa
+            out[2] = (float)(up << (3 - s.oss)); // raw, on the 19-bit scale (exact in a float)
+            return 3;
         }
         }
     }

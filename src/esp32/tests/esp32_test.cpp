@@ -288,9 +288,10 @@ TEST_CASE("BMP180: the datasheet's example", "[esp32][bmp180]")
     REQUIRE(c);
     REQUIRE(problems(*c).empty());
     const auto ch = channels(*c);
-    REQUIRE(ch.size() == 2);
+    REQUIRE(ch.size() == 3);
     CHECK(ch[0].name == "bmp180.temperature");
     CHECK(ch[1].name == "bmp180.pressure");
+    CHECK(ch[2].name == "bmp180.raw"); // the ADC count before the compensation
     CHECK(generate(*c).main_cpp.contains("{0, 0, hylink::BMP180, 0x77,"));
     c->buses[0].devices[0].addr = 0x76;
     CHECK(!problems(*c).empty()); // it has one address only

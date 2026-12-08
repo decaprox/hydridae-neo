@@ -27,8 +27,10 @@ constexpr std::array<int, 2> mpu6050_addrs{0x68, 0x69};
 constexpr std::array<std::string_view, 6> mpu6050_fields{"ax", "ay", "az", "gx", "gy", "gz"};
 constexpr std::array<std::string_view, 6> mpu6050_units{"g", "g", "g", "°/s", "°/s", "°/s"};
 constexpr std::array<int, 1> bmp180_addrs{0x77};
-constexpr std::array<std::string_view, 2> bmp180_fields{"temperature", "pressure"};
-constexpr std::array<std::string_view, 2> bmp180_units{"°C", "hPa"};
+// raw: the pressure ADC count before the compensation, on the 19-bit scale of the finest
+// oversampling whatever the rate chose
+constexpr std::array<std::string_view, 3> bmp180_fields{"temperature", "pressure", "raw"};
+constexpr std::array<std::string_view, 3> bmp180_units{"°C", "hPa", "count"};
 
 // The firmware has a reader for each (hylink.h, sensor_init/sensor_read).
 const std::array<SensorType, 4> all_sensors{{
@@ -36,7 +38,8 @@ const std::array<SensorType, 4> all_sensors{{
     {"sht31", "SHT31 temperature, humidity", 0x44, sht31_addrs, sht31_fields, sht31_units},
     {"mpu6050", "MPU-6050 accelerometer, gyroscope", 0x68, mpu6050_addrs, mpu6050_fields,
      mpu6050_units},
-    {"bmp180", "BMP180 temperature, pressure", 0x77, bmp180_addrs, bmp180_fields, bmp180_units},
+    {"bmp180", "BMP180 temperature, pressure, raw pressure", 0x77, bmp180_addrs, bmp180_fields,
+     bmp180_units},
 }};
 
 std::string_view pull_name(Pull p)
