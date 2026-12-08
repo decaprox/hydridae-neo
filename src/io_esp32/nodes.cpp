@@ -172,6 +172,7 @@ private:
                          });
         status("open");
         answered_ = false;
+        hunt();
         send_hello();
         hello_->start(1000); // until the board answers
     }
@@ -183,6 +184,7 @@ private:
         if (heard_.elapsed() > silence_ms) {
             answered_ = false;
             status(std::format("silent: no answer for {} s", silence_ms / 1000));
+            hunt();
             send_hello();
             hello_->start(1000); // until it answers again
             return;
@@ -192,10 +194,27 @@ private:
         write(esp32::wire::encode(m));
     }
 
+    /// From here on the board is asked HELLO until it answers.
+    void hunt()
+    {
+        hunting_.restart();
+        junk_ = 0;
+    }
+
     void send_hello()
     {
         if (answered_) {
             hello_->stop();
+            return;
+        }
+        // bytes come but not one frame: the line is read at another speed than the board's
+        // (seen after the board came back on USB). Opening the port again sets the speed again.
+        if (port_ && junk_ > 0 && hunting_.elapsed() > junk_ms) {
+            hello_->stop();
+            status(std::format("closed: {} bytes but no frame at {} baud", junk_, baud_));
+            port_->close();
+            port_.reset();
+            reconnect_later([this] { open(); }, std::chrono::milliseconds(300));
             return;
         }
         esp32::wire::Message m;
@@ -219,10 +238,12 @@ private:
             return;
         const QByteArray data = port_->readAll();
         const auto *p = reinterpret_cast<const std::uint8_t *>(data.constData());
+        junk_ += static_cast<std::size_t>(data.size()); // until a frame comes out of them
         for (const Bytes &f : deframer_.push(std::span(p, static_cast<std::size_t>(data.size())))) {
             auto m = esp32::wire::decode(f);
             if (!m)
                 continue;
+            junk_ = 0;
             heard_.restart();
             if (m->type == esp32::wire::Type::Pong)
                 continue;
@@ -413,6 +434,9 @@ private:
     std::unique_ptr<QTimer> ping_;
     QElapsedTimer heard_; // since the last frame from the board
     static constexpr qint64 silence_ms = 2000;
+    QElapsedTimer hunting_;   // since HELLO began to be sent (the port opened, the board fell silent)
+    std::size_t junk_ = 0;    // bytes read since the last frame
+    static constexpr qint64 junk_ms = 3000;
     bool pings_ = false;
     std::unique_ptr<QProcess> proc_;
     QByteArray pending_;

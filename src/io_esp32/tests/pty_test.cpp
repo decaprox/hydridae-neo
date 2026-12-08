@@ -370,3 +370,47 @@ TEST_CASE("esp32: pings, a silent board, a reboot (X-45)", "[esp32]")
     testing::wait_for(e, 1000ms, [&] { return reset.len() >= 1; });
     REQUIRE(reset.values() == std::vector{Value::symbol("brownout")});
 }
+
+TEST_CASE("esp32: bytes but no frame: the port is opened again", "[esp32]")
+{
+    HY_REQUIRE_PROGRAM(socat, "socat");
+    app();
+    PtyPair pair(socat);
+    Peer peer(pair.b);
+    io::QtIoRuntime rt;
+    Engine e(registry(), ClockMode::Real);
+    e.set_runtime(&rt);
+    NodeDef def("esp32");
+    def.args = {Value::string(pair.a.string())};
+    def.attrs["code"] = Value::string(config_json);
+    const NodeId n = e.add_node(def);
+    const esp32::Config cfg = *esp32::parse_config(config_json);
+    testing::wait_for(e, 3000ms, [&] { return status_is(e, n, "open"); });
+
+    // what a board at 921600 looks like read at 115200: bytes, never a frame
+    testing::wait_for(e, 6000ms, [&] {
+        peer.write(std::string_view("D`\x14o\xf1" "D`\x11o\xfc"));
+        testing::run_until(e, 100ms, [] { return false; });
+        return e.node_error(n) && e.node_error(n)->contains("no frame");
+    });
+    REQUIRE(e.node_error(n));
+    REQUIRE(e.node_error(n)->contains("no frame at 115200 baud"));
+
+    // opened again: HELLO, and the board answers this time
+    testing::wait_for(e, 3000ms, [&] { return status_is(e, n, "open"); });
+    REQUIRE(status_is(e, n, "open"));
+    bool hello = false;
+    testing::wait_for(e, 3000ms, [&] {
+        hello = peer.frame([](auto &m) { return m.type == esp32::wire::Type::Hello; }, 50ms)
+                    .has_value();
+        return hello;
+    });
+    REQUIRE(hello);
+    esp32::wire::Message info;
+    info.type = esp32::wire::Type::Info;
+    info.info = {esp32::wire::version, esp32::config_hash(cfg), 5};
+    peer.write(board(info));
+    testing::wait_for(e, 3000ms, [&] { return status_is(e, n, "ready"); });
+    REQUIRE(status_is(e, n, "ready"));
+    REQUIRE(!e.node_error(n));
+}
