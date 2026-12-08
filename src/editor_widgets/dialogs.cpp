@@ -7,6 +7,8 @@
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHeaderView>
@@ -21,6 +23,7 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStorageInfo>
 #include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
@@ -88,10 +91,6 @@ QString size_text(std::uint64_t n)
     if (n < 1024 * 1024)
         return QStringLiteral("%1 KiB").arg(static_cast<double>(n) / 1024.0, 0, 'f', 1);
     return QStringLiteral("%1 MiB").arg(static_cast<double>(n) / (1024.0 * 1024.0), 0, 'f', 1);
-}
-bool is_patch(const QString &name)
-{
-    return name.endsWith(QStringLiteral(".hyp"));
 }
 
 /// A row of the file list: folders before files whatever the column, then by the column's value.
@@ -259,7 +258,24 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     title_->setFont(bold);
     title_->setCursor(Qt::SizeAllCursor);
     title_->installEventFilter(this); // the window has no frame: it is dragged by its title
-    lay->addWidget(title_);
+    auto *head = new QHBoxLayout();
+    head->addWidget(title_, 1);
+    // X-48: whose files, the engine's machine or this one (shown by allow_local)
+    engine_tab_ = new QPushButton(QStringLiteral("Engine"), this);
+    local_tab_ = new QPushButton(QStringLiteral("This computer"), this);
+    for (QPushButton *b : {engine_tab_, local_tab_}) {
+        b->setObjectName(QStringLiteral("tab"));
+        b->setCheckable(true);
+        b->setAutoExclusive(true);
+        b->hide();
+        head->addWidget(b);
+    }
+    engine_tab_->setToolTip(QStringLiteral("The files of the machine the engine runs on"));
+    local_tab_->setToolTip(QStringLiteral("The files of this computer"));
+    engine_tab_->setChecked(true);
+    connect(engine_tab_, &QPushButton::clicked, this, [this] { set_local(false); });
+    connect(local_tab_, &QPushButton::clicked, this, [this] { set_local(true); });
+    lay->addLayout(head);
 
     auto *body = new QHBoxLayout();
     body->setSpacing(10);
@@ -513,6 +529,9 @@ void FileDialog::set_look(const editor::Look &look)
             "QPushButton#plain:hover { background: %8; }"
             "QPushButton#accent { background: %7; color: white; border: none; "
             "border-radius: 4px; padding: 5px 12px; }"
+            "QPushButton#tab { background: %3; color: %6; border: none; padding: 4px 12px; "
+            "border-radius: 4px; }"
+            "QPushButton#tab:checked { background: %7; color: white; }"
             "QSplitter::handle { background: %1; }")
             .arg(c(window), c(panel), c(button), c(field), c(stripe), c(ink_), c(accent), c(chosen),
                  c(col(look.rule))));
@@ -541,6 +560,8 @@ QString FileDialog::absolute(const QString &dir) const
 {
     if (dir.startsWith(QLatin1Char('/')))
         return dir;
+    if (local_)
+        return QDir(dir).absolutePath();
     const QString root = s_->places ? q(s_->places->root) : QString();
     if (dir.isEmpty() || dir == QStringLiteral("."))
         return root.isEmpty() ? QStringLiteral(".") : root;
@@ -627,7 +648,17 @@ void FileDialog::fill_places()
         i->setToolTip(path);
         i->setData(Qt::UserRole, path);
     };
-    if (!s_->places) { // an engine without X-33: its working folder only
+    if (local_) { // this machine: home, the root, the volumes mounted for the user
+        add(system_, Glyph::Home, QStringLiteral("Home"), QDir::homePath());
+        add(system_, Glyph::Root, QStringLiteral("/"), QStringLiteral("/"));
+        for (const QStorageInfo &v : QStorageInfo::mountedVolumes()) {
+            const QString at = v.rootPath();
+            if (at.startsWith(QStringLiteral("/media/")) ||
+                at.startsWith(QStringLiteral("/run/media/")) ||
+                at.startsWith(QStringLiteral("/mnt/")))
+                add(volumes_, Glyph::Drive, at.section(QLatin1Char('/'), -1), at);
+        }
+    } else if (!s_->places) { // an engine without X-33: its working folder only
         add(system_, Glyph::Folder, QStringLiteral("Work folder"), QStringLiteral("."));
     } else {
         const QString root = q(s_->places->root);
@@ -694,8 +725,14 @@ void FileDialog::visit(const QString &dir, bool record)
     forward_button_->setEnabled(!forward_.empty());
     up_button_->setEnabled(dir_ != QStringLiteral("/"));
     shown_dir_ = QStringLiteral("\x01"); // anything: the list is made again when the answer comes
-    s_->dirs.erase(dir_.toStdString());
-    s_->ask_dir(dir_.toStdString());
+    if (local_) {
+        local_dir_ = dir_;
+        local_dirs_.insert_or_assign(dir_.toStdString(), list_local(dir_));
+    } else {
+        engine_dir_ = dir_;
+        s_->dirs.erase(dir_.toStdString());
+        s_->ask_dir(dir_.toStdString());
+    }
     fill_files();
 }
 
@@ -703,7 +740,12 @@ void FileDialog::fill_files()
 {
     const std::string key = dir_.toStdString();
     std::vector<protocol::res::DirEntry> entries;
-    if (const auto it = s_->dirs.find(key); it != s_->dirs.end())
+    if (local_) {
+        const auto it = local_dirs_.find(key);
+        if (it == local_dirs_.end())
+            return;
+        entries = it->second;
+    } else if (const auto it = s_->dirs.find(key); it != s_->dirs.end())
         entries = it->second;
     else if (const auto old = s_->listings.find(key); old != s_->listings.end())
         for (const protocol::FileEntry &f : old->second) // an engine without X-32
@@ -725,7 +767,7 @@ void FileDialog::fill_files()
                 patch = glyph(Glyph::Patch, ink_);
     for (const protocol::res::DirEntry &e : entries) {
         const QString name = q(e.name);
-        if (only_patches && !e.is_dir && !is_patch(name))
+        if (only_patches && !e.is_dir && !wanted(name))
             continue;
         if (!needle.isEmpty() && !name.contains(needle, Qt::CaseInsensitive))
             continue;
@@ -733,7 +775,9 @@ void FileDialog::fill_files()
         item->folder = e.is_dir;
         item->modified = e.modified;
         item->size = e.size;
-        item->setIcon(0, e.is_dir ? folder : is_patch(name) ? patch : file);
+        item->setIcon(0, e.is_dir                                         ? folder
+                         : wanted(name) && ext_ == QStringLiteral(".hyp") ? patch
+                                                                          : file);
         item->setText(0, name);
         item->setText(1, e.modified > 0 ? QDateTime::fromSecsSinceEpoch(e.modified)
                                               .toString(QStringLiteral("dd MMM yyyy HH:mm"))
@@ -742,13 +786,13 @@ void FileDialog::fill_files()
         item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         item->setData(0, Qt::UserRole, e.is_dir);
         item->setData(0, Qt::UserRole + 1, q(join_path(dir_.toStdString(), e.name)));
-        if (!e.is_dir && !is_patch(name)) // a file that is not a patch: shown, not opened
+        if (!e.is_dir && !wanted(name)) // a file that is not a patch: shown, not opened
             for (int c = 0; c < 3; ++c)
                 item->setForeground(c, dim_);
     }
     files_->setSortingEnabled(true);
     for (int r = 0; r < files_->topLevelItemCount(); ++r) // the first patch is pictured at once
-        if (is_patch(files_->topLevelItem(r)->text(0))) {
+        if (wanted(files_->topLevelItem(r)->text(0)) && !saving_) {
             files_->setCurrentItem(files_->topLevelItem(r));
             break;
         }
@@ -756,6 +800,10 @@ void FileDialog::fill_files()
 
 void FileDialog::refresh()
 {
+    if (local_) {
+        fill_files();
+        return;
+    }
     if (!places_shown_ && s_->places)
         fill_places();
     update_preview(); // the text of the patch under the cursor may have arrived
@@ -792,9 +840,9 @@ void FileDialog::show_preview(QTreeWidgetItem *item)
     }
     const QString path = item->data(0, Qt::UserRole + 1).toString();
     name_->setText(path.section(QLatin1Char('/'), -1));
-    if (!is_patch(path)) {
+    if (!wanted(path) || ext_ != QStringLiteral(".hyp") || local_) {
         preview_->clear();
-        caption_->setText(QStringLiteral("not a patch"));
+        caption_->setText(wanted(path) ? QString() : QStringLiteral("not a patch"));
         return;
     }
     preview_shown_ = path;
@@ -830,7 +878,7 @@ void FileDialog::activate(QTreeWidgetItem *item)
     }
     if (folder_mode_)
         return; // a file is not a folder
-    if (!saving_ && !is_patch(target))
+    if (!saving_ && !wanted(target))
         return; // only a patch opens
     path_out_ = target;
     accept();
@@ -852,11 +900,76 @@ void FileDialog::accept_name()
         return;
     }
     if (saving_ && !name.contains(QLatin1Char('.')))
-        name += QStringLiteral(".hyp"); // the patch extension when none is given
-    if (!saving_ && !is_patch(name))
+        name += ext_; // the extension of the kind when none is given
+    if (!saving_ && !wanted(name))
         return;
     path_out_ = q(join_path(dir_.toStdString(), name.toStdString()));
     accept();
+}
+
+bool FileDialog::wanted(const QString &name) const
+{
+    return ext_.isEmpty() || name.endsWith(ext_, Qt::CaseInsensitive);
+}
+
+void FileDialog::set_kind(const QString &label, const QString &ext)
+{
+    ext_ = ext;
+    filter_->setItemText(1, label);
+    filter_->setCurrentIndex(1);
+    if (saving_)
+        name_->setPlaceholderText(QStringLiteral("file name (%1)").arg(ext));
+    if (ext != QStringLiteral(".hyp"))
+        preview_box_->hide(); // only a patch has a picture
+    shown_dir_ = QStringLiteral("\x01");
+    fill_files();
+}
+
+void FileDialog::set_title(const QString &title)
+{
+    title_->setText(title);
+    setWindowTitle(title);
+}
+
+void FileDialog::allow_local(bool start_local)
+{
+    engine_tab_->show();
+    local_tab_->show();
+    set_local(start_local);
+}
+
+void FileDialog::set_local(bool local)
+{
+    (local ? local_tab_ : engine_tab_)->setChecked(true);
+    if (local == local_ && !(local && local_dir_.isEmpty()))
+        return;
+    local_ = local;
+    // the bookmarks and the recent folders are the engine's
+    for (QListWidget *l : {bookmarks_list_, recent_})
+        l->parentWidget()->setVisible(!local);
+    back_.clear();
+    forward_.clear();
+    fill_places();
+    if (local)
+        visit(local_dir_.isEmpty() ? QDir::homePath() : local_dir_, false);
+    else
+        visit(engine_dir_.isEmpty() ? QStringLiteral(".") : engine_dir_, false);
+}
+
+std::vector<protocol::res::DirEntry> FileDialog::list_local(const QString &dir) const
+{
+    std::vector<protocol::res::DirEntry> out;
+    const QFileInfoList infos = QDir(dir).entryInfoList(
+        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System, QDir::DirsFirst | QDir::Name);
+    for (const QFileInfo &i : infos) {
+        protocol::res::DirEntry e;
+        e.name = i.fileName().toStdString();
+        e.is_dir = i.isDir();
+        e.size = e.is_dir ? 0 : static_cast<std::uint64_t>(i.size());
+        e.modified = i.lastModified().toSecsSinceEpoch();
+        out.push_back(std::move(e));
+    }
+    return out;
 }
 
 LockKeyDialog::LockKeyDialog(const QKeySequence &current,

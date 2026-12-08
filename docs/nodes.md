@@ -2036,7 +2036,7 @@ Converts any input to a bang.
 
 `csv [path] [@as rows|array|dict|records] [@sep ,] [@header 1]`
 
-Reads a CSV file. @as rows (default): a list of rows, each a list of cells (numbers as numbers); array: an array per column (a list of them, or one array for one column; a column with text is a list); dict: column name -> its array; records: a list of dicts, one per row. Bang (or `load`) reads the file again; a path or `open path` reads another; `as …` changes the form. @sep , ; or tab (guessed); @header 1/0 (guessed: a first row of text over numbers). A relative path is from the engine's folder.
+Reads a CSV file. @as rows (default): a list of rows, each a list of cells (numbers as numbers); array: an array per column (a list of them, or one array for one column; a column with text is a list); dict: column name -> its array; records: a list of dicts, one per row. Bang (or `load`) reads the file again; a path or `open path` reads another; `as …` changes the form. @sep , ; or tab (guessed); @header 1/0 (guessed: a first row of text over numbers). A relative path is from the engine's folder. In the editor, right click -> Choose file… picks one on either machine.
 
 **Inlets**
 

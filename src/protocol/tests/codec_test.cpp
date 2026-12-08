@@ -268,6 +268,8 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         StorePreset{"quiet"},
         RecallPreset{"quiet"},
         DeletePreset{"quiet"},
+        ReadFile{"data/t.csv"},
+        WriteFile{"/tmp/x.bin", {0, 1, 255}, true},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -297,6 +299,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
                             {"the venv is used from the next start of hyd"}},
         res::NodeData{NodeId{4}, 1700000000000000000, Value::list({F(1), F(2)})},
         res::Presets{{"quiet", "loud"}},
+        res::FileData{"t.csv", {'a', 0, 200}},
     };
     REQUIRE(responses.size() == std::variant_size_v<Response>);
     for (const auto &r : responses) {
@@ -460,7 +463,12 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     // the wire variant number is the position in the variant: TakeLock is 22, SetPanels 23,
     // ListChoices 24 (X-30)
     // ReadPatch 25 … ListPlaces 27, LspSend 28, GetEngineSettings 29, SetEngineSettings 30
-    REQUIRE(std::variant_size_v<Request> == 37); // SendAndSet 31 (X-36), ExportData 32 (X-37)
+    // SendAndSet 31 (X-36), ExportData 32 (X-37); X-48: ReadFile 37, WriteFile 38, FileData 13
+    REQUIRE(std::variant_size_v<Request> == 39);
+    REQUIRE(encode(ClientMsg{ClientRequest{1, req::ReadFile{"a"}}}) ==
+            std::vector<std::uint8_t>{1, 1, 37, 1, 'a'});
+    REQUIRE(needs_editor(req::ReadFile{})); // the bytes of any file there: the editor only
+    REQUIRE(needs_editor(req::WriteFile{}));
     // X-43: ListPresets 33, StorePreset 34, RecallPreset 35, DeletePreset 36; Presets answer 12
     REQUIRE(encode(ClientMsg{ClientRequest{1, req::RecallPreset{"a"}}}) ==
             std::vector<std::uint8_t>{1, 1, 35, 1, 'a'});

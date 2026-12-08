@@ -326,7 +326,8 @@ void register_csv(Registry &r)
                   "its array; records: a list of dicts, one per row. Bang (or `load`) reads "
                   "the file again; a path or `open path` reads another; `as …` changes the "
                   "form. @sep , ; or tab (guessed); @header 1/0 (guessed: a first row of "
-                  "text over numbers). A relative path is from the engine's folder.")
+                  "text over numbers). A relative path is from the engine's folder. In the "
+                  "editor, right click -> Choose file… picks one on either machine.")
               .with_args("[path] [@as rows|array|dict|records] [@sep ,] [@header 1]"),
           [](std::span<const Value> args,
              const Attrs &attrs) -> std::expected<Instance, std::string> {

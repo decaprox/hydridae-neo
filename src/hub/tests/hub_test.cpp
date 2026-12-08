@@ -832,3 +832,28 @@ TEST_CASE("a file is replaced whole (X-46)", "[hub]")
     REQUIRE(!fs::exists(f.string() + ".tmp"));
     REQUIRE(!kernel_boot_id().empty()); // Linux
 }
+
+TEST_CASE("the editor reads and writes the files of the engine's machine (X-48)", "[hub]")
+{
+    Fixture fx;
+    Cl ed = fx.join(Role::Editor);
+    Cl viewer = fx.join(Role::Viewer);
+    const std::vector<std::uint8_t> bytes{'a', 0, 255, '\n'};
+    REQUIRE(std::holds_alternative<res::Ok>(ed.req(req::WriteFile{"t.bin", bytes, false})));
+    REQUIRE(fs::file_size(fx.root / "t.bin") == 4);
+    // there already: only with overwrite
+    REQUIRE(is_error(ed.req(req::WriteFile{"t.bin", {'x'}, false}), "exists:"));
+    REQUIRE(std::holds_alternative<res::Ok>(ed.req(req::WriteFile{"t.bin", bytes, true})));
+    const auto got = ed.req(req::ReadFile{"t.bin"});
+    REQUIRE(std::get<res::FileData>(got).data == bytes);
+    // an absolute path, a folder, a missing one
+    REQUIRE(std::get<res::FileData>(ed.req(req::ReadFile{(fx.root / "t.bin").string()})).data ==
+            bytes);
+    REQUIRE(std::holds_alternative<res::Error>(ed.req(req::ReadFile{"."})));
+    REQUIRE(std::holds_alternative<res::Error>(ed.req(req::ReadFile{"nope.csv"})));
+    REQUIRE(std::holds_alternative<res::Error>(ed.req(req::WriteFile{"no/such/dir/x", {}, true})));
+    // a viewer neither reads nor writes
+    REQUIRE(std::holds_alternative<res::Error>(viewer.req(req::ReadFile{"t.bin"})));
+    REQUIRE(std::holds_alternative<res::Error>(viewer.req(req::WriteFile{"v.bin", {}, true})));
+    REQUIRE(!fs::exists(fx.root / "v.bin"));
+}

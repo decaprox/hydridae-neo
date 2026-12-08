@@ -99,6 +99,21 @@ public:
     void choose_folder(const QString &title);
     bool choosing_folder() const noexcept { return folder_mode_; }
     QPushButton *ok_button() noexcept { return ok_; }
+    /// The files it opens or saves: `label` in the filter ("CSV (*.csv)"), `ext` (".csv") is
+    /// what it takes and what a name without one gets. Patches (".hyp") by default, the only
+    /// kind with a picture.
+    void set_kind(const QString &label, const QString &ext);
+    void set_title(const QString &title);
+    /// A switch between the engine's machine and this one (X-48): `start_local` opens on this
+    /// one. Without it the dialog shows the engine's files only.
+    void allow_local(bool start_local);
+    /// The files of this machine (true) or of the engine's (false).
+    void set_local(bool local);
+    bool local() const noexcept { return local_; }
+    /// Whether `accepted_path()` is a path of this machine.
+    bool accepted_local() const noexcept { return local_; }
+    QPushButton *engine_tab() noexcept { return engine_tab_; }
+    QPushButton *local_tab() noexcept { return local_tab_; }
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -113,8 +128,16 @@ private:
     void show_preview(QTreeWidgetItem *item);
     void update_preview();
     void type_path();
+    bool wanted(const QString &name) const;
+    /// The entries of a folder of this machine, as `ListDir` gives them for the engine's.
+    std::vector<protocol::res::DirEntry> list_local(const QString &dir) const;
 
     client::Session *s_;
+    QString ext_ = QStringLiteral(".hyp");
+    bool local_ = false;
+    QString engine_dir_, local_dir_; // where each side was left
+    std::map<std::string, std::vector<protocol::res::DirEntry>> local_dirs_;
+    QPushButton *engine_tab_ = nullptr, *local_tab_ = nullptr;
     bool saving_;
     QString dir_;
     QString path_out_;

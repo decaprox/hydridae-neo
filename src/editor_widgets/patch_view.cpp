@@ -14,12 +14,15 @@
 #include <QDropEvent>
 #include <QHelpEvent>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTimer>
+
+#include "hy/editor_widgets/file_tools.hpp"
 #include <QToolTip>
 #include <QWheelEvent>
 
@@ -767,9 +770,25 @@ void PatchView::mousePressEvent(QMouseEvent *e)
             i && (ed_->nodes()[*i].ty == "py" || ed_->nodes()[*i].ty == "p" ||
                   ed_->nodes()[*i].ty == "esp32" || is_plot(ed_->nodes()[*i])))
             middle_ = std::pair{ed_->nodes()[*i].id, e->position()};
+    // a `csv`: its file, on the engine's machine or on this one (X-48)
+    if (e->button() == Qt::RightButton)
+        if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));
+            i && ed_->nodes()[*i].ty == "csv") {
+            const NodeView n = ed_->nodes()[*i]; // the snapshot may change while the menu is open
+            QMenu menu(this);
+            QAction *choose = menu.addAction(QStringLiteral("Choose file…"));
+            QAction *reload = menu.addAction(QStringLiteral("Read again"));
+            QAction *chosen = menu.exec(e->globalPosition().toPoint());
+            if (chosen == choose)
+                choose_csv_file(this, ed_->session(), look_, n);
+            else if (chosen == reload)
+                ed_->session().send_and_set(PortRef{n.id, 0}, Value::bang(), n.text);
+            refresh();
+            return;
+        }
     if (const NodeView *n = plot_at(e->position())) { // a plot: its menu, its pan (X-37)
         if (e->button() == Qt::RightButton) {
-            plot_menu(this, e->globalPosition().toPoint(), *n, ed_->session());
+            plot_menu(this, e->globalPosition().toPoint(), *n, ed_->session(), look_);
             update();
             return;
         }

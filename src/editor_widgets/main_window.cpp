@@ -1,6 +1,7 @@
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_core/devices.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
+#include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/firmware_designer.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 
@@ -1414,6 +1415,13 @@ void MainWindow::trigger(const QString &id)
     }
     if (id == QStringLiteral("file.settings")) {
         open_settings();
+        return;
+    }
+    if (id == QStringLiteral("file.copy_files")) { // between this computer and the engine's (X-48)
+        if (!session_)
+            return;
+        FileCopyDialog dlg(*session_, Look::of(theme()), this);
+        dlg.exec();
         return;
     }
     if (id == QStringLiteral("file.disconnect")) {

@@ -107,6 +107,28 @@ bool Session::ask_export(NodeId node)
     return true;
 }
 
+bool Session::read_file(const std::string &path)
+{
+    if (!supports_panel_batch())
+        return false;
+    file_reads.erase(path);
+    Pending p{Pending::Kind::FileRead};
+    p.path = path;
+    request(req::ReadFile{path}, std::move(p));
+    return true;
+}
+
+bool Session::write_file(const std::string &path, std::vector<std::uint8_t> data, bool overwrite)
+{
+    if (!supports_panel_batch())
+        return false;
+    file_writes.erase(path);
+    Pending p{Pending::Kind::FileWrite};
+    p.path = path;
+    request(req::WriteFile{path, std::move(data), overwrite}, std::move(p));
+    return true;
+}
+
 void Session::ask_engine_settings()
 {
     if (supports_panel_batch())
@@ -480,6 +502,18 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     if (auto *e = std::get_if<res::Error>(&result); e && pending.kind == Pending::Kind::Settings) {
         log(std::nullopt, "engine settings: " + e->message, true);
         engine_settings_error = std::move(e->message);
+        return;
+    }
+    if (pending.kind == Pending::Kind::FileRead) { // the file tools wait for it there
+        if (auto *e = std::get_if<res::Error>(&result))
+            file_reads.insert_or_assign(pending.path, std::move(e->message));
+        else if (auto *fd = std::get_if<res::FileData>(&result))
+            file_reads.insert_or_assign(pending.path, std::move(fd->data));
+        return;
+    }
+    if (pending.kind == Pending::Kind::FileWrite) {
+        auto *e = std::get_if<res::Error>(&result);
+        file_writes.insert_or_assign(pending.path, e ? std::move(e->message) : std::string());
         return;
     }
     if (auto *e = std::get_if<res::Error>(&result)) {

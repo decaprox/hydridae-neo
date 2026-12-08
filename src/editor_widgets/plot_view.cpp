@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/plot_view.hpp"
+#include "hy/editor_widgets/file_tools.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -233,13 +234,18 @@ bool PlotGestures::release()
 
 namespace {
 
-void save_csv(QWidget *parent, const protocol::NodeView &n, client::Session &s, bool timestamps)
+void save_csv(QWidget *parent, const protocol::NodeView &n, client::Session &s, bool timestamps,
+              const editor::Look &look)
 {
-    const QString path = QFileDialog::getSaveFileName(
-        parent,
-        timestamps ? QStringLiteral("Save data with timestamps") : QStringLiteral("Save data"),
-        QStringLiteral("chart.csv"), QStringLiteral("CSV (*.csv)"));
-    if (path.isEmpty())
+    // on this computer or on the engine's machine (X-48)
+    FileQuestion question;
+    question.saving = true;
+    question.title =
+        timestamps ? QStringLiteral("Save data with timestamps") : QStringLiteral("Save data");
+    question.start_local = true;
+    question.name = QStringLiteral("chart.csv");
+    const auto place = choose_file(parent, s, look, question);
+    if (!place)
         return;
     if (!s.ask_export(n.id)) {
         QMessageBox::warning(parent, QStringLiteral("Save data"),
@@ -264,17 +270,19 @@ void save_csv(QWidget *parent, const protocol::NodeView &n, client::Session &s, 
     const std::string csv = editor::chart_csv(
         it->second.data, timestamps ? std::optional(it->second.wall_base_ns) : std::nullopt);
     s.exports.erase(it);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
-        f.write(csv.data(), static_cast<qint64>(csv.size())) != static_cast<qint64>(csv.size()))
-        QMessageBox::warning(parent, QStringLiteral("Save data"),
-                             QStringLiteral("Cannot write %1: %2").arg(path, f.errorString()));
+    std::vector<std::uint8_t> bytes(csv.begin(), csv.end());
+    if (!place->local) {
+        write_engine_file_asking(parent, s, place->path, std::move(bytes));
+        return;
+    }
+    if (auto w = write_local_file(place->path, bytes); !w)
+        QMessageBox::warning(parent, QStringLiteral("Save data"), w.error());
 }
 
 } // namespace
 
 void plot_menu(QWidget *parent, const QPoint &global, const protocol::NodeView &n,
-               client::Session &session)
+               client::Session &session, const editor::Look &look)
 {
     QMenu menu(parent);
     QAction *reset = menu.addAction(QStringLiteral("Reset view"));
@@ -292,7 +300,7 @@ void plot_menu(QWidget *parent, const QPoint &global, const protocol::NodeView &
     if (chosen == reset)
         set_plot_range(copy.id, std::nullopt);
     else if (chosen == plain || chosen == stamped)
-        save_csv(parent, copy, session, chosen == stamped);
+        save_csv(parent, copy, session, chosen == stamped, look);
 }
 
 namespace {
@@ -413,7 +421,7 @@ protected:
             set_plot_range(node_, std::nullopt);
         } else if (e->button() == Qt::RightButton) {
             if (const protocol::NodeView *n = s_->snapshot.node(node_))
-                plot_menu(this, e->globalPosition().toPoint(), *n, *s_);
+                plot_menu(this, e->globalPosition().toPoint(), *n, *s_, look_);
         }
         update();
     }

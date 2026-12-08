@@ -451,6 +451,18 @@ HY_FIELDS(req::DeletePreset)
 {
     io(ar, v.name);
 }
+HY_FIELDS(req::ReadFile)
+{
+    io(ar, v.path);
+}
+HY_FIELDS(req::WriteFile)
+{
+    io(ar, v.path), io(ar, v.data), io(ar, v.overwrite);
+}
+HY_FIELDS(res::FileData)
+{
+    io(ar, v.path), io(ar, v.data);
+}
 HY_FIELDS(res::Presets)
 {
     io(ar, v.names);

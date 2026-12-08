@@ -286,18 +286,37 @@ struct DeletePreset
     friend bool operator==(const DeletePreset &, const DeletePreset &) = default;
 };
 
+// X-48, an extension like X-27: the files of the engine's machine for the editor's file tools
+// (a CSV for `csv`, a chart's data saved there, copies between the machines). editor; a path as
+// in `ListDir` (absolute, or from the root). At most `max_file_bytes`.
+inline constexpr std::size_t max_file_bytes = std::size_t{32} << 20;
+/// The bytes of a file (`res::FileData`).
+struct ReadFile
+{
+    std::string path;
+    friend bool operator==(const ReadFile &, const ReadFile &) = default;
+};
+/// Writes a file (`res::Ok`); one that is there is replaced only with `overwrite` (else the
+/// error says it exists: `res::Error` starting with "exists:").
+struct WriteFile
+{
+    std::string path;
+    std::vector<std::uint8_t> data;
+    bool overwrite = false;
+    friend bool operator==(const WriteFile &, const WriteFile &) = default;
+};
+
 } // namespace req
 
 /// The wire variant number is the position here.
-using Request =
-    std::variant<req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect,
-                 req::Disconnect, req::Reorder, req::SetAttr, req::SetPanel, req::Paste,
-                 req::Encapsulate, req::Undo, req::Redo, req::New, req::Open, req::EnterSub,
-                 req::ExitSub, req::Save, req::SendValue, req::WidgetInput, req::Copy,
-                 req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
-                 req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings,
-                 req::SetEngineSettings, req::SendAndSet, req::ExportData, req::ListPresets,
-                 req::StorePreset, req::RecallPreset, req::DeletePreset>;
+using Request = std::variant<
+    req::CreateNode, req::SetText, req::DeleteNodes, req::MoveNodes, req::Connect, req::Disconnect,
+    req::Reorder, req::SetAttr, req::SetPanel, req::Paste, req::Encapsulate, req::Undo, req::Redo,
+    req::New, req::Open, req::EnterSub, req::ExitSub, req::Save, req::SendValue, req::WidgetInput,
+    req::Copy, req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
+    req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings, req::SetEngineSettings,
+    req::SendAndSet, req::ExportData, req::ListPresets, req::StorePreset, req::RecallPreset,
+    req::DeletePreset, req::ReadFile, req::WriteFile>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;
@@ -445,6 +464,13 @@ struct Presets
     std::vector<std::string> names;
     friend bool operator==(const Presets &, const Presets &) = default;
 };
+/// The answer to `ReadFile` (X-48).
+struct FileData
+{
+    std::string path;
+    std::vector<std::uint8_t> data;
+    friend bool operator==(const FileData &, const FileData &) = default;
+};
 /// The answer to `ReadPatch` (X-31).
 struct PatchText
 {
@@ -464,7 +490,7 @@ struct Choices
 
 using Response = std::variant<res::Ok, res::Error, res::Created, res::Pasted, res::Fragment,
                               res::Files, res::Choices, res::PatchText, res::Dir, res::Places,
-                              res::EngineSettings, res::NodeData, res::Presets>;
+                              res::EngineSettings, res::NodeData, res::Presets, res::FileData>;
 
 // ------------------------------------------------------------------ engine -> client
 

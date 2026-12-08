@@ -512,7 +512,7 @@ QStringList PanelView::context_actions(const QPoint &pos) const
 void PanelView::contextMenuEvent(QContextMenuEvent *e)
 {
     if (const protocol::NodeView *n = plot_at(e->pos())) {
-        plot_menu(this, e->globalPos(), *n, ed_->session());
+        plot_menu(this, e->globalPos(), *n, ed_->session(), look_);
         update();
         return;
     }

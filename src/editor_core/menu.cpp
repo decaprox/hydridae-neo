@@ -75,7 +75,8 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
         return {item("help.shortcuts", "Keyboard shortcuts", "", true),
                 item("help.about", "About", "", true)};
     case Menu::Top: // the ids are the old ones of the File menu
-        return {item("file.settings", "Settings…", "Ctrl+,", true),
+        return {item("file.copy_files", "Copy files…", "", edit),
+                item("file.settings", "Settings…", "Ctrl+,", true),
                 item("file.disconnect", "Disconnect", "", true)};
     }
     return {};

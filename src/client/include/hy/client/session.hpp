@@ -45,6 +45,8 @@ struct Pending
         NoteOnPanel, // the same at `pos`, and tell the editor to open the note for writing
         Lsp,         // LspSend: an error means the engine runs no language server
         Settings,    // Get/SetEngineSettings: an error goes to `engine_settings_error`
+        FileRead,    // ReadFile of `path`: the answer or the error goes to `file_reads`
+        FileWrite,   // WriteFile of `path`: done or the error goes to `file_writes`
     };
     Kind kind = Kind::Plain;
     std::array<float, 2> size{};
@@ -56,6 +58,7 @@ struct Pending
     /// once the new node is wired in its place (an object put into a wire).
     std::optional<PortRef> connect_to{};
     std::optional<std::pair<PortRef, PortRef>> unwire{};
+    std::string path{}; // FileRead, FileWrite
     friend bool operator==(const Pending &, const Pending &) = default;
 };
 
@@ -134,6 +137,14 @@ public:
     /// to an engine of this repository; false when it is not one).
     bool ask_export(NodeId node);
     std::map<NodeId, protocol::res::NodeData> exports;
+    /// A file of the engine's machine (X-48, editor only, to an engine of this repository;
+    /// false when it is not one): its bytes, or why not, land in `file_reads[path]`.
+    bool read_file(const std::string &path);
+    std::map<std::string, std::variant<std::vector<std::uint8_t>, std::string>> file_reads;
+    /// Writes a file there (X-48): `file_writes[path]` gets "" when done, else why not (starting
+    /// with "exists:" when it is there and `overwrite` is false).
+    bool write_file(const std::string &path, std::vector<std::uint8_t> data, bool overwrite);
+    std::map<std::string, std::string> file_writes;
     void set_engine_settings(const protocol::EngineSettings &s);
     std::optional<protocol::res::EngineSettings> engine_settings;
     std::optional<std::string> engine_settings_error;

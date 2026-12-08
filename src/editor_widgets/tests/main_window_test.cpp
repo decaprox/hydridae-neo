@@ -33,6 +33,7 @@
 
 #include "hy/editor_widgets/code_completer.hpp"
 #include "hy/editor_widgets/code_overlay.hpp"
+#include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/main_window.hpp"
 #include "hy/editor_widgets/patch_preview.hpp"
 #include "hy/editor_widgets/plot_view.hpp"
@@ -3612,6 +3613,139 @@ private Q_SLOTS:
         QTRY_COMPARE(w->view()->look().bg.r, dark.r);
         hints->unsetColorScheme();
         w->trigger("view.theme.Dark");
+    }
+
+    // X-48: the file dialog shows this computer's files too, of the kind it is asked for
+    void the_file_dialog_switches_to_this_computer()
+    {
+        QTemporaryDir here;
+        QVERIFY(here.isValid());
+        std::ofstream((here.path() + "/x.csv").toStdString()) << "a,b\n1,2\n";
+        std::ofstream((here.path() + "/y.txt").toStdString()) << "text";
+        QDir(here.path()).mkdir("sub");
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{hub::HubConfig{std::filesystem::temp_directory_path(), "t", false}, e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        FileDialog dlg(s, false);
+        dlg.set_kind(QStringLiteral("CSV (*.csv)"), QStringLiteral(".csv"));
+        QVERIFY(!dlg.local_tab()->isVisibleTo(&dlg)); // only when asked for
+        dlg.allow_local(true);
+        QVERIFY(dlg.local_tab()->isVisibleTo(&dlg) && dlg.local_tab()->isChecked());
+        QVERIFY(dlg.local());
+        QCOMPARE(dlg.directory(), QDir::homePath());
+        QCOMPARE(dlg.system_list()->item(0)->data(Qt::UserRole).toString(), QDir::homePath());
+        QVERIFY(!dlg.bookmarks_list()->parentWidget()->isVisibleTo(&dlg)); // the engine's
+        dlg.go_to(here.path());
+        QTreeWidget *f = dlg.files();
+        QCOMPARE(f->topLevelItemCount(), 2); // the folder and the CSV: the filter is the kind's
+        QCOMPARE(f->topLevelItem(0)->text(0), QString("sub"));
+        QCOMPARE(f->topLevelItem(1)->text(0), QString("x.csv"));
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            auto w = window(); // the style of the application, as the editor has it
+            dlg.set_look(Look::dark());
+            dlg.grab().save(dir + "/file-dialog-local.png");
+        }
+        dlg.filter()->setCurrentIndex(0);
+        QCOMPARE(f->topLevelItemCount(), 3);
+        dlg.activate(f->topLevelItem(2)); // not a CSV: not taken
+        QVERIFY(dlg.accepted_path().isEmpty());
+        dlg.activate(f->topLevelItem(1));
+        QVERIFY(dlg.accepted_local());
+        QCOMPARE(dlg.accepted_path(), here.path() + "/x.csv");
+        // back to the engine's machine: its working folder
+        FileDialog e(s, true);
+        e.set_kind(QStringLiteral("CSV (*.csv)"), QStringLiteral(".csv"));
+        e.allow_local(false);
+        for (int i = 0; i < 4; ++i) {
+            s.poll();
+            e.refresh();
+        }
+        QVERIFY(!e.local());
+        QVERIFY(e.engine_tab()->isChecked());
+        e.name_edit()->setText("out"); // saved as a CSV
+        e.accept_name();
+        QVERIFY(!e.accepted_local());
+        QVERIFY2(e.accepted_path().endsWith("/out.csv"), qPrintable(e.accepted_path()));
+    }
+
+    // X-48: files go between this computer and the engine's machine, both ways
+    void the_copy_dialog_copies_files_both_ways()
+    {
+        QTemporaryDir here, there;
+        QVERIFY(here.isValid() && there.isValid());
+        std::ofstream((here.path() + "/up.csv").toStdString(), std::ios::binary) << "1,2\n";
+        std::ofstream((there.path() + "/down.bin").toStdString(), std::ios::binary)
+            << std::string("\0\1\xff", 3);
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{hub::HubConfig{there.path().toStdString(), "t", false}, e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        // the session's own calls
+        auto got = read_engine_file(s, there.path() + "/down.bin");
+        QVERIFY(got.has_value());
+        QCOMPARE(got->size(), std::size_t{3});
+        QVERIFY(!read_engine_file(s, there.path() + "/none").has_value());
+        QVERIFY(write_engine_file(s, there.path() + "/w.txt", {'o', 'k'}, false).has_value());
+        const auto again = write_engine_file(s, there.path() + "/w.txt", {'x'}, false);
+        QVERIFY(!again && again.error().startsWith("exists:"));
+
+        FileCopyDialog dlg(s, Look::dark());
+        dlg.go_local(here.path());
+        dlg.go_engine(there.path());
+        for (int i = 0; i < 4; ++i) {
+            s.poll();
+            dlg.refresh();
+        }
+        QCOMPARE(dlg.engine_list()->topLevelItemCount(), 2); // down.bin, w.txt
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            auto w = window();
+            dlg.grab().save(dir + "/copy-files.png");
+        }
+        QCOMPARE(dlg.copy_to_engine(), 0); // nothing selected
+        QVERIFY(dlg.status()->text().contains("Select"));
+        dlg.local_list()->topLevelItem(0)->setSelected(true);
+        QCOMPARE(dlg.copy_to_engine(), 1);
+        QVERIFY(QFile::exists(there.path() + "/up.csv"));
+        for (int i = 0; i < 4; ++i) {
+            s.poll();
+            dlg.refresh();
+        }
+        QCOMPARE(dlg.engine_list()->topLevelItemCount(), 3);
+        for (int i = 0; i < dlg.engine_list()->topLevelItemCount(); ++i)
+            dlg.engine_list()->topLevelItem(i)->setSelected(
+                dlg.engine_list()->topLevelItem(i)->text(0) == "down.bin");
+        QCOMPARE(dlg.copy_to_local(), 1);
+        QFile copied(here.path() + "/down.bin");
+        QVERIFY(copied.open(QIODevice::ReadOnly));
+        QCOMPARE(copied.readAll(), QByteArray("\0\1\xff", 3));
+    }
+
+    // X-48: the file chosen for a `csv` node is read at once and its box keeps the path
+    void a_csv_node_takes_the_chosen_file()
+    {
+        QTemporaryDir there;
+        QVERIFY(there.isValid());
+        const QString path = there.path() + "/t.csv";
+        std::ofstream(path.toStdString(), std::ios::binary) << "a,b\n1,2\n3,4\n";
+        auto w = window();
+        w->editor()->add_object("csv @as dict", {40, 40});
+        w->poll();
+        const protocol::NodeView n = w->session()->snapshot.nodes[0];
+        set_csv_file(*w->session(), n, path);
+        const auto read = [&] {
+            w->poll();
+            return w->session()->snapshot.nodes[0].status == std::optional<std::string>("2 × 2");
+        };
+        QTRY_VERIFY(read());
+        const protocol::NodeView &after = w->session()->snapshot.nodes[0];
+        QCOMPARE(after.id, n.id); // not made again
+        QVERIFY2(QString::fromStdString(after.text).startsWith("csv \"" + path + "\""),
+                 after.text.c_str());
+        QVERIFY(QString::fromStdString(after.text).contains("@as dict"));
+        QVERIFY(!after.error);
     }
 };
 

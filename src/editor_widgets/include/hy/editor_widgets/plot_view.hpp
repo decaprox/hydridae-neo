@@ -97,6 +97,6 @@ QWidget *plot_window_of(QWidget *window);
 /// The menu of a plot at `global`: Reset view; for a chart, Save data as CSV… with or without
 /// timestamps (asked of the engine: every point, not those on the screen).
 void plot_menu(QWidget *parent, const QPoint &global, const protocol::NodeView &n,
-               client::Session &session);
+               client::Session &session, const editor::Look &look);
 
 } // namespace hy::editor_widgets

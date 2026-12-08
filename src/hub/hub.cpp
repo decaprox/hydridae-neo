@@ -980,6 +980,10 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return read_patch(r.path);
             } else if constexpr (std::same_as<T, req::ListDir>) {
                 return list_dir(r.dir);
+            } else if constexpr (std::same_as<T, req::ReadFile>) {
+                return read_file(r.path);
+            } else if constexpr (std::same_as<T, req::WriteFile>) {
+                return write_file(r.path, r.data, r.overwrite);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
             } else if constexpr (std::same_as<T, req::ListPresets>) {
@@ -1178,6 +1182,54 @@ std::expected<Response, std::string> Hub::read_patch(const std::string &path) co
     if (!in && !in.eof())
         return std::unexpected(path + ": cannot read");
     return res::PatchText{path, std::move(text)};
+}
+
+std::expected<Response, std::string> Hub::read_file(const std::string &path) const
+{
+    auto full = resolve(path);
+    if (!full)
+        return std::unexpected(full.error());
+    std::error_code ec;
+    if (fs::is_directory(*full, ec))
+        return std::unexpected(path + ": a folder");
+    const auto size = fs::file_size(*full, ec);
+    if (ec)
+        return std::unexpected(path + ": " + ec.message());
+    if (size > req::max_file_bytes)
+        return std::unexpected(path + ": larger than " + std::to_string(req::max_file_bytes >> 20) +
+                               " MB");
+    std::ifstream in(*full, std::ios::binary);
+    if (!in)
+        return std::unexpected(path + ": cannot open");
+    std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
+    in.read(reinterpret_cast<char *>(data.data()), static_cast<std::streamsize>(data.size()));
+    if (in.gcount() != static_cast<std::streamsize>(data.size()))
+        return std::unexpected(path + ": cannot read");
+    return res::FileData{path, std::move(data)};
+}
+
+std::expected<Response, std::string> Hub::write_file(const std::string &path,
+                                                     const std::vector<std::uint8_t> &data,
+                                                     bool overwrite) const
+{
+    auto full = resolve(path);
+    if (!full)
+        return std::unexpected(full.error());
+    if (data.size() > req::max_file_bytes)
+        return std::unexpected(path + ": larger than " + std::to_string(req::max_file_bytes >> 20) +
+                               " MB");
+    std::error_code ec;
+    if (fs::is_directory(*full, ec))
+        return std::unexpected(path + ": a folder");
+    if (!overwrite && fs::exists(*full, ec))
+        return std::unexpected("exists: " + path);
+    if (!fs::is_directory(full->parent_path(), ec))
+        return std::unexpected(path + ": no folder " + full->parent_path().string());
+    // into a file beside it first, then in its place: a failed write leaves the old one
+    if (!write_file_atomically(
+            *full, std::string_view(reinterpret_cast<const char *>(data.data()), data.size())))
+        return std::unexpected(path + ": cannot write");
+    return res::Ok{};
 }
 
 std::expected<Response, std::string> Hub::list_places() const
