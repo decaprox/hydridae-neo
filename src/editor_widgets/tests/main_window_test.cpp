@@ -3786,7 +3786,7 @@ private Q_SLOTS:
                  QStringLiteral("view.snap"));
         if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
             line->edit()->clear();
-            QTest::keyClicks(line->edit(), "th");
+            QTest::keyClicks(line->edit(), "s");
             w->grab().save(dir + "/command-line.png");
             line->edit()->clear();
             QTest::keyClicks(line->edit(), "snap");
@@ -3798,10 +3798,24 @@ private Q_SLOTS:
         // words narrow, in any order; Esc closes without running
         QTest::keyClick(w.get(), Qt::Key_X, Qt::AltModifier);
         QTRY_VERIFY(line->isVisible());
-        QTest::keyClicks(line->edit(), "dark theme");
+        QTest::keyClicks(line->edit(), "theme-d");
         QCOMPARE(line->list()->count(), 1);
         QCOMPARE(line->list()->currentItem()->data(Qt::UserRole).toString(),
                  QStringLiteral("view.theme.Dark"));
+        // the names of the commands: the id without its menu
+        QCOMPARE(command_name("file.copy_files"), std::string("copy-files"));
+        QCOMPARE(command_name("view.scale.150"), std::string("scale-150"));
+        QCOMPARE(command_name("view.run_mode"), std::string("lock"));
+        const auto first = [&](const char *typed) {
+            line->edit()->clear();
+            QTest::keyClicks(line->edit(), typed);
+            return line->list()->currentItem()->data(Qt::UserRole + 1).toString();
+        };
+        QCOMPARE(first("open"), QStringLiteral("open"));      // the exact name before open-sub
+        QCOMPARE(first("c-f"), QStringLiteral("copy-files")); // the beginnings of its words
+        QCOMPARE(first("save-a"), QStringLiteral("save-as"));
+        QTest::keyClick(line->edit(), Qt::Key_Tab); // the name into the line
+        QCOMPARE(line->edit()->text(), QStringLiteral("save-as"));
         QTest::keyClick(line->edit(), Qt::Key_Escape);
         QVERIFY(!line->isVisible());
         // nothing matches: Enter keeps the line

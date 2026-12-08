@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -44,6 +45,10 @@ struct MenuItem
 enum class Menu { File, Edit, View, Help, Top };
 
 std::vector<MenuItem> menu_items(Menu menu, const MenuState &s);
+
+/// The command-line name of a menu command (Alt+X): its id without the menu, words joined by
+/// `-`, lower case — `file.copy_files` is `copy-files`, `view.theme.Dark` is `theme-dark`.
+std::string command_name(std::string_view id);
 
 /// `ctrl_` shortcuts of the three groups for the "Keyboard shortcuts" window.
 /// The Keyboard shortcuts window; `lock_key` is Settings::lock_key.

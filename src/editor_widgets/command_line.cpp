@@ -3,11 +3,13 @@
 #include <algorithm>
 
 #include <QEvent>
+#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QRegularExpression>
 #include <QVBoxLayout>
 
 namespace hy::editor_widgets {
@@ -15,12 +17,6 @@ namespace hy::editor_widgets {
 namespace {
 
 constexpr int kRows = 10; // the most rows of the list shown at once
-
-QString last_part(const QString &name)
-{
-    const qsizetype at = name.lastIndexOf(QStringLiteral("›"));
-    return (at < 0 ? name : name.mid(at + 1)).trimmed();
-}
 
 } // namespace
 
@@ -39,12 +35,16 @@ CommandLine::CommandLine(QWidget *host)
     list_->setFocusPolicy(Qt::NoFocus);
     list_->setUniformItemSizes(true);
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    list_->setFont(mono); // the names in a column
+    edit_->setFont(mono);
     lay->addWidget(list_);
     auto *row = new QHBoxLayout();
     row->setSpacing(6);
     prompt_->setObjectName(QStringLiteral("prompt"));
     edit_->setObjectName(QStringLiteral("commandedit"));
-    edit_->setPlaceholderText(QStringLiteral("command (Tab completes, Enter runs, Esc closes)"));
+    edit_->setPlaceholderText(
+        QStringLiteral("open, save, copy-files… (Tab completes, Enter runs, Esc closes)"));
     edit_->installEventFilter(this);
     row->addWidget(prompt_);
     row->addWidget(edit_, 1);
@@ -99,21 +99,37 @@ void CommandLine::close_line()
 
 std::vector<CommandLine::Command> CommandLine::matches(const QString &text) const
 {
-    const QStringList words = text.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QString typed = text.simplified().toLower();
+    const QStringList parts =
+        typed.split(QRegularExpression(QStringLiteral("[- ]")), Qt::SkipEmptyParts);
+    // `c-f` or `copy f`: each word the beginning of a word of the name, in order
+    const auto by_words = [&](const QString &name) {
+        const QStringList words = name.split(QLatin1Char('-'), Qt::SkipEmptyParts);
+        qsizetype at = 0;
+        for (const QString &p : parts) {
+            while (at < words.size() && !words[at].startsWith(p))
+                ++at;
+            if (at == words.size())
+                return false;
+            ++at;
+        }
+        return true;
+    };
     std::vector<std::pair<int, Command>> found;
     for (const Command &c : commands_) {
-        const bool all = std::ranges::all_of(words, [&](const QString &w) {
-            return c.name.contains(w, Qt::CaseInsensitive) || c.id.contains(w, Qt::CaseInsensitive);
-        });
-        if (!all)
-            continue;
-        // the command's own name beginning with what is typed first, then a part of the path
-        int rank = 2;
-        if (!words.isEmpty() && last_part(c.name).startsWith(words[0], Qt::CaseInsensitive))
-            rank = 0;
-        else if (!words.isEmpty() && last_part(c.name).contains(words[0], Qt::CaseInsensitive))
-            rank = 1;
-        found.emplace_back(rank, c);
+        int rank = -1;
+        if (typed.isEmpty() || c.name.startsWith(typed))
+            rank = c.name == typed ? 0 : 1;
+        else if (c.name.contains(typed))
+            rank = 2;
+        else if (by_words(c.name))
+            rank = 3;
+        else if (std::ranges::all_of(parts, [&](const QString &p) {
+                     return c.label.contains(p, Qt::CaseInsensitive);
+                 }))
+            rank = 4;
+        if (rank >= 0)
+            found.emplace_back(rank, c);
     }
     std::ranges::stable_sort(found, {}, &std::pair<int, Command>::first);
     std::vector<Command> out;
@@ -125,10 +141,16 @@ std::vector<CommandLine::Command> CommandLine::matches(const QString &text) cons
 void CommandLine::filter()
 {
     list_->clear();
-    for (const Command &c : matches(edit_->text())) {
-        auto *it = new QListWidgetItem(
-            c.shortcut.isEmpty() ? c.name : QStringLiteral("%1    %2").arg(c.name, c.shortcut),
-            list_);
+    const std::vector<Command> shown = matches(edit_->text());
+    qsizetype wide = 0;
+    for (const Command &c : shown)
+        wide = std::max(wide, c.name.size());
+    for (const Command &c : shown) {
+        // the name, then (dimmer, in its column) where it is in the menu and its key
+        QString row = c.name.leftJustified(wide + 3) + c.label;
+        if (!c.shortcut.isEmpty())
+            row += QStringLiteral("   ") + c.shortcut;
+        auto *it = new QListWidgetItem(row, list_);
         it->setData(Qt::UserRole, c.id);
         it->setData(Qt::UserRole + 1, c.name);
     }

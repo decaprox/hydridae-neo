@@ -1,6 +1,7 @@
 // The command line (owner, 2026-12-08): Alt+X opens a line at the bottom of the window, as
-// Emacs's M-x; it offers every command of the menus by name (`File › Save`), the words typed
-// narrowing the list, and runs the chosen one. Shown only while it is called.
+// Emacs's M-x; it offers every command of the menus by its name (`open`, `copy-files`,
+// `theme-dark`), what is typed narrowing the list, and runs the chosen one. Shown only while it
+// is called.
 #pragma once
 
 #include <vector>
@@ -23,7 +24,8 @@ public:
     struct Command
     {
         QString id;       // what MainWindow::trigger takes
-        QString name;     // "View › Theme › Dark"
+        QString name;     // what is typed: "theme-dark" (editor::command_name)
+        QString label;    // where it is in the menu: "View › Theme › Dark"
         QString shortcut; // "Ctrl+S", or empty
     };
 
@@ -37,7 +39,8 @@ public:
 
     QLineEdit *edit() const noexcept { return edit_; }
     QListWidget *list() const noexcept { return list_; }
-    /// The commands the typed words leave, best first.
+    /// The commands what is typed leaves, best first: the exact name, the names that begin with
+    /// it, contain it, whose words begin with its words (`c-f`: `copy-files`), then menu labels.
     std::vector<Command> matches(const QString &text) const;
 
 Q_SIGNALS:

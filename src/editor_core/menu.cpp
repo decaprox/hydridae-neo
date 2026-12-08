@@ -1,5 +1,7 @@
 #include "hy/editor_core/menu.hpp"
 
+#include <cctype>
+
 namespace hy::editor {
 
 namespace {
@@ -80,6 +82,24 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 item("file.disconnect", "Disconnect", "", true)};
     }
     return {};
+}
+
+std::string command_name(std::string_view id)
+{
+    if (id == "view.run_mode") // the menu says Lock
+        return "lock";
+    std::string_view rest = id;
+    for (const std::string_view menu : {"file.", "edit.", "view.", "help."})
+        if (rest.starts_with(menu)) {
+            rest.remove_prefix(menu.size());
+            break;
+        }
+    std::string out;
+    for (const char c : rest)
+        out += c == '.' || c == '_' || c == ' '
+                   ? '-'
+                   : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
 }
 
 std::vector<std::pair<std::string, std::string>> shortcut_list(std::string_view lock_key)

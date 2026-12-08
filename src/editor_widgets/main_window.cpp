@@ -1229,6 +1229,7 @@ void MainWindow::open_command_line()
             if (it == ids.end() || !a->isEnabled())
                 continue;
             commands.push_back({it->second,
+                                QString::fromStdString(command_name(it->second.toStdString())),
                                 path.isEmpty() ? label : path + QStringLiteral(" › ") + label,
                                 a->shortcut().toString(QKeySequence::NativeText)});
         }
