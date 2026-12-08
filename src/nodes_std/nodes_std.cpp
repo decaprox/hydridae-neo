@@ -17,6 +17,8 @@ void register_all(Registry &r)
     register_array(r);
     register_gen(r);
     register_lists(r);
+    register_dicts(r);
+    register_csv(r);
     register_bin(r);
     register_ui(r);
 }

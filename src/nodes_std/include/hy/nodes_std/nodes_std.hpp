@@ -17,6 +17,8 @@ void register_dsp(
 void register_array(Registry &r); // array.*, waveform, collect, ring
 void register_gen(Registry &r);   // gen.sin, gen.tri, gen.square, gen.phase, gen.waveform
 void register_lists(Registry &r); // list.*, wave.*
+void register_dicts(Registry &r); // dict, dict.*
+void register_csv(Registry &r);   // csv
 void register_bin(Registry &r);   // pack.bin, unpack.bin
 void register_ui(Registry &r);  // button toggle number slider knob textedit menu radio display led
                                 // gauge bar table logic chart plot xy histogram textlog
