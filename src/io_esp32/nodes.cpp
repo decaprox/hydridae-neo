@@ -434,8 +434,8 @@ private:
     std::unique_ptr<QTimer> ping_;
     QElapsedTimer heard_; // since the last frame from the board
     static constexpr qint64 silence_ms = 2000;
-    QElapsedTimer hunting_;   // since HELLO began to be sent (the port opened, the board fell silent)
-    std::size_t junk_ = 0;    // bytes read since the last frame
+    QElapsedTimer hunting_; // since HELLO began to be sent (the port opened, the board fell silent)
+    std::size_t junk_ = 0;  // bytes read since the last frame
     static constexpr qint64 junk_ms = 3000;
     bool pings_ = false;
     std::unique_ptr<QProcess> proc_;

@@ -389,7 +389,8 @@ TEST_CASE("esp32: bytes but no frame: the port is opened again", "[esp32]")
 
     // what a board at 921600 looks like read at 115200: bytes, never a frame
     testing::wait_for(e, 6000ms, [&] {
-        peer.write(std::string_view("D`\x14o\xf1" "D`\x11o\xfc"));
+        peer.write(std::string_view("D`\x14o\xf1"
+                                    "D`\x11o\xfc"));
         testing::run_until(e, 100ms, [] { return false; });
         return e.node_error(n) && e.node_error(n)->contains("no frame");
     });
