@@ -162,6 +162,88 @@ std::vector<Vec2> route(Vec2 a, Vec2 b, float frac, float left_edge, float zoom)
     return {a, {a.x, ym}, {b.x, ym}, b};
 }
 
+namespace {
+
+/// Whether the axis-aligned segment p–q passes through the inside of `r`.
+bool crosses(Vec2 p, Vec2 q, const Rect &r) noexcept
+{
+    const float x0 = std::min(p.x, q.x), x1 = std::max(p.x, q.x);
+    const float y0 = std::min(p.y, q.y), y1 = std::max(p.y, q.y);
+    return x1 > r.x && x0 < r.right() && y1 > r.y && y0 < r.bottom();
+}
+
+std::size_t hits(const std::vector<Vec2> &path, const std::vector<Rect> &boxes) noexcept
+{
+    std::size_t n = 0;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i)
+        for (const Rect &r : boxes)
+            n += crosses(path[i], path[i + 1], r) ? 1 : 0;
+    return n;
+}
+
+float length(const std::vector<Vec2> &path) noexcept
+{
+    float l = 0;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i)
+        l += std::fabs(path[i + 1].x - path[i].x) + std::fabs(path[i + 1].y - path[i].y);
+    return l;
+}
+
+} // namespace
+
+std::vector<Vec2> route_around(Vec2 a, Vec2 b, float frac, float left_edge, float zoom,
+                               const std::vector<Rect> &boxes)
+{
+    std::vector<Vec2> best = route(a, b, frac, left_edge, zoom);
+    if (boxes.empty())
+        return best;
+    const float rm = route_min * zoom;
+    const float gap = rm / 2; // a wire keeps this far from a box
+    std::vector<Rect> in;     // the boxes grown by the gap
+    in.reserve(boxes.size());
+    for (const Rect &r : boxes)
+        in.push_back({r.x - gap, r.y - gap, r.w + 2 * gap, r.h + 2 * gap});
+    std::size_t best_hits = hits(best, in);
+    if (best_hits == 0)
+        return best;
+    float best_cost = length(best);
+    const auto consider = [&](std::vector<Vec2> path, float penalty) {
+        const std::size_t h = hits(path, in);
+        const float cost = length(path) + penalty;
+        if (h < best_hits || (h == best_hits && cost < best_cost)) {
+            best = std::move(path);
+            best_hits = h;
+            best_cost = cost;
+        }
+    };
+    const bool down = b.y - a.y >= 2 * rm;
+    if (down) {
+        // the horizontal run at another height, between two boxes
+        const float lo = a.y + rm, hi = b.y - rm;
+        const float want = std::clamp(a.y + (b.y - a.y) * frac, lo, hi);
+        std::vector<float> ys{lo, hi};
+        for (const Rect &r : boxes) {
+            ys.push_back(r.y - rm);
+            ys.push_back(r.bottom() + rm);
+        }
+        for (const float y : ys)
+            if (y >= lo && y <= hi)
+                consider({a, {a.x, y}, {b.x, y}, b}, std::fabs(y - want));
+    }
+    if (best_hits == 0)
+        return best;
+    // a run down (or up) beside the boxes: off the outlet, aside, along, back over the inlet
+    const float y1 = a.y + rm, y2 = b.y - rm;
+    std::vector<float> xs{left_edge - rm};
+    for (const Rect &r : boxes) {
+        xs.push_back(r.x - rm);
+        xs.push_back(r.right() + rm);
+    }
+    for (const float x : xs)
+        consider({a, {a.x, y1}, {x, y1}, {x, y2}, {b.x, y2}, b}, 2 * rm); // two more corners
+    return best;
+}
+
 std::vector<float> fan_out_fractions(float ax, const std::vector<float> &bx)
 {
     std::vector<float> out(bx.size(), 0.5f);

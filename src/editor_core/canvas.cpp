@@ -123,6 +123,10 @@ std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<Node
             r.x += shift.x, r.y += shift.y;
         return r;
     };
+    std::vector<std::pair<NodeId, Rect>> boxes; // what a wire goes around (not the notes)
+    for (const NodeView &n : snap.nodes)
+        if (!is_underlay(n))
+            boxes.emplace_back(n.id, rect_of(n));
     std::map<PortRef, std::vector<const Connection *>> by_outlet;
     for (const Connection &c : snap.connections)
         by_outlet[c.from].push_back(&c);
@@ -156,10 +160,20 @@ std::vector<ConnLayout> layout_connections(const Editor &ed, const std::set<Node
             if (!ok[k])
                 continue;
             float frac = fr[k];
-            if (const auto it = ed.bends.find({conns[k]->from, conns[k]->to}); it != ed.bends.end())
-                frac = it->second;
-            out.push_back({conns[k], route(pa, ends[k], frac, lefts[k], z), pa, ends[k], frac,
-                           conns.size() > 1});
+            const auto bend = ed.bends.find({conns[k]->from, conns[k]->to});
+            if (bend != ed.bends.end()) { // bent by hand: as it was put
+                frac = bend->second;
+                out.push_back({conns[k], route(pa, ends[k], frac, lefts[k], z), pa, ends[k], frac,
+                               conns.size() > 1});
+                continue;
+            }
+            // around the boxes the wire does not connect
+            std::vector<Rect> others;
+            for (const auto &[id, r] : boxes)
+                if (id != outlet.node && id != conns[k]->to.node)
+                    others.push_back(r);
+            out.push_back({conns[k], route_around(pa, ends[k], frac, lefts[k], z, others), pa,
+                           ends[k], frac, conns.size() > 1});
         }
     }
     return out;

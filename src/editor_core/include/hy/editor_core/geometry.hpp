@@ -101,6 +101,13 @@ Vec2 outlet_pos(const Rect &r, std::size_t index, std::size_t count, float zoom)
 /// the leftmost of the two boxes, for the feedback route.
 std::vector<Vec2> route(Vec2 a, Vec2 b, float frac, float left_edge, float zoom);
 
+/// route(), keeping off `boxes` (the screen rectangles of the other nodes): when the plain route
+/// goes through one, the horizontal run is moved to another height between the boxes, the
+/// nearest to `frac`'s; failing that, the wire goes down beside them (two more corners). The
+/// route crossing the fewest boxes wins, then the shortest; the plain one when none is better.
+std::vector<Vec2> route_around(Vec2 a, Vec2 b, float frac, float left_edge, float zoom,
+                               const std::vector<Rect> &boxes);
+
 /// The `frac` of every branch of one outlet: branches going to the same side are sorted by
 /// `|b.x - a.x|` (the farthest turns first); branches to different sides share 0.5. Returns one
 /// number per input `b.x`, in input order.

@@ -130,6 +130,38 @@ TEST_CASE("a connection is an orthogonal polyline", "[geometry]")
     REQUIRE(near(distance_to_route({100, 10}, p), 10));
 }
 
+TEST_CASE("a connection goes around the boxes it does not connect", "[geometry]")
+{
+    const auto crosses = [](const std::vector<Vec2> &r, const Rect &box) {
+        for (std::size_t i = 0; i + 1 < r.size(); ++i) {
+            const float x0 = std::min(r[i].x, r[i + 1].x), x1 = std::max(r[i].x, r[i + 1].x);
+            const float y0 = std::min(r[i].y, r[i + 1].y), y1 = std::max(r[i].y, r[i + 1].y);
+            if (x1 > box.x && x0 < box.right() && y1 > box.y && y0 < box.bottom())
+                return true;
+        }
+        return false;
+    };
+    // nothing in the way: the plain route
+    REQUIRE(route_around({100, 20}, {200, 200}, 0.5f, 0, 1.0f, {{400, 50, 60, 20}}) ==
+            route({100, 20}, {200, 200}, 0.5f, 0, 1.0f));
+    // a box on the horizontal run: the run goes above or below it, nearest the middle
+    const Rect mid{120, 100, 60, 20};
+    auto r = route_around({100, 20}, {200, 200}, 0.5f, 0, 1.0f, {mid});
+    REQUIRE(r.size() == 4);
+    REQUIRE(!crosses(r, mid));
+    REQUIRE((near(r[1].y, 90) || near(r[1].y, 130)));
+    // a box right under the outlet, over the whole height: around it, beside
+    const Rect wall{60, 40, 80, 140};
+    r = route_around({100, 20}, {100, 200}, 0.5f, 0, 1.0f, {wall});
+    REQUIRE(!crosses(r, wall));
+    REQUIRE(r.front() == Vec2{100, 20});
+    REQUIRE(r.back() == Vec2{100, 200});
+    // a feedback wire past a box on its left side goes around that box too
+    const Rect left{40, 70, 40, 30};
+    r = route_around({100, 100}, {120, 90}, 0.5f, 80, 1.0f, {left});
+    REQUIRE(!crosses(r, left));
+}
+
 TEST_CASE("the branches of one outlet turn at different heights", "[geometry]")
 {
     REQUIRE(fan_out_fractions(100, {200}) == std::vector<float>{0.5f});
