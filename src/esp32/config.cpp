@@ -27,8 +27,7 @@ constexpr std::array<int, 2> mpu6050_addrs{0x68, 0x69};
 constexpr std::array<std::string_view, 6> mpu6050_fields{"ax", "ay", "az", "gx", "gy", "gz"};
 constexpr std::array<std::string_view, 6> mpu6050_units{"g", "g", "g", "°/s", "°/s", "°/s"};
 constexpr std::array<int, 1> bmp180_addrs{0x77};
-// raw: the pressure ADC count before the compensation, on the 19-bit scale of the finest
-// oversampling whatever the rate chose
+// raw: the pressure ADC count before the compensation (19 bits: ultra high resolution)
 constexpr std::array<std::string_view, 3> bmp180_fields{"temperature", "pressure", "raw"};
 constexpr std::array<std::string_view, 3> bmp180_units{"°C", "hPa", "count"};
 
