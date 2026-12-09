@@ -73,8 +73,8 @@ std::string chart_csv(const Value &data, std::optional<std::int64_t> wall_base_n
             for (std::size_t i = 0; i < series.size(); ++i) {
                 if (i)
                     out += ',';
-                if (r < series[i].second.size())
-                    out += number(series[i].second[r]);
+                // a series shorter than the others: 0 (owner, 2026-12-09), not an empty cell
+                out += r < series[i].second.size() ? number(series[i].second[r]) : "0";
             }
             out += '\n';
         }
@@ -97,7 +97,7 @@ std::string chart_csv(const Value &data, std::optional<std::int64_t> wall_base_n
         out += iso_local(*wall_base_ns + static_cast<std::int64_t>(std::llround(t * 1e9)));
         out += ',' + number(t - first);
         for (const auto &c : cells)
-            out += ',' + (c ? number(*c) : std::string());
+            out += ',' + (c ? number(*c) : std::string("0")); // no sample then: 0
         out += '\n';
     }
     return out;
