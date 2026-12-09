@@ -669,6 +669,8 @@ std::optional<Vec2> PatchView::last_cursor() const
 
 QString PatchView::tooltip_at(QPointF pos) const
 {
+    if (ed_->locked())
+        return {}; // locked: the patch is played, not read (owner, 2026-12-09)
     const auto &nodes = ed_->nodes();
     if (const auto p = hit_port(nodes, ed_->view, v2(pos)))
         return QString::fromStdString(port_tooltip(nodes[p->node_index], *p));

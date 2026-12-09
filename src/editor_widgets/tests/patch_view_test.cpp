@@ -298,6 +298,12 @@ private Q_SLOTS:
         QVERIFY(
             r.view.tooltip_at(QPointF(box.x + box.w / 2, box.y + box.h / 2)).startsWith("metro"));
         QVERIFY(r.view.tooltip_at(QPointF(500, 400)).isEmpty());
+        // locked: no tooltips at all (owner, 2026-12-09)
+        r.ed.toggle_run_mode();
+        QVERIFY(r.view.tooltip_at(near).isEmpty());
+        QVERIFY(r.view.tooltip_at(QPointF(box.x + box.w / 2, box.y + box.h / 2)).isEmpty());
+        r.ed.toggle_run_mode();
+        QVERIFY(r.view.tooltip_at(near).startsWith("outlet 0"));
     }
 
     void double_click_creates_a_box_and_it_is_drawn()

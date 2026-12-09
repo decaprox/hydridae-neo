@@ -352,14 +352,15 @@ void PanelView::paintEvent(QPaintEvent *)
     }
     p.restore();
     draw_aids(p);
-    if (hint_ && !present_) { // which mode: the words of the patch canvas, for the window alone
+    // which mode, for the window alone: only while arranging (owner, 2026-12-09: nothing over
+    // the panel while it is locked)
+    if (hint_ && !present_ && pc_->arrange) {
         QFont f = font();
         f.setPointSizeF(8);
         p.setFont(f);
         p.setPen(qcol(look_.weak));
         p.drawText(rect().adjusted(8, 4, -8, 0), Qt::AlignTop | Qt::AlignRight,
-                   (pc_->arrange ? QStringLiteral("arrange  (%1 to lock)")
-                                 : QStringLiteral("locked  (%1 to arrange)"))
+                   QStringLiteral("arrange  (%1 to lock)")
                        .arg(lock_key_.toString(QKeySequence::NativeText)));
     }
     if (flash_.active())
