@@ -22,6 +22,7 @@
 #include "hy/editor_core/menu.hpp"
 #include "hy/editor_core/settings.hpp"
 #include "hy/editor_widgets/dialogs.hpp"
+#include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/floating_window.hpp"
 #include "hy/editor_widgets/inspector_view.hpp"
 #include "hy/editor_widgets/palette_view.hpp"
@@ -233,6 +234,7 @@ private:
     CodeOverlay *code_overlay_ = nullptr;  // the code of a node edited large
     FirmwareDesigner *firmware_ = nullptr; // the firmware of an `esp32` node
     FloatingWindow *palette_window_ = nullptr, *inspector_window_ = nullptr;
+    FileHistory history_; // the folders of the file dialogs, in settings_
     FloatingWindow *widgets_window_ = nullptr;
     WidgetsList *widgets_ = nullptr;
     ModePill::Mode mode_ = ModePill::Mode::Patch;

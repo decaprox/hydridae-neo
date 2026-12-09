@@ -81,6 +81,10 @@ Settings Settings::load(const fs::path &path)
             for (const auto &b : j["recent_dirs"])
                 if (b.is_string())
                     s.recent_dirs.push_back(b);
+        if (j.contains("recent_local_dirs") && j["recent_local_dirs"].is_array())
+            for (const auto &b : j["recent_local_dirs"])
+                if (b.is_string())
+                    s.recent_local_dirs.push_back(b);
         if (j.contains("window") && j["window"].is_string())
             s.window = j["window"];
         if (j.contains("compress") && j["compress"].is_boolean())
@@ -126,6 +130,8 @@ bool Settings::save(const fs::path &path) const
         j["bookmarks"] = bookmarks;
     if (!recent_dirs.empty())
         j["recent_dirs"] = recent_dirs;
+    if (!recent_local_dirs.empty())
+        j["recent_local_dirs"] = recent_local_dirs;
     if (!window.empty())
         j["window"] = window;
     if (compress)

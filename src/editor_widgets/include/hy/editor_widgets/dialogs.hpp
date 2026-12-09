@@ -85,7 +85,12 @@ public:
     /// The bookmarked folders and the recent ones (kept by the caller in the settings).
     void set_bookmarks(std::vector<std::string> b);
     const std::vector<std::string> &bookmarks() const noexcept { return bookmarks_; }
-    void set_recent(std::vector<std::string> r);
+    void set_recent(std::vector<std::string> r, std::vector<std::string> local = {});
+    /// Opens where the last file was taken from or put: the first recent folder of the side it
+    /// is on (the other side's first one waits for the switch); nothing when there is none.
+    void start_at_last();
+    /// The folder that was open on Accept, absolute (empty when unknown).
+    QString accepted_folder() const { return absolute(dir_); }
     /// Opens in this folder (an absolute path) instead of the engine's working folder.
     void start_in(const QString &dir);
     void add_bookmark();
@@ -148,7 +153,7 @@ private:
     QString dir_;
     QString path_out_;
     std::vector<QString> back_, forward_;
-    std::vector<std::string> bookmarks_, recent_dirs_;
+    std::vector<std::string> bookmarks_, recent_dirs_, recent_local_dirs_;
     bool places_shown_ = false;
     bool started_elsewhere_ = false; // start_in: the working folder is not where it opens
     QColor dim_{128, 128, 128};      // the files that are not patches

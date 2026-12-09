@@ -46,6 +46,9 @@ struct Settings
     /// The folders patches were last opened from or saved to (newest first, at most 8). A new
     /// optional key, written last and only when not empty.
     std::vector<std::string> recent_dirs;
+    /// The same on this computer (the file dialog's This computer tab), absolute. A new optional
+    /// key, written last and only when not empty.
+    std::vector<std::string> recent_local_dirs;
     /// The main window: where and how big, maximized (Qt's saved geometry, base64). A new
     /// optional key, written last and only when not empty.
     std::string window;

@@ -3691,6 +3691,57 @@ private Q_SLOTS:
         QTRY_VERIFY(w->view()->hasFocus());
     }
 
+    // owner, 2026-12-09: every file dialog opens in the last folder of its side and lists the
+    // recent ones, this computer's too
+    void every_file_dialog_opens_in_the_last_folder()
+    {
+        QTemporaryDir here, there;
+        QVERIFY(here.isValid() && there.isValid());
+        QDir(here.path()).mkdir("a");
+        QDir(here.path()).mkdir("b");
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{hub::HubConfig{there.path().toStdString(), "t", false}, e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        std::vector<std::string> recent{there.path().toStdString()};
+        std::vector<std::string> local{(here.path() + "/gone").toStdString(),
+                                       (here.path() + "/a").toStdString()};
+        std::vector<std::string> marks;
+        int saved = 0;
+        const FileHistory *before = file_history();
+        FileHistory h{&recent, &local, &marks, [&] { ++saved; }};
+        set_file_history(&h);
+        {
+            FileDialog dlg(s, false);
+            dlg.set_kind(QStringLiteral("CSV (*.csv)"), QStringLiteral(".csv"));
+            dlg.allow_local(true);
+            prepare_dialog(dlg);
+            QCOMPARE(dlg.directory(), here.path() + "/a"); // the first that is there
+            QVERIFY(dlg.recent_list()->parentWidget()->isVisibleTo(&dlg));
+            QCOMPARE(dlg.recent_list()->count(), 2);
+            QCOMPARE(dlg.recent_list()->item(1)->data(Qt::UserRole).toString(), here.path() + "/a");
+            dlg.set_local(false); // the engine's side: its last folder, its recent ones
+            QCOMPARE(dlg.directory(), there.path());
+            QCOMPARE(dlg.recent_list()->count(), 1);
+            dlg.set_local(true);
+            dlg.go_to(here.path() + "/b");
+            remember_dialog(dlg, true);
+        }
+        QCOMPARE(local.front(), (here.path() + "/b").toStdString());
+        QCOMPARE(recent.size(), std::size_t{1}); // the other side's list as it was
+        QCOMPARE(saved, 1);
+        {
+            FileDialog dlg(s, true); // the next one starts there
+            dlg.allow_local(true);
+            prepare_dialog(dlg);
+            QCOMPARE(dlg.directory(), here.path() + "/b");
+            remember_dialog(dlg, false); // Cancel: nothing new
+        }
+        QCOMPARE(saved, 1);
+        set_file_history(before);
+    }
+
     // owner, 2026-12-09: a save dialog makes a folder, on either machine, and goes into it
     void the_save_dialog_makes_a_folder()
     {

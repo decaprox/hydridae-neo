@@ -173,11 +173,19 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start();
+    // every file dialog opens where the last one was left and lists the recent folders
+    history_ = {&settings_.recent_dirs, &settings_.recent_local_dirs, &settings_.bookmarks, [this] {
+                    if (persist_)
+                        settings_.save(Settings::default_path());
+                }};
+    set_file_history(&history_);
 }
 
 MainWindow::~MainWindow()
 {
     timer_.stop();
+    if (file_history() == &history_)
+        set_file_history(nullptr);
     // the views refer to the editor and the session: they go first
     teardown_panel();
     if (inspector_) {
@@ -723,13 +731,12 @@ QString MainWindow::ask_path(bool saving)
         return {};
     FileDialog dlg(*session_, saving, this);
     dlg.set_look(Look::of(theme()));
-    dlg.set_bookmarks(settings_.bookmarks);
-    dlg.set_recent(settings_.recent_dirs);
-    // where the last patch was opened from or saved to (kept in editor.json); else the folder of
-    // the patch that is open
-    if (!settings_.recent_dirs.empty() && settings_.recent_dirs.front().starts_with('/'))
-        dlg.start_in(QString::fromStdString(settings_.recent_dirs.front()));
-    else if (session_->snapshot.doc.path && session_->snapshot.doc.path->starts_with('/'))
+    // where the last file was taken from or put (any dialog; kept in editor.json); else the
+    // folder of the patch that is open
+    prepare_dialog(dlg);
+    if (!std::ranges::any_of(settings_.recent_dirs,
+                             [](const std::string &d) { return d.starts_with('/'); }) &&
+        session_->snapshot.doc.path && session_->snapshot.doc.path->starts_with('/'))
         dlg.start_in(QString::fromStdString(parent_dir(*session_->snapshot.doc.path)));
     // the listing comes from the engine: poll until it has arrived
     QTimer pump;
@@ -739,19 +746,7 @@ QString MainWindow::ask_path(bool saving)
     });
     pump.start(10);
     const bool ok = dlg.exec() == QDialog::Accepted;
-    bool changed = dlg.bookmarks() != settings_.bookmarks; // kept whatever the answer
-    settings_.bookmarks = dlg.bookmarks();
-    if (ok) { // the folder goes first among the recent ones
-        auto &r = settings_.recent_dirs;
-        const std::string d = dlg.accepted_dir().toStdString();
-        std::erase(r, d);
-        r.insert(r.begin(), d);
-        if (r.size() > 8)
-            r.resize(8);
-        changed = true;
-    }
-    if (changed && persist_)
-        settings_.save(Settings::default_path());
+    remember_dialog(dlg, ok); // the folder goes first among the recent ones
     return ok ? dlg.accepted_path() : QString();
 }
 
@@ -762,8 +757,7 @@ QString MainWindow::ask_folder(const QString &title, const QString &start)
     FileDialog dlg(*session_, false, this);
     dlg.choose_folder(title);
     dlg.set_look(Look::of(theme()));
-    dlg.set_bookmarks(settings_.bookmarks);
-    dlg.set_recent(settings_.recent_dirs);
+    prepare_dialog(dlg); // the last folder, unless the field names one
     if (start.startsWith(QLatin1Char('/')))
         dlg.start_in(start);
     QTimer pump; // the listing comes from the engine
@@ -773,11 +767,7 @@ QString MainWindow::ask_folder(const QString &title, const QString &start)
     });
     pump.start(10);
     const bool ok = dlg.exec() == QDialog::Accepted;
-    if (dlg.bookmarks() != settings_.bookmarks) { // kept whatever the answer
-        settings_.bookmarks = dlg.bookmarks();
-        if (persist_)
-            settings_.save(Settings::default_path());
-    }
+    remember_dialog(dlg, ok);
     return ok ? dlg.accepted_path() : QString();
 }
 

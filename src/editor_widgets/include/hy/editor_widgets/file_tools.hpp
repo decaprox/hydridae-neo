@@ -5,7 +5,9 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <QDialog>
@@ -41,6 +43,26 @@ struct FileQuestion
     QString name; // the name offered when saving
 };
 
+class FileDialog;
+
+/// The folders every file dialog shares (kept by the main window in editor.json): the recent
+/// ones of each machine, newest first, and the bookmarks; `changed` after an update.
+struct FileHistory
+{
+    std::vector<std::string> *recent = nullptr;       // the engine's machine
+    std::vector<std::string> *recent_local = nullptr; // this computer
+    std::vector<std::string> *bookmarks = nullptr;
+    std::function<void()> changed;
+};
+/// The history the dialogs use from now on (nullptr: none).
+void set_file_history(const FileHistory *h);
+const FileHistory *file_history();
+/// A dialog before exec(): the bookmarks, the recent folders, and it opens in the last one.
+void prepare_dialog(FileDialog &dlg);
+/// After exec(): the bookmarks are kept whatever the answer; an accepted folder goes first
+/// among the recent ones of its side.
+void remember_dialog(const FileDialog &dlg, bool accepted);
+
 /// The file dialog with the switch between the engine's machine and this one; nullopt: Cancel.
 std::optional<FilePlace> choose_file(QWidget *parent, client::Session &s, const editor::Look &look,
                                      const FileQuestion &q);
@@ -65,10 +87,10 @@ std::expected<void, QString> write_local_file(const QString &path,
 /// patch, else the engine's root (absolute when the engine has said where it is).
 QString engine_upload_dir(const client::Session &s);
 
-/// The `csv` node's file (the inspector's … beside the path): chosen on either machine; a file of this
-/// one is copied to the engine's first (beside the patch). The node reads it at once and its box
-/// keeps the path.
-/// The `csv` node reads the file of the engine's machine at `path` and its box keeps it.
+/// The `csv` node's file (the inspector's … beside the path): chosen on either machine; a file of
+/// this one is copied to the engine's first (beside the patch). The node reads it at once and its
+/// box keeps the path. The `csv` node reads the file of the engine's machine at `path` and its box
+/// keeps it.
 void set_csv_file(client::Session &s, const protocol::NodeView &n, const QString &path);
 void choose_csv_file(QWidget *parent, client::Session &s, const editor::Look &look,
                      const protocol::NodeView &n);

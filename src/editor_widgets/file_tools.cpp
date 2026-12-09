@@ -106,6 +106,53 @@ std::vector<protocol::res::DirEntry> list_here(const QString &dir)
 
 } // namespace
 
+namespace {
+const FileHistory *history_ = nullptr;
+} // namespace
+
+void set_file_history(const FileHistory *h)
+{
+    history_ = h;
+}
+
+const FileHistory *file_history()
+{
+    return history_;
+}
+
+void prepare_dialog(FileDialog &dlg)
+{
+    if (!history_)
+        return;
+    if (history_->bookmarks)
+        dlg.set_bookmarks(*history_->bookmarks);
+    dlg.set_recent(history_->recent ? *history_->recent : std::vector<std::string>{},
+                   history_->recent_local ? *history_->recent_local : std::vector<std::string>{});
+    dlg.start_at_last();
+}
+
+void remember_dialog(const FileDialog &dlg, bool accepted)
+{
+    if (!history_)
+        return;
+    bool changed = false;
+    if (history_->bookmarks && dlg.bookmarks() != *history_->bookmarks) {
+        *history_->bookmarks = dlg.bookmarks();
+        changed = true;
+    }
+    auto *list = dlg.accepted_local() ? history_->recent_local : history_->recent;
+    const std::string d = dlg.accepted_folder().toStdString();
+    if (accepted && list && d.starts_with('/')) {
+        std::erase(*list, d);
+        list->insert(list->begin(), d);
+        if (list->size() > 8)
+            list->resize(8);
+        changed = true;
+    }
+    if (changed && history_->changed)
+        history_->changed();
+}
+
 std::optional<FilePlace> choose_file(QWidget *parent, client::Session &s, const editor::Look &look,
                                      const FileQuestion &question)
 {
@@ -115,6 +162,7 @@ std::optional<FilePlace> choose_file(QWidget *parent, client::Session &s, const 
     if (!question.title.isEmpty())
         dlg.set_title(question.title);
     dlg.allow_local(question.start_local);
+    prepare_dialog(dlg); // the last folder of the side it starts on, the recent ones
     if (question.saving && !question.name.isEmpty())
         dlg.name_edit()->setText(question.name);
     QTimer pump; // the engine's listings come through the session
@@ -123,7 +171,9 @@ std::optional<FilePlace> choose_file(QWidget *parent, client::Session &s, const 
         dlg.refresh();
     });
     pump.start(10);
-    if (dlg.exec() != QDialog::Accepted || dlg.accepted_path().isEmpty())
+    const bool ok = dlg.exec() == QDialog::Accepted && !dlg.accepted_path().isEmpty();
+    remember_dialog(dlg, ok);
+    if (!ok)
         return std::nullopt;
     return FilePlace{dlg.accepted_local(), dlg.accepted_path()};
 }

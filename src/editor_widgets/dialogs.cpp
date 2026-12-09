@@ -622,10 +622,35 @@ void FileDialog::start_in(const QString &dir)
     visit(dir, false);
 }
 
-void FileDialog::set_recent(std::vector<std::string> r)
+void FileDialog::set_recent(std::vector<std::string> r, std::vector<std::string> local)
 {
     recent_dirs_ = std::move(r);
+    recent_local_dirs_ = std::move(local);
     fill_recent();
+}
+
+void FileDialog::start_at_last()
+{
+    QString engine, here;
+    for (const std::string &d : recent_dirs_)
+        if (d.starts_with('/')) {
+            engine = q(d);
+            break;
+        }
+    for (const std::string &d : recent_local_dirs_)
+        if (QFileInfo(q(d)).isDir()) { // a folder of this computer that has gone is skipped
+            here = q(d);
+            break;
+        }
+    if (local_) {
+        if (!engine.isEmpty())
+            engine_dir_ = engine;
+        start_in(here);
+    } else {
+        if (!here.isEmpty())
+            local_dir_ = here;
+        start_in(engine);
+    }
 }
 
 void FileDialog::add_bookmark()
@@ -654,7 +679,7 @@ void FileDialog::fill_bookmarks()
 void FileDialog::fill_recent()
 {
     recent_->clear();
-    for (const std::string &r : recent_dirs_) {
+    for (const std::string &r : local_ ? recent_local_dirs_ : recent_dirs_) {
         const QString d = q(r);
         auto *i = new QListWidgetItem(
             glyph(Glyph::Folder, ink_),
@@ -1034,12 +1059,12 @@ void FileDialog::set_local(bool local)
     if (local == local_ && !(local && local_dir_.isEmpty()))
         return;
     local_ = local;
-    // the bookmarks and the recent folders are the engine's
-    for (QListWidget *l : {bookmarks_list_, recent_})
-        l->parentWidget()->setVisible(!local);
+    // the bookmarks are the engine's; the recent folders are those of the side shown
+    bookmarks_list_->parentWidget()->setVisible(!local);
     back_.clear();
     forward_.clear();
     fill_places();
+    fill_recent();
     if (local)
         visit(local_dir_.isEmpty() ? QDir::homePath() : local_dir_, false);
     else
