@@ -27,6 +27,7 @@
 #include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -130,7 +131,8 @@ enum class Glyph {
     Up,
     Reload,
     Bookmark,
-    Search
+    Search,
+    NewFolder
 };
 
 QIcon glyph(Glyph g, const QColor &ink, int px = 16)
@@ -219,6 +221,12 @@ QIcon glyph(Glyph g, const QColor &ink, int px = 16)
         p.drawEllipse(QPointF(6.5, 6.5), 4.5, 4.5);
         p.drawLine(QPointF(10, 10), QPointF(14.5, 14.5));
         break;
+    case Glyph::NewFolder: // a folder outline with a plus
+        p.drawPolygon(
+            QPolygonF({{1.5, 3.5}, {6, 3.5}, {7.5, 5}, {14.5, 5}, {14.5, 13}, {1.5, 13}}));
+        p.drawLine(QPointF(8, 6.8), QPointF(8, 11.2));
+        p.drawLine(QPointF(5.8, 9), QPointF(10.2, 9));
+        break;
     }
     p.end();
     return QIcon(pm);
@@ -234,6 +242,8 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     , forward_button_(new QToolButton(this))
     , up_button_(new QToolButton(this))
     , reload_button_(new QToolButton(this))
+    , new_dir_button_(new QToolButton(this))
+    , new_dir_(new QLineEdit(this))
     , path_(new QLineEdit(this))
     , search_(new QLineEdit(this))
     , bookmarks_list_(nullptr)
@@ -320,7 +330,8 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
     } buttons[] = {{back_button_, "Back"},
                    {forward_button_, "Forward"},
                    {up_button_, "Parent folder"},
-                   {reload_button_, "Reload"}};
+                   {reload_button_, "Reload"},
+                   {new_dir_button_, "Create a folder here"}};
     for (const auto &b : buttons) {
         b.b->setToolTip(QString::fromLatin1(b.tip));
         b.b->setObjectName(QStringLiteral("nav"));
@@ -350,6 +361,20 @@ FileDialog::FileDialog(client::Session &session, bool saving, QWidget *parent)
             go_to(up.isEmpty() ? QStringLiteral(".") : up);
     });
     connect(reload_button_, &QToolButton::clicked, this, [this] { visit(dir_, false); });
+    // a new folder: its name typed in a field beside the button, Enter makes it and goes in
+    new_dir_button_->setVisible(saving);
+    new_dir_->setObjectName(QStringLiteral("field"));
+    new_dir_->setPlaceholderText(QStringLiteral("new folder name"));
+    new_dir_->hide();
+    new_dir_->installEventFilter(this); // Enter and Esc are the field's, not the dialog's
+    connect(new_dir_button_, &QToolButton::clicked, this, [this] {
+        new_dir_->setVisible(!new_dir_->isVisible());
+        if (new_dir_->isVisible()) {
+            new_dir_->clear();
+            new_dir_->setFocus();
+        }
+    });
+    bar->addWidget(new_dir_, 1);
     bar->addSpacing(6);
     path_->setObjectName(QStringLiteral("field"));
     search_->setObjectName(QStringLiteral("field"));
@@ -540,6 +565,7 @@ void FileDialog::set_look(const editor::Look &look)
     forward_button_->setIcon(glyph(Glyph::Forward, ink_));
     up_button_->setIcon(glyph(Glyph::Up, ink_));
     reload_button_->setIcon(glyph(Glyph::Reload, ink_));
+    new_dir_button_->setIcon(glyph(Glyph::NewFolder, ink_));
     if (add_bookmark_button_)
         add_bookmark_button_->setIcon(glyph(Glyph::Bookmark, ink_));
     if (search_action_)
@@ -680,6 +706,18 @@ void FileDialog::fill_places()
 
 bool FileDialog::eventFilter(QObject *o, QEvent *e)
 {
+    if (o == new_dir_ && e->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(e)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            make_dir(new_dir_->text());
+            return true;
+        }
+        if (key == Qt::Key_Escape) {
+            new_dir_->hide();
+            files_->setFocus();
+            return true;
+        }
+    }
     if (o == files_ && e->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent *>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter) {
@@ -798,8 +836,59 @@ void FileDialog::fill_files()
         }
 }
 
+void FileDialog::make_dir(const QString &typed)
+{
+    const QString name = typed.trimmed();
+    const auto refuse = [this](const QString &why) {
+        new_dir_->setToolTip(why);
+        QToolTip::showText(new_dir_->mapToGlobal(QPoint(0, new_dir_->height())), why, new_dir_);
+    };
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..") ||
+        name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')))
+        return refuse(QStringLiteral("a folder name, without / or \\"));
+    const QString path = q(join_path(dir_.toStdString(), name.toStdString()));
+    if (local_) {
+        const QString full = absolute(path);
+        if (QFileInfo::exists(full))
+            return refuse(QStringLiteral("%1 is there already").arg(name));
+        if (!QDir().mkdir(full))
+            return refuse(QStringLiteral("cannot make %1").arg(full));
+        made_dir(path);
+        return;
+    }
+    if (!s_->make_dir(path.toStdString()))
+        return refuse(QStringLiteral("this engine cannot make folders"));
+    making_dir_ = path; // the answer comes through refresh()
+}
+
+void FileDialog::made_dir(const QString &path)
+{
+    new_dir_->hide();
+    new_dir_->setToolTip(QString());
+    go_to(path); // into it, to save there
+    name_->setFocus();
+}
+
 void FileDialog::refresh()
 {
+    if (!making_dir_.isEmpty()) {
+        const std::string key = making_dir_.toStdString();
+        if (const auto it = s_->dir_makes.find(key); it != s_->dir_makes.end()) {
+            const QString err = q(it->second);
+            const QString path = std::exchange(making_dir_, QString());
+            s_->dir_makes.erase(it);
+            if (err.isEmpty())
+                made_dir(path);
+            else {
+                const QString why = err.startsWith(QStringLiteral("exists:"))
+                                        ? QStringLiteral("it is there already")
+                                        : err;
+                new_dir_->setToolTip(why);
+                QToolTip::showText(new_dir_->mapToGlobal(QPoint(0, new_dir_->height())), why,
+                                   new_dir_);
+            }
+        }
+    }
     if (local_) {
         fill_files();
         return;
@@ -818,6 +907,7 @@ void FileDialog::choose_folder(const QString &title)
     title_->setText(title);
     setWindowTitle(title);
     ok_->setText(QStringLiteral("Choose"));
+    new_dir_button_->show();     // a folder to choose may have to be made first
     filter_->setCurrentIndex(0); // every file, for the eyes: they are not taken
     filter_->hide();
     name_->clear();

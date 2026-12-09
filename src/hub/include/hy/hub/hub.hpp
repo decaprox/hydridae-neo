@@ -169,6 +169,7 @@ private:
     std::expected<std::filesystem::path, std::string> resolve(const std::string &rel) const;
     std::expected<protocol::Response, std::string> read_patch(const std::string &path) const;
     std::expected<protocol::Response, std::string> read_file(const std::string &path) const;
+    std::expected<protocol::Response, std::string> make_dir(const std::string &path) const;
     std::expected<protocol::Response, std::string> write_file(const std::string &path,
                                                               const std::vector<std::uint8_t> &data,
                                                               bool overwrite) const;

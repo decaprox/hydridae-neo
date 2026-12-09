@@ -10,6 +10,7 @@
 #include <functional>
 #include <map>
 
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -24,10 +25,12 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStyleHints>
+#include <QTextEdit>
 #include <QTime>
 #include <QToolButton>
 #include <QToolTip>
@@ -43,6 +46,19 @@
 namespace hy::editor_widgets {
 
 using namespace hy::editor;
+
+namespace {
+
+/// A widget the keys go to for typing: a line, a text, a number field, an editable combo box.
+bool is_text_input(const QWidget *w)
+{
+    if (const auto *c = qobject_cast<const QComboBox *>(w))
+        return c->isEditable();
+    return qobject_cast<const QLineEdit *>(w) || qobject_cast<const QAbstractSpinBox *>(w) ||
+           qobject_cast<const QTextEdit *>(w) || qobject_cast<const QPlainTextEdit *>(w);
+}
+
+} // namespace
 
 MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     : QMainWindow(parent)
@@ -131,8 +147,29 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
         if (settings_.theme == "System")
             apply_theme();
     });
-    connect(qApp, &QApplication::focusChanged, this,
-            [](QWidget *, QWidget *) { QToolTip::hideText(); });
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+        QToolTip::hideText();
+        // the palette and the inspector keep the focus only in a field one types in: a click on
+        // a list, a button or a check box leaves the keys to the patch
+        if (!now || is_text_input(now))
+            return;
+        for (QWidget *w :
+             {static_cast<QWidget *>(palette_window_), static_cast<QWidget *>(inspector_window_)})
+            if (w && (w == now || w->isAncestorOf(now))) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this] {
+                        QWidget *f = QApplication::focusWidget();
+                        if (f && is_text_input(f))
+                            return; // a field took it meanwhile
+                        if (QWidget *v = stack_ ? stack_->currentWidget() : nullptr;
+                            v && (v == view_ || v == panel_view_))
+                            v->setFocus(Qt::OtherFocusReason);
+                    },
+                    Qt::QueuedConnection);
+                return;
+            }
+    });
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start();

@@ -74,6 +74,11 @@ public:
     QLineEdit *search() noexcept { return search_; }
     QLineEdit *name_edit() noexcept { return name_; }
     QComboBox *filter() noexcept { return filter_; }
+    /// The button that makes a folder in the open one (saving, choosing a folder) and the field
+    /// for its name; make_dir() is what Enter in the field does.
+    QToolButton *new_dir_button() noexcept { return new_dir_button_; }
+    QLineEdit *new_dir_edit() noexcept { return new_dir_; }
+    void make_dir(const QString &name);
     PatchPreview *preview() noexcept { return preview_; }
     QLabel *caption() noexcept { return caption_; }
     void set_look(const editor::Look &look);
@@ -128,6 +133,7 @@ private:
     void show_preview(QTreeWidgetItem *item);
     void update_preview();
     void type_path();
+    void made_dir(const QString &path);
     bool wanted(const QString &name) const;
     /// The entries of a folder of this machine, as `ListDir` gives them for the engine's.
     std::vector<protocol::res::DirEntry> list_local(const QString &dir) const;
@@ -151,6 +157,9 @@ private:
     QAction *search_action_ = nullptr;
     QLabel *title_;
     QToolButton *back_button_, *forward_button_, *up_button_, *reload_button_;
+    QToolButton *new_dir_button_;
+    QLineEdit *new_dir_;
+    QString making_dir_; // asked of the engine, the answer not yet here
     QLineEdit *path_, *search_;
     QListWidget *bookmarks_list_, *system_, *volumes_, *recent_;
     QTreeWidget *files_;

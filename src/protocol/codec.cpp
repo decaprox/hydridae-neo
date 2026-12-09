@@ -459,6 +459,10 @@ HY_FIELDS(req::WriteFile)
 {
     io(ar, v.path), io(ar, v.data), io(ar, v.overwrite);
 }
+HY_FIELDS(req::MakeDir)
+{
+    io(ar, v.path);
+}
 HY_FIELDS(res::FileData)
 {
     io(ar, v.path), io(ar, v.data);

@@ -305,6 +305,13 @@ struct WriteFile
     bool overwrite = false;
     friend bool operator==(const WriteFile &, const WriteFile &) = default;
 };
+/// Makes a folder (`res::Ok`); its parent must be there; one that is there is an error starting
+/// with "exists:".
+struct MakeDir
+{
+    std::string path;
+    friend bool operator==(const MakeDir &, const MakeDir &) = default;
+};
 
 } // namespace req
 
@@ -316,7 +323,7 @@ using Request = std::variant<
     req::Copy, req::ListFiles, req::TakeLock, req::SetPanels, req::ListChoices, req::ReadPatch,
     req::ListDir, req::ListPlaces, req::LspSend, req::GetEngineSettings, req::SetEngineSettings,
     req::SendAndSet, req::ExportData, req::ListPresets, req::StorePreset, req::RecallPreset,
-    req::DeletePreset, req::ReadFile, req::WriteFile>;
+    req::DeletePreset, req::ReadFile, req::WriteFile, req::MakeDir>;
 
 /// Whether the request needs the edit lock.
 bool needs_editor(const Request &r) noexcept;

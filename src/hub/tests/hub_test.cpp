@@ -857,3 +857,18 @@ TEST_CASE("the editor reads and writes the files of the engine's machine (X-48)"
     REQUIRE(std::holds_alternative<res::Error>(viewer.req(req::WriteFile{"v.bin", {}, true})));
     REQUIRE(!fs::exists(fx.root / "v.bin"));
 }
+
+TEST_CASE("the editor makes a folder on the engine's machine", "[hub]")
+{
+    Fixture fx;
+    Cl ed = fx.join(Role::Editor);
+    Cl viewer = fx.join(Role::Viewer);
+    REQUIRE(std::holds_alternative<res::Ok>(ed.req(req::MakeDir{"new"})));
+    REQUIRE(fs::is_directory(fx.root / "new"));
+    REQUIRE(is_error(ed.req(req::MakeDir{"new"}), "exists:"));
+    REQUIRE(std::holds_alternative<res::Ok>(ed.req(req::MakeDir{(fx.root / "new/in").string()})));
+    REQUIRE(fs::is_directory(fx.root / "new" / "in"));
+    REQUIRE(std::holds_alternative<res::Error>(ed.req(req::MakeDir{"no/such/dir"})));
+    REQUIRE(std::holds_alternative<res::Error>(viewer.req(req::MakeDir{"v"})));
+    REQUIRE(!fs::exists(fx.root / "v"));
+}

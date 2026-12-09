@@ -47,6 +47,7 @@ struct Pending
         Settings,    // Get/SetEngineSettings: an error goes to `engine_settings_error`
         FileRead,    // ReadFile of `path`: the answer or the error goes to `file_reads`
         FileWrite,   // WriteFile of `path`: done or the error goes to `file_writes`
+        DirMake,     // MakeDir of `path`: done or the error goes to `dir_makes`
     };
     Kind kind = Kind::Plain;
     std::array<float, 2> size{};
@@ -58,7 +59,7 @@ struct Pending
     /// once the new node is wired in its place (an object put into a wire).
     std::optional<PortRef> connect_to{};
     std::optional<std::pair<PortRef, PortRef>> unwire{};
-    std::string path{}; // FileRead, FileWrite
+    std::string path{}; // FileRead, FileWrite, DirMake
     friend bool operator==(const Pending &, const Pending &) = default;
 };
 
@@ -145,6 +146,10 @@ public:
     /// with "exists:" when it is there and `overwrite` is false).
     bool write_file(const std::string &path, std::vector<std::uint8_t> data, bool overwrite);
     std::map<std::string, std::string> file_writes;
+    /// Makes a folder there: `dir_makes[path]` gets "" when done, else why not (starting with
+    /// "exists:" when it is there); false against an engine that cannot.
+    bool make_dir(const std::string &path);
+    std::map<std::string, std::string> dir_makes;
     void set_engine_settings(const protocol::EngineSettings &s);
     std::optional<protocol::res::EngineSettings> engine_settings;
     std::optional<std::string> engine_settings_error;

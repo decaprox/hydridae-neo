@@ -3671,6 +3671,75 @@ private Q_SLOTS:
         QVERIFY2(e.accepted_path().endsWith("/out.csv"), qPrintable(e.accepted_path()));
     }
 
+    // owner, 2026-12-09: the palette and the inspector hold the keyboard only in a field
+    void the_patch_keeps_the_focus_outside_the_fields()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        w->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        PaletteView *pal = w->palette();
+        QListWidget *list = pal->findChild<QListWidget *>();
+        QVERIFY(list);
+        list->setFocus();
+        QTRY_VERIFY(w->view()->hasFocus()); // a list: back to the patch
+        pal->search_field()->setFocus();
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        QVERIFY(pal->search_field()->hasFocus()); // a field keeps it
+        w->view()->setFocus();
+        QTRY_VERIFY(w->view()->hasFocus());
+    }
+
+    // owner, 2026-12-09: a save dialog makes a folder, on either machine, and goes into it
+    void the_save_dialog_makes_a_folder()
+    {
+        QTemporaryDir here, there;
+        QVERIFY(here.isValid() && there.isValid());
+        Engine e2{nodes_std::make_registry(), ClockMode::Virtual};
+        hub::Hub h2{hub::HubConfig{there.path().toStdString(), "t", false}, e2};
+        LoopbackTransport t(h2, e2, 1, protocol::Role::Editor);
+        client::Session s(t, "x");
+        s.poll();
+        FileDialog open(s, false);
+        QVERIFY(!open.new_dir_button()->isVisibleTo(&open)); // opening makes no folder
+        FileDialog dlg(s, true);
+        QVERIFY(dlg.new_dir_button()->isVisibleTo(&dlg));
+        QVERIFY(!dlg.new_dir_edit()->isVisibleTo(&dlg));
+        dlg.new_dir_button()->click();
+        QVERIFY(dlg.new_dir_edit()->isVisibleTo(&dlg));
+        // this computer
+        dlg.allow_local(true);
+        dlg.go_to(here.path());
+        dlg.make_dir(QStringLiteral("a/b")); // not a name
+        QVERIFY(!QFileInfo::exists(here.path() + "/a"));
+        dlg.make_dir(QStringLiteral("  made "));
+        QVERIFY(QFileInfo(here.path() + "/made").isDir());
+        QCOMPARE(dlg.directory(), here.path() + "/made");
+        QVERIFY(!dlg.new_dir_edit()->isVisibleTo(&dlg));
+        dlg.make_dir(QStringLiteral("inner"));
+        QVERIFY(QFileInfo(here.path() + "/made/inner").isDir());
+        // the engine's machine: the answer comes through refresh()
+        dlg.set_local(false);
+        dlg.go_to(there.path());
+        dlg.make_dir(QStringLiteral("remote"));
+        for (int i = 0; i < 6 && dlg.directory() != there.path() + "/remote"; ++i) {
+            s.poll();
+            dlg.refresh();
+        }
+        QVERIFY(QFileInfo(there.path() + "/remote").isDir());
+        QCOMPARE(dlg.directory(), there.path() + "/remote");
+        // there already: it stays where it is
+        dlg.go_to(there.path());
+        dlg.make_dir(QStringLiteral("remote"));
+        for (int i = 0; i < 6; ++i) {
+            s.poll();
+            dlg.refresh();
+        }
+        QCOMPARE(dlg.directory(), there.path());
+        QVERIFY(dlg.new_dir_edit()->toolTip().contains("there already"));
+    }
+
     // X-48: files go between this computer and the engine's machine, both ways
     void the_copy_dialog_copies_files_both_ways()
     {

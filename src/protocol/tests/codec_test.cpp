@@ -270,6 +270,7 @@ TEST_CASE("every request and response survives a round trip", "[proto]")
         DeletePreset{"quiet"},
         ReadFile{"data/t.csv"},
         WriteFile{"/tmp/x.bin", {0, 1, 255}, true},
+        MakeDir{"/tmp/new"},
     };
     REQUIRE(requests.size() == std::variant_size_v<Request> + 3);
     for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -464,7 +465,10 @@ TEST_CASE("SetPanels is a C++ addition after TakeLock: the numbers of the other 
     // ListChoices 24 (X-30)
     // ReadPatch 25 … ListPlaces 27, LspSend 28, GetEngineSettings 29, SetEngineSettings 30
     // SendAndSet 31 (X-36), ExportData 32 (X-37); X-48: ReadFile 37, WriteFile 38, FileData 13
-    REQUIRE(std::variant_size_v<Request> == 39);
+    REQUIRE(std::variant_size_v<Request> == 40);
+    REQUIRE(encode(ClientMsg{ClientRequest{1, req::MakeDir{"a"}}}) ==
+            std::vector<std::uint8_t>{1, 1, 39, 1, 'a'}); // a folder there: MakeDir 39
+    REQUIRE(needs_editor(req::MakeDir{}));
     REQUIRE(encode(ClientMsg{ClientRequest{1, req::ReadFile{"a"}}}) ==
             std::vector<std::uint8_t>{1, 1, 37, 1, 'a'});
     REQUIRE(needs_editor(req::ReadFile{})); // the bytes of any file there: the editor only

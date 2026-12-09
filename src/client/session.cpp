@@ -129,6 +129,17 @@ bool Session::write_file(const std::string &path, std::vector<std::uint8_t> data
     return true;
 }
 
+bool Session::make_dir(const std::string &path)
+{
+    if (!supports_panel_batch())
+        return false;
+    dir_makes.erase(path);
+    Pending p{Pending::Kind::DirMake};
+    p.path = path;
+    request(req::MakeDir{path}, std::move(p));
+    return true;
+}
+
 void Session::ask_engine_settings()
 {
     if (supports_panel_batch())
@@ -514,6 +525,11 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     if (pending.kind == Pending::Kind::FileWrite) {
         auto *e = std::get_if<res::Error>(&result);
         file_writes.insert_or_assign(pending.path, e ? std::move(e->message) : std::string());
+        return;
+    }
+    if (pending.kind == Pending::Kind::DirMake) {
+        auto *e = std::get_if<res::Error>(&result);
+        dir_makes.insert_or_assign(pending.path, e ? std::move(e->message) : std::string());
         return;
     }
     if (auto *e = std::get_if<res::Error>(&result)) {

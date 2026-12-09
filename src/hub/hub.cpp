@@ -984,6 +984,8 @@ std::expected<Response, std::string> Hub::request_in_scope(Engine &e, std::uint6
                 return read_file(r.path);
             } else if constexpr (std::same_as<T, req::WriteFile>) {
                 return write_file(r.path, r.data, r.overwrite);
+            } else if constexpr (std::same_as<T, req::MakeDir>) {
+                return make_dir(r.path);
             } else if constexpr (std::same_as<T, req::ListPlaces>) {
                 return list_places();
             } else if constexpr (std::same_as<T, req::ListPresets>) {
@@ -1229,6 +1231,21 @@ std::expected<Response, std::string> Hub::write_file(const std::string &path,
     if (!write_file_atomically(
             *full, std::string_view(reinterpret_cast<const char *>(data.data()), data.size())))
         return std::unexpected(path + ": cannot write");
+    return res::Ok{};
+}
+
+std::expected<Response, std::string> Hub::make_dir(const std::string &path) const
+{
+    auto full = resolve(path);
+    if (!full)
+        return std::unexpected(full.error());
+    std::error_code ec;
+    if (fs::exists(*full, ec))
+        return std::unexpected("exists: " + path);
+    if (!fs::is_directory(full->parent_path(), ec))
+        return std::unexpected(path + ": no folder " + full->parent_path().string());
+    if (!fs::create_directory(*full, ec) || ec)
+        return std::unexpected(path + ": " + (ec ? ec.message() : std::string("cannot make")));
     return res::Ok{};
 }
 
