@@ -161,10 +161,14 @@ Project generate(const Config &c)
     // pins; on an STM32 a TwoWire of the pins picks the controller they belong to
     std::vector<int> wire_of(c.buses.size(), -1);
     std::vector<std::string> wires, wire_objects;
-    for (std::size_t bi = 0, n = 0; bi < c.buses.size(); ++bi) {
+    const std::vector<int> controllers = i2c_controllers(c);
+    for (std::size_t bi = 0, k = 0; bi < c.buses.size(); ++bi) {
         const BusConfig &bus = c.buses[bi];
         if (bus.kind != "i2c")
             continue;
+        // the ESP32: the bus's controller is its Wire (I2C0) or Wire1 (I2C1); an STM32: a
+        // TwoWire each, in order (its pins pick the controller)
+        const std::size_t n = stm32 ? k++ : static_cast<std::size_t>(controllers[bi] - 1);
         wire_of[bi] = static_cast<int>(n);
         if (stm32) {
             wire_objects.push_back(std::format("static TwoWire hy_wire{}({}, {}); // {}\n", n,
@@ -176,7 +180,6 @@ Project generate(const Config &c)
             wires.push_back(std::format("{}.begin({}, {}, {}); // {}", n ? "Wire1" : "Wire",
                                         bus.sda, bus.scl, bus.freq, bus.name));
         }
-        ++n;
     }
     setup.insert(setup.begin(), wires.begin(), wires.end());
     for (const Channel &ch : chans)

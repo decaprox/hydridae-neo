@@ -462,7 +462,8 @@ TEST_CASE("Black Pill: the pins of an I2C controller", "[esp32][blackpill]")
     CHECK(i2c_pins_for(c, 2) == std::pair{19, 26}); // PB3, PB10
     CHECK(i2c_pins_for(c, 3) == std::pair{20, 8});  // PB4, PA8
     CHECK(!i2c_pins_for(c, 4));
-    CHECK(!i2c_pins_for(default_config(), 1)); // the ESP32 routes any pins
+    CHECK(i2c_pins_for(default_config(), 1) == std::pair{21, 22}); // the ESP32: any, usual first
+    CHECK(!i2c_pins_for(default_config(), 3));                     // it has two
     PinConfig in;
     in.gpio = 23; // PB7 taken: I2C1 on PB9 and PB6
     in.mode = Mode::In;
@@ -472,7 +473,7 @@ TEST_CASE("Black Pill: the pins of an I2C controller", "[esp32][blackpill]")
     bus.sda = 25;
     bus.scl = 22;
     c.buses.push_back(bus);
-    CHECK(i2c_controller_of(c, c.buses[0]) == 1);
+    CHECK(i2c_controller_of(c, 0) == 1);
     CHECK(i2c_pins_for(c, 1, 0) == std::pair{25, 22}); // its own pins are free to it
     CHECK(!i2c_pins_for(c, 1));                        // otherwise none: PB7 and PB9 are taken
 }
@@ -579,4 +580,47 @@ TEST_CASE("ESP32-S3: the generated project", "[esp32][s3][firmware]")
     p = generate(*c);
     CHECK(p.platformio_ini.contains("-DARDUINO_USB_CDC_ON_BOOT=0"));
     CHECK(!generate(default_config()).platformio_ini.contains("CDC_ON_BOOT"));
+}
+
+TEST_CASE("ESP32 / S3: a bus's I2C controller, Wire or Wire1", "[esp32][s3][i2c]")
+{
+    auto c = parse_config(R"({"board":"esp32-s3-devkitc-1","buses":[
+        {"kind":"i2c","name":"a","sda":8,"scl":9},
+        {"kind":"i2c","name":"b","sda":17,"scl":18}]})");
+    REQUIRE(c);
+    CHECK(i2c_controllers(*c) == std::vector<int>{1, 2}); // in order, as before
+    CHECK(!to_json(*c).contains("controller"));           // and the hash stays
+    std::string m = generate(*c).main_cpp;
+    CHECK(m.contains("Wire.begin(8, 9, 400000); // a"));
+    CHECK(m.contains("Wire1.begin(17, 18, 400000); // b"));
+
+    c->buses[0].controller = 1; // a on I2C1: b gets I2C0
+    CHECK(i2c_controllers(*c) == std::vector<int>{2, 1});
+    CHECK(problems(*c).empty());
+    CHECK(to_json(*c).contains("\"controller\":1"));
+    m = generate(*c).main_cpp;
+    CHECK(m.contains("Wire1.begin(8, 9, 400000); // a"));
+    CHECK(m.contains("Wire.begin(17, 18, 400000); // b"));
+    REQUIRE(parse_config(to_json(*c))->buses[0].controller == 1);
+
+    c->buses[1].controller = 1; // both on I2C1
+    auto p = problems(*c);
+    CHECK(std::ranges::any_of(
+        p, [](const std::string &x) { return x == "a and b are both on I2C1"; }));
+    c->buses[1].controller = 2;
+    p = problems(*c);
+    CHECK(std::ranges::any_of(p, [](const std::string &x) {
+        return x.contains("b: the ESP32-S3-WROOM-1 has no I2C2 (I2C0…I2C1)");
+    }));
+    CHECK(board("esp32dev")->i2c_name(1) == "I2C0");
+    CHECK(board("blackpill_f411ce")->i2c_name(1) == "I2C1");
+
+    // free pins for a new bus: the usual pair, then two free ones in a row
+    Config s3 = default_config("esp32-s3-devkitc-1");
+    CHECK(i2c_pins_for(s3, 2) == std::pair{8, 9});
+    s3.buses.push_back(*c->buses.begin());
+    const auto next = i2c_pins_for(s3, 2);
+    REQUIRE(next);
+    CHECK(next->first != 8);
+    CHECK(next->first != 0); // not a strapping pin
 }

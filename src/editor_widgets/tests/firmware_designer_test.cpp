@@ -158,6 +158,43 @@ private Q_SLOTS:
             led.name = "led";
             c.pins.push_back(led);
         });
+        // two I2C buses: "+ bus" offers I2C0 (Wire) and I2C1 (Wire1), any pins
+        const auto button = [d](const QString &text) -> QPushButton * {
+            for (QPushButton *b : d->findChildren<QPushButton *>())
+                if (b->text() == text && b->isVisible())
+                    return b;
+            return nullptr;
+        };
+        QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
+        QMenu *menu = button(QStringLiteral("+ bus"))->menu();
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), qsizetype{2});
+        QCOMPARE(menu->actions()[1]->text(), QStringLiteral("I2C1 (Wire1) — any pins"));
+        menu->actions()[1]->trigger(); // I2C1 first: on the usual pins 8, 9
+        QApplication::processEvents();
+        QVERIFY(d->add_i2c_bus(1));
+        QVERIFY(!d->add_i2c_bus(1));
+        QCOMPARE(d->config().buses.size(), std::size_t{2});
+        QCOMPARE(d->config().buses[0].name, std::string("i2c1"));
+        QCOMPARE(d->config().buses[0].controller, 1);
+        QCOMPARE(d->config().buses[0].sda, 8);
+        QCOMPARE(d->config().buses[1].name, std::string("i2c0"));
+        QCOMPARE(d->config().buses[1].controller, 0);
+        QVERIFY(d->config().buses[1].sda != 8);
+        // the first bus to I2C0 in its card: swapped with the other, the names follow
+        QList<QComboBox *> ctl;
+        QTRY_VERIFY((ctl = d->findChildren<QComboBox *>(QStringLiteral("i2c_controller"))).size() ==
+                    2);
+        const int i0 = ctl[0]->findData(1);
+        QVERIFY(ctl[0]->itemText(i0).contains(QStringLiteral("swap with")));
+        ctl[0]->setCurrentIndex(i0);
+        Q_EMIT ctl[0]->activated(i0);
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses[0].controller, 0);
+        QCOMPARE(d->config().buses[0].name, std::string("i2c0"));
+        QCOMPARE(d->config().buses[1].controller, 1);
+        QCOMPARE(d->config().buses[1].name, std::string("i2c1"));
+        QVERIFY(esp32::problems(d->config()).empty());
         d->select_pin(4);
         // the link to UART0: GPIO 19 is free to pick, 43 is the link
         QComboBox *link = nullptr;
@@ -179,7 +216,7 @@ private Q_SLOTS:
         QVERIFY(esp32::problems(d->config()).empty());
         d->close_back(true);
         w->poll();
-        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{1}); // led
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{1});  // led
         QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{1}); // touch4
     }
 
@@ -309,9 +346,10 @@ private Q_SLOTS:
         QCOMPARE(d->config().pins.size(), std::size_t{2});
         QCOMPARE(d->config().pins[1].mode, esp32::Mode::Adc);
 
-        // an I2C bus with a sensor
+        // an I2C bus with a sensor: "+ bus" asks which controller, I2C0 (Wire) here
         QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
-        button(QStringLiteral("+ bus"))->click();
+        QVERIFY(button(QStringLiteral("+ bus"))->menu());
+        button(QStringLiteral("+ bus"))->menu()->actions()[0]->trigger();
         QApplication::processEvents();
         QTRY_VERIFY(button(QStringLiteral("+ sensor")) != nullptr);
         button(QStringLiteral("+ sensor"))->click();
@@ -399,7 +437,7 @@ private Q_SLOTS:
         QApplication::processEvents();
         d->edit([](esp32::Config &c) { c.buses[0].max_speed = 2500; }, false);
         QApplication::processEvents();
-        button(QStringLiteral("+ bus"))->click();
+        QVERIFY(d->add_i2c_bus(1)); // "+ bus", I2C0
         QApplication::processEvents();
         button(QStringLiteral("+ sensor"))->click();
         QApplication::processEvents();

@@ -1262,13 +1262,13 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
                                                       "0 … 1 is 0 … 3.3 V",
                                                       "the reading at its rate; lower when touched",
                                                       "the angle 0 … 180°"};
-    auto *hint = new QLabel(
-        QStringLiteral("The node gets %1%2.")
-            .arg(QLatin1String(what),
-                 pin->mode == Mode::Touch && b->touch_rises
-                     ? QStringLiteral("the reading at its rate; higher when touched")
-                     : QLatin1String(says[static_cast<std::size_t>(pin->mode)])),
-        host);
+    auto *hint =
+        new QLabel(QStringLiteral("The node gets %1%2.")
+                       .arg(QLatin1String(what),
+                            pin->mode == Mode::Touch && b->touch_rises
+                                ? QStringLiteral("the reading at its rate; higher when touched")
+                                : QLatin1String(says[static_cast<std::size_t>(pin->mode)])),
+                   host);
     hint->setObjectName(QStringLiteral("fwweak"));
     hint->setWordWrap(true);
     lay->addWidget(hint);
@@ -1321,16 +1321,19 @@ void FirmwareDesigner::add_upload(QVBoxLayout *lay)
 
 bool FirmwareDesigner::add_i2c_bus(int controller)
 {
+    const esp32::Board *b = esp32::board(cfg_.board);
     const auto p = esp32::i2c_pins_for(cfg_, controller);
-    if (!p || std::ranges::any_of(cfg_.buses, [&](const esp32::BusConfig &o) {
-            return o.kind == "i2c" && esp32::i2c_controller_of(cfg_, o) == controller;
-        }))
+    const std::vector<int> now = esp32::i2c_controllers(cfg_);
+    if (!b || !p || std::ranges::contains(now, controller) ||
+        std::ranges::count(cfg_.buses, std::string("i2c"), &esp32::BusConfig::kind) >= b->i2c_buses)
         return false;
     edit([&](esp32::Config &c) {
         esp32::BusConfig bus;
-        bus.name = "i2c" + std::to_string(controller);
+        bus.name = QString::fromStdString(b->i2c_name(controller)).toLower().toStdString();
         bus.sda = p->first;
         bus.scl = p->second;
+        if (b->i2c.empty()) // the ESP32: named (an STM32's pins say it)
+            bus.controller = controller - 1;
         c.buses.push_back(bus);
     });
     return true;
@@ -1352,59 +1355,49 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         return std::ranges::count(c.buses, std::string("i2c"), &esp32::BusConfig::kind);
     };
     add->setEnabled(i2c_count(cfg_) < b->i2c_buses);
-    // the controller a bus is on, and the one each bus has (an STM32's: fixed pins each)
-    const auto taken_by = [this](int ctl, std::size_t except) -> const esp32::BusConfig * {
+    // the controllers: an STM32's with their pins, the ESP32's (any pins) as Wire and Wire1
+    const std::vector<int> on = esp32::i2c_controllers(cfg_);
+    const auto taken_by = [this, &on](int ctl, std::size_t except) -> const esp32::BusConfig * {
         for (std::size_t i = 0; i < cfg_.buses.size(); ++i)
-            if (i != except && cfg_.buses[i].kind == "i2c" &&
-                esp32::i2c_controller_of(cfg_, cfg_.buses[i]) == ctl)
+            if (i != except && on[i] == ctl)
                 return &cfg_.buses[i];
         return nullptr;
     };
-    const auto controller_title = [b](const esp32::I2cPins &ctl) {
-        QStringList sda, scl;
-        for (const int g : ctl.sda)
-            sda << q(b->pin_name(g));
-        for (const int g : ctl.scl)
-            scl << q(b->pin_name(g));
-        return QStringLiteral("I2C%1 — SDA %2, SCL %3")
-            .arg(ctl.controller)
-            .arg(sda.join(QLatin1Char('/')), scl.join(QLatin1Char('/')));
-    };
-    if (!b->i2c.empty()) {
-        // an STM32: which controller the new bus is on; those with a bus or no free pins greyed
-        auto *menu = new QMenu(add);
+    std::vector<std::pair<int, QString>> controllers;
+    if (b->i2c.empty())
+        for (int k = 1; k <= b->i2c_buses; ++k)
+            controllers.emplace_back(
+                k, QStringLiteral("%1 (%2) — any pins")
+                       .arg(q(b->i2c_name(k)),
+                            k == 1 ? QStringLiteral("Wire") : QStringLiteral("Wire%1").arg(k - 1)));
+    else
         for (const esp32::I2cPins &ctl : b->i2c) {
-            QAction *a = menu->addAction(controller_title(ctl));
-            a->setData(ctl.controller);
-            const esp32::BusConfig *other = taken_by(ctl.controller, cfg_.buses.size());
-            const auto pins = esp32::i2c_pins_for(cfg_, ctl.controller);
-            a->setEnabled(!other && pins);
-            if (other)
-                a->setToolTip(QStringLiteral("the bus “%1” is on it").arg(q(other->name)));
-            connect(a, &QAction::triggered, this, [this, n = ctl.controller] { add_i2c_bus(n); });
+            QStringList sda, scl;
+            for (const int g : ctl.sda)
+                sda << q(b->pin_name(g));
+            for (const int g : ctl.scl)
+                scl << q(b->pin_name(g));
+            controllers.emplace_back(ctl.controller, QStringLiteral("%1 — SDA %2, SCL %3")
+                                                         .arg(q(b->i2c_name(ctl.controller)),
+                                                              sda.join(QLatin1Char('/')),
+                                                              scl.join(QLatin1Char('/'))));
         }
-        menu->setToolTipsVisible(true);
-        add->setMenu(menu);
+    // which controller the new bus is on; those with a bus or no free pins greyed
+    auto *menu = new QMenu(add);
+    for (const auto &[ctl, title] : controllers) {
+        QAction *a = menu->addAction(title);
+        a->setData(ctl);
+        const esp32::BusConfig *other = taken_by(ctl, cfg_.buses.size());
+        const auto pins = esp32::i2c_pins_for(cfg_, ctl);
+        a->setEnabled(!other && pins);
+        if (other)
+            a->setToolTip(QStringLiteral("the bus “%1” is on it").arg(q(other->name)));
+        else if (!pins)
+            a->setToolTip(QStringLiteral("no free pins"));
+        connect(a, &QAction::triggered, this, [this, n = ctl] { add_i2c_bus(n); });
     }
-    connect(add, &QPushButton::clicked, this, [this, i2c_count, b] {
-        if (!b->i2c.empty())
-            return; // the menu
-        edit([i2c_count](esp32::Config &c) {
-            // the first pair of pins nobody uses: the usual ones, then others
-            for (const auto &[sda, scl] : {std::pair{21, 22}, {33, 32}, {18, 19}, {16, 17}}) {
-                if (use_of(&c, sda).pin || use_of(&c, sda).bus || use_of(&c, scl).pin ||
-                    use_of(&c, scl).bus)
-                    continue;
-                esp32::BusConfig bus;
-                const auto n = i2c_count(c);
-                bus.name = n == 0 ? "i2c" : "i2c" + std::to_string(n);
-                bus.sda = sda;
-                bus.scl = scl;
-                c.buses.push_back(bus);
-                return;
-            }
-        });
-    });
+    menu->setToolTipsVisible(true);
+    add->setMenu(menu);
     capr->addWidget(add);
     lay->addLayout(capr);
     if (i2c_count(cfg_) == 0) {
@@ -1468,10 +1461,12 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         row->addWidget(rm);
         cl->addLayout(row);
 
-        // an STM32: the controller, then its pins (a pair of none: every controller's)
+        // the controller, then its pins: an STM32's own (a pair of none: every controller's),
+        // the ESP32's any
         std::vector<int> sda_pins = pins, scl_pins = pins;
-        if (!b->i2c.empty()) {
-            const int now = esp32::i2c_controller_of(cfg_, bus);
+        const int now = on[bi];
+        const bool esp = b->i2c.empty();
+        if (!esp) {
             sda_pins.clear();
             scl_pins.clear();
             for (const esp32::I2cPins &ctl : b->i2c)
@@ -1483,45 +1478,70 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
                 std::ranges::sort(*v);
                 v->erase(std::ranges::unique(*v).begin(), v->end());
             }
-            auto *ctlbox = new QComboBox(card);
-            ctlbox->setObjectName(QStringLiteral("i2c_controller"));
-            if (now == 0)
-                ctlbox->addItem(QStringLiteral("SDA and SCL of two controllers"), 0);
-            for (const esp32::I2cPins &ctl : b->i2c) {
-                ctlbox->addItem(controller_title(ctl), ctl.controller);
-                const esp32::BusConfig *other = taken_by(ctl.controller, bi);
-                const bool free =
-                    esp32::i2c_pins_for(cfg_, ctl.controller, static_cast<int>(bi)).has_value();
-                if (other || !free) { // greyed out, and why
-                    auto *model = qobject_cast<QStandardItemModel *>(ctlbox->model());
-                    if (QStandardItem *item = model ? model->item(ctlbox->count() - 1) : nullptr) {
-                        item->setEnabled(false);
-                        item->setToolTip(
-                            other ? QStringLiteral("the bus “%1” is on it").arg(q(other->name))
-                                  : QStringLiteral("its pins are taken"));
-                    }
+        }
+        auto *ctlbox = new QComboBox(card);
+        ctlbox->setObjectName(QStringLiteral("i2c_controller"));
+        if (now == 0)
+            ctlbox->addItem(esp ? QStringLiteral("no controller left")
+                                : QStringLiteral("SDA and SCL of two controllers"),
+                            0);
+        for (const auto &[ctl, title] : controllers) {
+            const esp32::BusConfig *other = taken_by(ctl, bi);
+            // the ESP32: a controller another bus has is swapped with it
+            ctlbox->addItem(other && esp
+                                ? QStringLiteral("%1 (swap with “%2”)").arg(title, q(other->name))
+                                : title,
+                            ctl);
+            const bool free =
+                esp || esp32::i2c_pins_for(cfg_, ctl, static_cast<int>(bi)).has_value();
+            if ((other && !esp) || !free) { // greyed out, and why
+                auto *model = qobject_cast<QStandardItemModel *>(ctlbox->model());
+                if (QStandardItem *item = model ? model->item(ctlbox->count() - 1) : nullptr) {
+                    item->setEnabled(false);
+                    item->setToolTip(
+                        other ? QStringLiteral("the bus “%1” is on it").arg(q(other->name))
+                              : QStringLiteral("its pins are taken"));
                 }
             }
-            ctlbox->setCurrentIndex(std::max(0, ctlbox->findData(now)));
-            connect(ctlbox, &QComboBox::activated, this, [this, ctlbox, bi](int i) {
-                const int ctl = ctlbox->itemData(i).toInt();
-                edit([&](esp32::Config &c) {
-                    if (bi >= c.buses.size() || ctl == 0)
-                        return;
-                    esp32::BusConfig &bus2 = c.buses[bi];
-                    const auto p = esp32::i2c_pins_for(c, ctl, static_cast<int>(bi));
-                    if (!p)
-                        return;
-                    // a name that was the controller's follows it
-                    const int was = esp32::i2c_controller_of(c, bus2);
-                    if (bus2.name == "i2c" + std::to_string(was))
-                        bus2.name = "i2c" + std::to_string(ctl);
-                    bus2.sda = p->first;
-                    bus2.scl = p->second;
-                });
-            });
-            cl->addWidget(ctlbox);
         }
+        ctlbox->setCurrentIndex(std::max(0, ctlbox->findData(now)));
+        connect(ctlbox, &QComboBox::activated, this, [this, ctlbox, bi, esp, b](int i) {
+            const int ctl = ctlbox->itemData(i).toInt();
+            edit([&](esp32::Config &c) {
+                if (bi >= c.buses.size() || ctl == 0)
+                    return;
+                const std::vector<int> was_on = esp32::i2c_controllers(c);
+                const int was = was_on[bi];
+                if (ctl == was)
+                    return;
+                const auto follows = [b](esp32::BusConfig &which, int from, int to) {
+                    // a name that was the controller's follows it
+                    const auto low = [b](int k) {
+                        return QString::fromStdString(b->i2c_name(k)).toLower().toStdString();
+                    };
+                    if (from > 0 && which.name == low(from))
+                        which.name = low(to);
+                };
+                esp32::BusConfig &bus2 = c.buses[bi];
+                if (esp) {
+                    for (std::size_t k = 0; k < c.buses.size(); ++k)
+                        if (k != bi && was_on[k] == ctl) { // swapped
+                            c.buses[k].controller = was > 0 ? was - 1 : -1;
+                            follows(c.buses[k], ctl, was);
+                        }
+                    follows(bus2, was, ctl);
+                    bus2.controller = ctl - 1;
+                    return;
+                }
+                const auto p = esp32::i2c_pins_for(c, ctl, static_cast<int>(bi));
+                if (!p)
+                    return;
+                follows(bus2, was, ctl);
+                bus2.sda = p->first;
+                bus2.scl = p->second;
+            });
+        });
+        cl->addWidget(ctlbox);
 
         auto *pinrow = new QHBoxLayout;
         const auto pin_box = [&](const std::vector<int> &choices, int value, auto setter) {

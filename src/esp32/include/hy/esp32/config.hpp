@@ -64,6 +64,8 @@ struct BusConfig
     // i2c
     int sda = 21, scl = 22;
     int freq = 400000;
+    int controller = -1; // ESP32: its I2C controller, 0 (Wire) or 1 (Wire1); -1: the next free
+                         // one in config order. (An STM32's comes from its pins.)
     std::vector<DeviceConfig> devices;
     // stepper
     int step = -1, dir = -1;
@@ -149,13 +151,17 @@ struct Channel
 std::vector<Channel> channels(const Config &c);
 /// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
 std::string port_name(const Config &c, const PinConfig &p);
-/// An STM32's I2C controller (1, 2, 3…): the SDA and SCL pins a bus on it gets, free of the
-/// config's other pins and buses (`except_bus`: the bus being moved, its own pins count as free);
-/// the board's usual pair first. None: the board has no such controller or its pins are taken.
+/// An I2C controller (1-based): the SDA and SCL pins a bus on it gets, free of the config's other
+/// pins and buses (`except_bus`: the bus being moved, its own pins count as free); the board's
+/// usual pair first (an STM32: the controller's pins; an ESP32: any two). None: the board has no
+/// such controller or no pins are free.
 std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
                                                 int except_bus = -1);
-/// The controller a bus is on (Board::i2c_controller of its pins), 0: not a pair of one.
-int i2c_controller_of(const Config &c, const BusConfig &bus);
+/// The controller each I2C bus is on, 1-based (0 for another bus, or an STM32 pair of no
+/// controller): an STM32's from its pins; an ESP32's its `controller`, or the first one no bus
+/// before it has (and none names).
+std::vector<int> i2c_controllers(const Config &c);
+int i2c_controller_of(const Config &c, std::size_t bus);
 
 /// Which way the link goes ("usb", "uart"; "" for a board with one way).
 std::string link_of(const Config &c);

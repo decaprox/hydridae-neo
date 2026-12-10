@@ -476,6 +476,11 @@ int Board::i2c_controller(int sda_pin, int scl_pin) const noexcept
     return 0;
 }
 
+std::string Board::i2c_name(int controller) const
+{
+    return std::format("I2C{}", family == Family::Stm32 ? controller : controller - 1);
+}
+
 const Board *board(std::string_view id) noexcept
 {
     const auto it = std::ranges::find(all_boards, id, &Board::id);

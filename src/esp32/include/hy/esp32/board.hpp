@@ -113,6 +113,9 @@ struct Board
     std::string port_pin(int gpio) const;
     /// The I2C controller of an SDA/SCL pair: 0 when the pair is not one (the ESP32: always 1).
     int i2c_controller(int sda, int scl) const noexcept;
+    /// A controller (1-based, as i2c_controller gives it) for people: the STM32's "I2C1"…, the
+    /// ESP32's "I2C0", "I2C1" (Espressif counts from 0).
+    std::string i2c_name(int controller) const;
 };
 
 /// The boards there are: the ESP32-WROOM-32 module (PlatformIO's generic `esp32dev`), whatever
