@@ -143,7 +143,7 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 332-342 · 1.6k · 15. Тесты редактора
 343-349 · 1.2k · 16. Улучшения относительно Rust
 
-### qt-rewrite/07-python-plugins-devices.md · 229 lines · 42.1k chars · ≈15.0k tok
+### qt-rewrite/07-python-plugins-devices.md · 229 lines · 42.4k chars · ≈15.1k tok
 Python, плагины (C ABI), устройства, камеры и CV
 7-68 · 9.5k · 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
   9-21 · 3.5k · 1.1. Встраивание
@@ -154,9 +154,9 @@ Python, плагины (C ABI), устройства, камеры и CV
   65-68 · 0.3k · 1.6. Тесты
 69-95 · 4.4k · 2. Плагины (`hy::plugin_api`, цель `HY_WITH_PLUGINS`)
 96-104 · 1.1k · 3. Общие правила узлов устройств (ADR-0006)
-105-166 · 17.3k · 4. Устройства
+105-166 · 17.6k · 4. Устройства
   124-138 · 1.1k · 4.1. `ow18b` (OWON OW18B / OW18E / B35T+ / B41T+)
-  139-166 · 10.9k · 4.2. `esp32`, `blackpill` — плата с прошивкой из патча (X-40)
+  139-166 · 11.2k · 4.2. `esp32`, `blackpill` — плата с прошивкой из патча (X-40)
 167-180 · 2.0k · 5. sigrok / DSLogic (`hy::io_sigrok`)
 181-211 · 5.4k · 6. Камеры, `video`, обработка изображений (`hy::cv`)
   183-190 · 1.1k · 6.1. Источник кадров `FrameSource`
@@ -317,4 +317,4 @@ OWON OW18B (BLE мультиметр)
 3357-3728 · ui: bar@3361 button@3373 chart@3391 display@3409 gauge@3421 histogram@3433 knob@3445 led@3464 logic@3476 menu@3488 message@3507 note@3527 number@3535 plot@3554 radio@3566 scope@3585 slider@3597 table@3616 textedit@3628 textlog@3646 toggle@3658 valve@3678 video@3699 xy@3717
 3729-3847 · wave: wave.concat@3733 wave.dt@3752 wave.info@3771 wave.samples@3793 wave.slice@3811 wave.times@3831
 
-total: 28 files · 497.1k chars · ≈178k tok
+total: 28 files · 497.4k chars · ≈178k tok
