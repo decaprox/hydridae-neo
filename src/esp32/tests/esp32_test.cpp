@@ -653,7 +653,7 @@ TEST_CASE("bridge ADC: an HX711-kind chip on DOUT and SCK", "[esp32][hx711]")
 
     const Project p = generate(*c);
     CHECK(p.main_cpp.contains("static hylink::Bridge bridges[] = {"));
-    CHECK(p.main_cpp.contains("{0, 34, 33, 27, 25000, 0, 0, false, false, 0, 0}"));
+    CHECK(p.main_cpp.contains("{0, 34, 33, 27, 25000, 0, 0, false, false, 0, 0, 0, 0}"));
     CHECK(p.main_cpp.contains("case 1: bridges[0].tare_next = true; break; // pressure.tare"));
     CHECK(p.main_cpp.contains("hylink::bridge_begin(bridges[0]); // pressure"));
     CHECK(p.main_cpp.contains("hy_failsafe, bridges, bridges_n};"));

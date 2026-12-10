@@ -264,7 +264,7 @@ Project generate(const Config &c)
                 set_cases.push_back(std::format(
                     "case {}: bridges[{}].tare_next = true; break; // {}", ch.id, k, ch.name));
         }
-        bridges.push_back(std::format("{{{}, {}, {}, {}, {}, 0, 0, false, false, 0, 0}}", ch_value,
+        bridges.push_back(std::format("{{{}, {}, {}, {}, {}, 0, 0, false, false, 0, 0, 0, 0}}", ch_value,
                                       cpin(bus.dout), cpin(bus.sck), bus.pulses,
                                       period_us(bus.rate_hz)));
         setup.push_back(std::format("hylink::bridge_begin(bridges[{}]); // {}", k, bus.name));

@@ -401,14 +401,16 @@ struct Bridge
 {
     uint8_t ch_value;
     uint8_t dout, sck;
-    uint8_t pulses; // 25, 26, 27: what the next reading is of
-    uint32_t period_us;
-    // state
-    uint32_t next_us;
+    uint8_t pulses;     // 25, 26, 27: what the next reading is of
+    uint32_t period_us; // a value this often at most: the mean of the readings since the last
+    // state: every reading is taken as soon as DOUT says it is there
+    uint32_t next_us; // when the next value is due
     int32_t tare;
     bool tare_next; // the next reading becomes 0
     bool primed;    // a reading was made: the chip is on `pulses`'s input
     uint32_t waiting_ms, complained_ms;
+    int64_t sum; // the readings since the last value
+    uint16_t n;
 };
 
 struct Firmware
@@ -1078,10 +1080,7 @@ inline void run_loop(Firmware &fw)
     }
     for (size_t i = 0; i < fw.bridges_n; ++i) {
         Bridge &b = fw.bridges[i];
-        if ((int32_t)(now_us - b.next_us) < 0)
-            continue;
-        if (digitalRead(b.dout) != LOW) { // not ready: soon again
-            b.next_us = now_us + 1000;
+        if (digitalRead(b.dout) != LOW) { // no reading yet: looked at again on the next pass
             if (now_ms - b.waiting_ms > 1000 &&
                 (b.complained_ms == 0 || now_ms - b.complained_ms > 5000)) {
                 b.complained_ms = now_ms | 1;
@@ -1092,19 +1091,33 @@ inline void run_loop(Firmware &fw)
             }
             continue;
         }
-        const int32_t x = bridge_read(b);
+        const int32_t x = bridge_read(b); // every one: the chip keeps only the last
         b.waiting_ms = now_ms;
-        b.next_us = now_us + b.period_us;
         if (!b.primed) { // the first one is of the chip's input at power-up
             b.primed = true;
             b.next_us = now_us;
             continue;
         }
-        if (b.tare_next) {
+        if (b.tare_next) { // this one is 0, and those before it are dropped
             b.tare_next = false;
             b.tare = x;
+            b.sum = 0;
+            b.n = 0;
         }
-        v.sample(b.ch_value, (uint32_t)(x - b.tare));
+        b.sum += x;
+        ++b.n;
+        // due (an eighth of the period early: a value each reading when the rate is the
+        // chip's, though its clock is a little fast or slow); the schedule keeps the average
+        // rate where the chip's is not a multiple of it
+        if ((int32_t)(now_us - (b.next_us - b.period_us / 8)) < 0)
+            continue;
+        const int64_t mean = (b.sum + (b.sum >= 0 ? b.n / 2 : -(int64_t)(b.n / 2))) / b.n;
+        v.sample(b.ch_value, (uint32_t)(int32_t)(mean - b.tare));
+        b.sum = 0;
+        b.n = 0;
+        b.next_us += b.period_us;
+        if ((int32_t)(now_us - b.next_us) >= 0) // fell behind: from now
+            b.next_us = now_us + b.period_us;
     }
     v.flush();
     Frame f(T_FLOATS, serial_write);

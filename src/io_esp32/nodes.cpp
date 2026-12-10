@@ -814,8 +814,9 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
             return "bridge ADC: anything: the next reading becomes 0";
         const esp32::BridgeChip *chip = esp32::bridge_chip(b.chip);
         return std::format(
-            "{} (DOUT {}, SCK {}): {}, (count − {}) × {}{}, {} Hz", chip ? chip->title : b.chip,
-            pn(b.dout), pn(b.sck),
+            "{} (DOUT {}, SCK {}): {}, (count − {}) × {}{}, {} Hz, each the mean of the readings "
+            "since the last",
+            chip ? chip->title : b.chip, pn(b.dout), pn(b.sck),
             chip ? chip->inputs[static_cast<std::size_t>(std::clamp(b.pulses - 25, 0, 2))]
                  : std::string_view("?"),
             b.offset, b.scale, b.unit.empty() ? "" : " " + b.unit, b.rate_hz);

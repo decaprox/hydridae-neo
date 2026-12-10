@@ -84,7 +84,8 @@ struct BusConfig
     double accel = 2000;       // steps/s²; 0: none (full speed at once)
     double rate_hz = 20;       // position reports while it moves
     bool enabled = true;       // at boot
-    // hx711 (rate_hz: how often it is read, the chip's own rate at most)
+    // hx711 (rate_hz: values a second, the chip's rate at most; each the mean of the chip's
+    // readings since the last: every one is read)
     int dout = -1, sck = -1;
     std::string chip = "hx711"; // a BridgeChip id
     int pulses = 25;            // SCK pulses a reading: 25, 26, 27 (the next input: BridgeChip)
