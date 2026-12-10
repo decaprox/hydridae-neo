@@ -197,6 +197,21 @@ TEST_CASE("blackpill: the same node on a Black Pill", "[esp32][blackpill]")
     CHECK(h.engine.ports(o)->inlets[0].name == "led");
 }
 
+TEST_CASE("esp32s3: the same node on an ESP32-S3", "[esp32][s3]")
+{
+    testing::Harness h(registry());
+    NodeDef plain("esp32s3"); // no config: no pin (the LED is an RGB one)
+    const NodeId d = h.engine.add_node(plain);
+    REQUIRE(h.engine.ports(d)->inlets.empty());
+    REQUIRE(h.engine.ports(d)->outlets.size() == 2); // link, reset
+
+    NodeDef touch("esp32s3");
+    touch.attrs["code"] = Value::string(
+        R"({"board":"esp32-s3-devkitc-1","pins":[{"gpio":4,"mode":"touch","name":"pad"}]})");
+    const NodeId t = h.engine.add_node(touch);
+    REQUIRE(h.engine.ports(t)->outlets[0].name == "pad");
+}
+
 TEST_CASE("esp32: hello, values both ways through a pty pair", "[esp32]")
 {
     HY_REQUIRE_PROGRAM(socat, "socat");

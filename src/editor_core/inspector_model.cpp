@@ -171,7 +171,8 @@ std::vector<AttrRow> attr_rows(const protocol::NodeView &n, const NodeDoc *doc)
 {
     const bool note = n.widget && *n.widget == "note";
     const auto own_field = [&](const std::string &name) {
-        return (name == "code" && (has_code(n.ty) || n.ty == "esp32" || n.ty == "blackpill")) ||
+        return (name == "code" &&
+                (has_code(n.ty) || n.ty == "esp32" || n.ty == "esp32s3" || n.ty == "blackpill")) ||
                (note && (name == "text" || name == "tone"));
     };
     std::vector<AttrRow> rows;

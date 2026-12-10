@@ -1,8 +1,8 @@
-// `esp32 <port>`, `blackpill <port>`: an ESP32 (or a Black Pill, STM32F411, on its own USB) on a
-// serial port running a firmware generated from the node's hidden `code` attribute (a JSON config,
-// hy/esp32/config.hpp). The two are one node; the board of the config decides the rest. Inlets are
-// the outputs of the board (out, pwm, dac, servo), outlets its inputs (in, adc, touch, sensor
-// fields), in config order.
+// `esp32 <port>`, `esp32s3 <port>`, `blackpill <port>`: an ESP32, an ESP32-S3 or a Black Pill
+// (STM32F411, on its own USB) on a serial port running a firmware generated from the node's hidden
+// `code` attribute (a JSON config, hy/esp32/config.hpp). They are one node; the board of the
+// config decides the rest. Inlets are the outputs of the board (out, pwm, dac, servo), outlets its
+// inputs (in, adc, touch, sensor fields), in config order.
 //
 // The IO task owns the port and the PlatformIO process: SET frames go out as the patch sends
 // values, VALUES/FLOATS come back; HELLO is repeated until the board answers with INFO, whose hash
@@ -828,7 +828,8 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
     case Mode::Dac:
         return std::format("{}: 0..1 (0..3.3 V)", pn(p.gpio));
     case Mode::Touch:
-        return std::format("{}: touch reading at {} Hz (lower: touched)", pn(p.gpio), p.rate_hz);
+        return std::format("{}: touch reading at {} Hz ({}: touched)", pn(p.gpio), p.rate_hz,
+                           bd && bd->touch_rises ? "higher" : "lower");
     case Mode::Servo:
         return std::format("{}: angle 0..180", pn(p.gpio));
     case Mode::Off:
@@ -855,18 +856,7 @@ void register_nodes(Registry &registry)
     for (const esp32::Board &board : esp32::boards()) {
         const std::string type(board.node);
         registry.add_choices(type, "0", ports);
-        NodeDoc doc(type, "device",
-                    board.family == esp32::Family::Stm32
-                        ? "A Black Pill (STM32F411CE) on its USB port with a firmware made here: "
-                          "a middle click opens the firmware designer (pins as inputs, outputs, "
-                          "ADC, PWM, servo; I2C sensors; stepper drivers) and flashes the board "
-                          "through PlatformIO (DFU: BOOT0 held at reset, or an ST-Link). Inlets "
-                          "are the board's outputs, outlets its inputs and sensor readings."
-                        : "An ESP32 on a serial port with a firmware made here: a middle click "
-                          "opens the firmware designer (pins as inputs, outputs, ADC, PWM, DAC, "
-                          "touch, servo; I2C sensors; stepper drivers) and flashes the board "
-                          "through PlatformIO. Inlets are the board's outputs, outlets its "
-                          "inputs and sensor readings.");
+        NodeDoc doc(type, "device", std::string(board.doc));
         doc.args = "[port]";
         registry.add(
             std::move(doc),

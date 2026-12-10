@@ -118,6 +118,71 @@ class FirmwareDesignerTest : public QObject
     }
 
 private Q_SLOTS:
+    void an_esp32_s3_is_drawn_and_its_link_moves()
+    {
+        auto w = std::make_unique<MainWindow>(Settings{}, false);
+        w->resize(1400, 860);
+        w->show();
+        w->attach(std::make_unique<LoopbackTransport>(hub, engine, 1, protocol::Role::Editor),
+                  "loop");
+        w->poll();
+        w->session()->req(protocol::req::New{});
+        w->poll();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->editor()->add_object("esp32s3 /dev/ttyACM0", {80, 80}));
+        w->poll();
+        const editor::Rect r = node_rect(w->session()->snapshot.nodes[0], w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->firmware_designer() && w->firmware_designer()->isVisible());
+        FirmwareDesigner *d = w->firmware_designer();
+        QCOMPARE(d->config().board, std::string("esp32-s3-devkitc-1"));
+        QVERIFY(d->config().pins.empty());
+        // all 36 GPIO pads, the bottom edge's twelve among them
+        for (const int g : {0, 1, 3, 19, 20, 21, 35, 43, 44, 45, 46, 47, 48})
+            QVERIFY2(d->board()->pad_of(g), qPrintable(QString::number(g)));
+        QVERIFY(!d->board()->pad_of(26));
+        // GPIO 19 is the USB link: a click there picks nothing; GPIO 4 can be touch
+        QTest::mouseClick(d->board(), Qt::LeftButton, {},
+                          (*d->board()->pad_of(19) + QPointF(-8, 0)).toPoint());
+        QApplication::processEvents();
+        QVERIFY(d->board()->selected() != 19);
+        d->edit([](esp32::Config &c) {
+            esp32::PinConfig p;
+            p.gpio = 4;
+            p.mode = esp32::Mode::Touch;
+            c.pins.push_back(p);
+            esp32::PinConfig led;
+            led.gpio = 2;
+            led.mode = esp32::Mode::Out;
+            led.name = "led";
+            c.pins.push_back(led);
+        });
+        d->select_pin(4);
+        // the link to UART0: GPIO 19 is free to pick, 43 is the link
+        QComboBox *link = nullptr;
+        QTRY_VERIFY((link = d->findChild<QComboBox *>(QStringLiteral("fwlink"))) != nullptr);
+        const int uart = link->findData(QStringLiteral("uart"));
+        QVERIFY(uart > 0);
+        link->setCurrentIndex(uart);
+        Q_EMIT link->activated(uart);
+        QApplication::processEvents();
+        QCOMPARE(d->config().link, std::string("uart"));
+        QTest::mouseClick(d->board(), Qt::LeftButton, {},
+                          (*d->board()->pad_of(19) + QPointF(-8, 0)).toPoint());
+        QTRY_COMPARE(d->board()->selected(), 19);
+        d->select_pin(4);
+        QApplication::processEvents();
+        QTest::qWait(50);
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w->grab().save(dir + QStringLiteral("/firmware-designer-esp32s3.png"));
+        QVERIFY(esp32::problems(d->config()).empty());
+        d->close_back(true);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{1}); // led
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{1}); // touch4
+    }
+
     void a_black_pill_is_drawn_with_its_pins_and_buses()
     {
         auto w = std::make_unique<MainWindow>(Settings{}, false);

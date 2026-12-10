@@ -1,0 +1,65 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "esp32s3 help",
+    "description": "An ESP32-S3 on its USB port (or UART0) with a firmware made here: a middle click opens the firmware designer (pins as inputs, outputs, ADC, PWM, touch, servo; I2C sensors; stepper drivers) and flashes the board through PlatformIO. Inlets are the board's outputs, outlets its inputs and sensor readings.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "esp32s3",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "print",
+      "args": [
+        "esp32s3.link"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "esp32s3.reset"
+      ],
+      "pos": [
+        180.0,
+        190.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        1,
+        1
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

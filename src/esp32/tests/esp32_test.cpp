@@ -509,3 +509,74 @@ TEST_CASE("Black Pill: the generated project", "[esp32][blackpill][firmware]")
     CHECK(m.contains("pinMode(PB14, INPUT_PULLUP);")); // the home switch
     CHECK(m.contains("{PB8, PB9, hylink::NO_PIN, PB14,"));
 }
+
+// ---------------------------------------------------------------------------- the ESP32-S3
+
+TEST_CASE("ESP32-S3: the board, the link's two ways, problems", "[esp32][s3]")
+{
+    const Board *b = board("esp32-s3-devkitc-1");
+    REQUIRE(b);
+    CHECK(board_of_node("esp32s3") == b);
+    CHECK(b->family == Family::Esp32);
+    CHECK(b->pin_name(48) == "GPIO 48");
+    CHECK(!b->pin(22)); // 22–25 do not exist
+    CHECK(!b->pin(26)); // the flash
+    CHECK(b->pin(11)->adc == 2);
+    CHECK(b->pin(14)->touch == 14);
+    CHECK(!b->pin(25));
+    CHECK(!b->pin(17)->can(Mode::Dac)); // no DAC on the S3
+
+    const Config d = default_config("esp32-s3-devkitc-1");
+    CHECK(d.pins.empty()); // its LED is an RGB one
+    CHECK(problems(d).empty());
+    CHECK(link_of(d) == "usb");
+    CHECK(std::ranges::equal(link_pins(d), std::array{19, 20}));
+    CHECK(!to_json(d).contains("link"));
+    CHECK(link_of(default_config()).empty());
+    CHECK(std::ranges::equal(link_pins(default_config()), std::array{1, 3}));
+
+    auto c = parse_config(R"({"board":"esp32-s3-devkitc-1","pins":[
+        {"gpio":19,"mode":"in"},{"gpio":43,"mode":"out"},{"gpio":4,"mode":"touch"},
+        {"gpio":12,"mode":"adc"},{"gpio":35,"mode":"in"},{"gpio":17,"mode":"dac"},
+        {"gpio":1,"mode":"pwm"},{"gpio":2,"mode":"pwm"},{"gpio":5,"mode":"pwm"},
+        {"gpio":6,"mode":"pwm"},{"gpio":7,"mode":"pwm"},{"gpio":15,"mode":"pwm"},
+        {"gpio":16,"mode":"pwm"},{"gpio":18,"mode":"servo"},{"gpio":21,"mode":"servo"}]})");
+    REQUIRE(c);
+    auto p = problems(*c);
+    const auto has = [&p](std::string_view s) {
+        return std::ranges::any_of(p, [s](const std::string &x) { return x.contains(s); });
+    };
+    CHECK(has("GPIO 19 is reserved (the link to the engine)"));
+    CHECK(!has("GPIO 43"));
+    CHECK(has("GPIO 17 cannot be `dac`"));
+    CHECK(has("9 PWM and servo pins: the ESP32-S3-WROOM-1 has 8 LEDC channels"));
+    CHECK(std::ranges::any_of(warnings(*c), [](const std::string &w) {
+        return w.contains("GPIO 35: used by the octal PSRAM");
+    }));
+    c->link = "uart"; // now UART0 is the link and USB's pins are free
+    p = problems(*c);
+    CHECK(!has("GPIO 19"));
+    CHECK(has("GPIO 43 is reserved (the link to the engine)"));
+    c->link = "wifi";
+    p = problems(*c);
+    CHECK(has("has no link `wifi`"));
+}
+
+TEST_CASE("ESP32-S3: the generated project", "[esp32][s3][firmware]")
+{
+    auto c = parse_config(R"({"board":"esp32-s3-devkitc-1","pins":[
+        {"gpio":4,"mode":"touch"},{"gpio":5,"mode":"adc"},{"gpio":6,"mode":"servo"}],
+      "buses":[{"kind":"i2c","sda":8,"scl":9,"devices":[{"type":"bh1750"}]}]})");
+    REQUIRE(c);
+    REQUIRE(problems(*c).empty());
+    Project p = generate(*c);
+    CHECK(p.platformio_ini.contains("from an `esp32s3` node"));
+    CHECK(p.platformio_ini.contains("board = esp32-s3-devkitc-1"));
+    CHECK(p.platformio_ini.contains("-DARDUINO_USB_CDC_ON_BOOT=1"));
+    CHECK(p.main_cpp.contains("Wire.begin(8, 9, 400000);"));
+    CHECK(p.main_cpp.contains("analogSetPinAttenuation(5, ADC_11db);"));
+    c->link = "uart";
+    p = generate(*c);
+    CHECK(p.platformio_ini.contains("-DARDUINO_USB_CDC_ON_BOOT=0"));
+    CHECK(!generate(default_config()).platformio_ini.contains("CDC_ON_BOOT"));
+}

@@ -183,6 +183,14 @@ const esp32::Board *board_of(const esp32::Config *c)
     return c ? esp32::board(c->board) : &esp32::default_board();
 }
 
+/// A pin the patch can have: on the board, not taken by the link (the S3's depends on the config).
+bool usable(const esp32::Config *c, const esp32::Board *b, int gpio)
+{
+    return b && gpio >= 0 && b->pin(gpio) &&
+           !(c && std::ranges::contains(esp32::link_pins(*c), gpio)) &&
+           !std::ranges::contains(b->reserved, gpio);
+}
+
 bool is_pill(const esp32::Board *b)
 {
     return b && b->family == esp32::Family::Stm32;
@@ -286,7 +294,7 @@ int BoardView::gpio_at(QPointF p) const
         return -1;
     const Geo g = geo();
     for (const Pad &pad : pads()) {
-        if (pad.h.gpio < 0 || !b->pin(pad.h.gpio))
+        if (!usable(cfg_, b, pad.h.gpio))
             continue;
         // the pad, its label inside and the tag outside: one row (a column at the bottom)
         bool hit = false;
@@ -354,15 +362,12 @@ void BoardView::paintEvent(QPaintEvent *)
         p.setFont(f);
         p.setPen(QColor(70, 74, 80));
         const QRectF mid(can.left() + pt * 2.6, can.top(), can.width() - pt * 5.2, can.height());
-        p.drawText(mid.adjusted(0, pt * 3.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-                   QStringLiteral("ESP32-WROOM-32"));
+        p.drawText(mid.adjusted(0, pt * 3.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop, q(b->title));
         f.setBold(false);
         f.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
         p.setFont(f);
-        p.drawText(mid.adjusted(0, pt * 4.3, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-                   QStringLiteral("Espressif · Wi-Fi · BT"));
-        p.drawText(mid.adjusted(0, pt * 5.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-                   QStringLiteral("240 MHz · 4 MB flash"));
+        p.drawText(mid.adjusted(0, pt * 4.3, 0, 0), Qt::AlignHCenter | Qt::AlignTop, q(b->maker));
+        p.drawText(mid.adjusted(0, pt * 5.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop, q(b->specs));
     }
 
     // the pads: castellated, half outside the edge; their names on the can; tags outside
@@ -373,7 +378,7 @@ void BoardView::paintEvent(QPaintEvent *)
     const QFontMetricsF tm(tagf);
     for (const Pad &pad : pads()) {
         const esp32::HeaderPin &h = pad.h;
-        const bool gpio = h.gpio >= 0 && b->pin(h.gpio);
+        const bool gpio = usable(cfg_, b, h.gpio);
         const bool reserved = h.gpio >= 0 && !gpio;
         const Use u = gpio ? use_of(cfg_, h.gpio) : Use{};
         const QColor col = u.pin   ? mode_color(look_, u.pin->mode)
@@ -422,7 +427,7 @@ void BoardView::paintEvent(QPaintEvent *)
         } else if (u.bus) {
             text = q(u.bus->name);
             kind = u.role;
-        } else if (std::ranges::contains(b->link, h.gpio)) {
+        } else if (cfg_ && std::ranges::contains(esp32::link_pins(*cfg_), h.gpio)) {
             kind =
                 pill ? QStringLiteral("USB: link to Hydridae") : QStringLiteral("link to Hydridae");
         } else if (reserved) {
@@ -798,8 +803,7 @@ void FirmwareDesigner::load_from_node()
     auto c = esp32::parse_config(loaded_);
     cfg_ = c ? *c : esp32::default_config(node_board());
     const esp32::Board *b = esp32::board(cfg_.board);
-    title_->setText(b && b->family == esp32::Family::Stm32 ? QStringLiteral("Black Pill firmware")
-                                                           : QStringLiteral("ESP32 firmware"));
+    title_->setText(QStringLiteral("%1 firmware").arg(q(b ? b->name : "ESP32")));
     board_->set_config(&cfg_);
     if (selected_ < 0 && !cfg_.pins.empty())
         selected_ = cfg_.pins.front().gpio;
@@ -1033,7 +1037,7 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
     if (!b)
         return;
     lay->addWidget(caption(host, QStringLiteral("PIN")));
-    if (selected_ < 0 || !b->pin(selected_)) {
+    if (!usable(&cfg_, b, selected_)) {
         auto *l = new QLabel(QStringLiteral("Pick a pin on the board."), host);
         l->setObjectName(QStringLiteral("fwweak"));
         lay->addWidget(l);
@@ -1260,7 +1264,10 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
                                                       "the angle 0 … 180°"};
     auto *hint = new QLabel(
         QStringLiteral("The node gets %1%2.")
-            .arg(QLatin1String(what), QLatin1String(says[static_cast<std::size_t>(pin->mode)])),
+            .arg(QLatin1String(what),
+                 pin->mode == Mode::Touch && b->touch_rises
+                     ? QStringLiteral("the reading at its rate; higher when touched")
+                     : QLatin1String(says[static_cast<std::size_t>(pin->mode)])),
         host);
     hint->setObjectName(QStringLiteral("fwweak"));
     hint->setWordWrap(true);
@@ -1271,7 +1278,25 @@ void FirmwareDesigner::add_upload(QVBoxLayout *lay)
 {
     QWidget *host = side_;
     const esp32::Board *b = esp32::board(cfg_.board);
-    if (!b || b->uploads.size() < 2)
+    if (!b)
+        return;
+    if (b->links.size() > 1) { // the S3: its own USB or UART0; the other's pins are free
+        lay->addWidget(caption(host, QStringLiteral("LINK TO HYDRIDAE")));
+        auto *link = new QComboBox(host);
+        link->setObjectName(QStringLiteral("fwlink"));
+        for (const esp32::Link &l : b->links)
+            link->addItem(q(l.title), q(l.id));
+        link->setCurrentIndex(std::max(0, link->findData(q(esp32::link_of(cfg_)))));
+        connect(link, &QComboBox::activated, this, [this, link](int i) {
+            const std::string id = link->itemData(i).toString().toStdString();
+            edit([&id](esp32::Config &c) {
+                const esp32::Board *bd = esp32::board(c.board);
+                c.link = bd && !bd->links.empty() && bd->links.front().id == id ? "" : id;
+            });
+        });
+        lay->addWidget(link);
+    }
+    if (b->uploads.size() < 2)
         return;
     lay->addWidget(caption(host, QStringLiteral("FLASHING")));
     auto *box = new QComboBox(host);
@@ -1395,7 +1420,7 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
     // the pins a bus can use: both directions (an STM32: those of its controller)
     std::vector<int> pins;
     for (const esp32::PinCaps &c : b->pins)
-        if (c.input && c.output)
+        if (c.input && c.output && usable(&cfg_, b, c.gpio))
             pins.push_back(c.gpio);
 
     for (std::size_t bi = 0; bi < cfg_.buses.size(); ++bi) {
@@ -1673,8 +1698,8 @@ void FirmwareDesigner::add_steppers(QVBoxLayout *lay)
             std::vector<int> free;
             for (const esp32::PinCaps &pc : b->pins) {
                 const Use u = use_of(&c, pc.gpio);
-                if (pc.output && !pc.strapping && !u.pin && !u.bus &&
-                    !std::ranges::contains(b->reserved, pc.gpio))
+                if (pc.output && !pc.strapping && !pc.caution && !u.pin && !u.bus &&
+                    usable(&c, b, pc.gpio))
                     free.push_back(pc.gpio);
             }
             if (free.size() < 2)
@@ -1705,7 +1730,7 @@ void FirmwareDesigner::add_steppers(QVBoxLayout *lay)
 
     std::vector<int> outs, ins;
     for (const esp32::PinCaps &c : b->pins) {
-        if (std::ranges::contains(b->reserved, c.gpio))
+        if (!usable(&cfg_, b, c.gpio))
             continue;
         if (c.output)
             outs.push_back(c.gpio);

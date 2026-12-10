@@ -106,6 +106,112 @@ constexpr std::array<int, 8> esp32_reserved{1, 3, 6, 7, 8, 9, 10, 11};
 
 constexpr std::array<int, 2> esp32_link{1, 3};
 
+// ESP32-S3 (WROOM-1): ESP32-S3 datasheet §2 (pins, strapping, ADC, touch) and the WROOM-1
+// datasheet's pin layout. GPIO 26–32 carry the flash and are not on the module's pads; 35–37 the
+// octal PSRAM of the …R8 modules. The link: GPIO 19/20 (USB) or 43/44 (UART0), as chosen.
+constexpr PinCaps S3(int gpio, int adc, int touch, bool strap, std::string_view note,
+                     bool caution = false)
+{
+    PinCaps c{gpio, true, true, true, adc, false, touch, strap, note};
+    c.caution = caution;
+    return c;
+}
+
+constexpr std::array<PinCaps, 36> s3_pins{{
+    S3(0, 0, -1, true, "boot button: must be high at reset"),
+    S3(1, 1, 1, false, ""),
+    S3(2, 1, 2, false, ""),
+    S3(3, 1, 3, true, "JTAG source: sampled at reset (leave it floating)"),
+    S3(4, 1, 4, false, ""),
+    S3(5, 1, 5, false, ""),
+    S3(6, 1, 6, false, ""),
+    S3(7, 1, 7, false, ""),
+    S3(8, 1, 8, false, "I2C SDA by default"),
+    S3(9, 1, 9, false, "I2C SCL by default"),
+    S3(10, 1, 10, false, ""),
+    S3(11, 2, 11, false, ""),
+    S3(12, 2, 12, false, ""),
+    S3(13, 2, 13, false, ""),
+    S3(14, 2, 14, false, ""),
+    S3(15, 2, -1, false, "32 kHz crystal (XTAL_32K_P) if one is fitted"),
+    S3(16, 2, -1, false, "32 kHz crystal (XTAL_32K_N) if one is fitted"),
+    S3(17, 2, -1, false, ""),
+    S3(18, 2, -1, false, ""),
+    S3(19, 2, -1, false, "USB D−"),
+    S3(20, 2, -1, false, "USB D+"),
+    S3(21, 0, -1, false, ""),
+    S3(35, 0, -1, false, "used by the octal PSRAM of N8R8/N16R8 modules", true),
+    S3(36, 0, -1, false, "used by the octal PSRAM of N8R8/N16R8 modules", true),
+    S3(37, 0, -1, false, "used by the octal PSRAM of N8R8/N16R8 modules", true),
+    S3(38, 0, -1, false, "the RGB LED of a DevKitC-1 v1.1"),
+    S3(39, 0, -1, false, "JTAG MTCK"),
+    S3(40, 0, -1, false, "JTAG MTDO"),
+    S3(41, 0, -1, false, "JTAG MTDI"),
+    S3(42, 0, -1, false, "JTAG MTMS"),
+    S3(43, 0, -1, false, "UART0 TX"),
+    S3(44, 0, -1, false, "UART0 RX"),
+    S3(45, 0, -1, true, "flash voltage: keep low at reset"),
+    S3(46, 0, -1, true, "boot mode, ROM log: keep low at reset"),
+    S3(47, 0, -1, false, ""),
+    S3(48, 0, -1, false, "the RGB LED of a DevKitC-1 v1.0 (WS2812)"),
+}};
+
+// The ESP32-S3-WROOM-1: 41 pads, antenna at the top; 1–14 down the left side, 15–26 along the
+// bottom, 27–40 up the right side (41: the ground pad under it).
+constexpr std::array<HeaderPin, 14> s3_left{{
+    {-1, "GND"},
+    {-1, "3V3"},
+    {-1, "EN"},
+    {4, "IO4"},
+    {5, "IO5"},
+    {6, "IO6"},
+    {7, "IO7"},
+    {15, "IO15"},
+    {16, "IO16"},
+    {17, "IO17"},
+    {18, "IO18"},
+    {8, "IO8"},
+    {19, "IO19"},
+    {20, "IO20"},
+}};
+constexpr std::array<HeaderPin, 12> s3_bottom{{
+    {3, "IO3"},
+    {46, "IO46"},
+    {9, "IO9"},
+    {10, "IO10"},
+    {11, "IO11"},
+    {12, "IO12"},
+    {13, "IO13"},
+    {14, "IO14"},
+    {21, "IO21"},
+    {47, "IO47"},
+    {48, "IO48"},
+    {45, "IO45"},
+}};
+constexpr std::array<HeaderPin, 14> s3_right{{
+    {-1, "GND"},
+    {1, "IO1"},
+    {2, "IO2"},
+    {43, "TXD0"},
+    {44, "RXD0"},
+    {42, "IO42"},
+    {41, "IO41"},
+    {40, "IO40"},
+    {39, "IO39"},
+    {38, "IO38"},
+    {37, "IO37"},
+    {36, "IO36"},
+    {35, "IO35"},
+    {0, "IO0"},
+}};
+constexpr std::array<int, 7> s3_reserved{26, 27, 28, 29, 30, 31, 32};
+constexpr std::array<int, 2> s3_usb{19, 20};
+constexpr std::array<int, 2> s3_uart{43, 44};
+const std::array<Link, 2> s3_links{{
+    {"usb", "the chip's own USB (GPIO 19/20)", s3_usb},
+    {"uart", "UART0 through the board's USB chip (GPIO 43/44)", s3_uart},
+}};
+
 // WeAct Black Pill V2/V3 with an STM32F411CEU6 (UFQFPN48): RM0383, the datasheet's alternate
 // function table and STM32duino's PinMap_TIM / PinMap_I2C for the F411CE. A pin is 16 × port +
 // bit. PA11/PA12 are the USB the link runs on; PA13/PA14 (SWD) are not on the long headers.
@@ -197,7 +303,7 @@ const std::array<I2cPins, 3> blackpill_i2c{{
 // dfu: the ROM's boot loader over USB (BOOT0 held at reset); stlink: an ST-Link on SWD
 constexpr std::array<std::string_view, 2> blackpill_uploads{"dfu", "stlink"};
 
-const std::array<Board, 2> all_boards{{
+const std::array<Board, 3> all_boards{{
     Board{.id = "esp32dev",
           .title = "ESP32-WROOM-32",
           .node = "esp32",
@@ -215,7 +321,43 @@ const std::array<Board, 2> all_boards{{
           .i2c_buses = 2,
           .i2c = {},
           .pwm_channels = 16,
-          .uploads = {}},
+          .uploads = {},
+          .links = {},
+          .name = "ESP32",
+          .maker = "Espressif · Wi-Fi · BT",
+          .specs = "240 MHz · 4 MB flash",
+          .doc = "An ESP32 on a serial port with a firmware made here: a middle click opens the "
+                 "firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C "
+                 "sensors; stepper drivers) and flashes the board through PlatformIO. Inlets are "
+                 "the board's outputs, outlets its inputs and sensor readings.",
+          .touch_rises = false},
+    Board{.id = "esp32-s3-devkitc-1",
+          .title = "ESP32-S3-WROOM-1",
+          .node = "esp32s3",
+          .family = Family::Esp32,
+          .pins = s3_pins,
+          .left = s3_left,
+          .right = s3_right,
+          .bottom = s3_bottom,
+          .sda = 8,
+          .scl = 9,
+          .reserved = s3_reserved,
+          .link = {},
+          .led = -1, // an RGB LED (WS2812), not a pin to drive
+          .led_low = false,
+          .i2c_buses = 2,
+          .i2c = {},
+          .pwm_channels = 8,
+          .uploads = {},
+          .links = s3_links,
+          .name = "ESP32-S3",
+          .maker = "Espressif · Wi-Fi · BLE 5",
+          .specs = "240 MHz · 2 cores · 8 MB flash",
+          .doc = "An ESP32-S3 on its USB port (or UART0) with a firmware made here: a middle "
+                 "click opens the firmware designer (pins as inputs, outputs, ADC, PWM, touch, "
+                 "servo; I2C sensors; stepper drivers) and flashes the board through PlatformIO. "
+                 "Inlets are the board's outputs, outlets its inputs and sensor readings.",
+          .touch_rises = true},
     Board{.id = "blackpill_f411ce",
           .title = "Black Pill STM32F411CE",
           .node = "blackpill",
@@ -233,7 +375,17 @@ const std::array<Board, 2> all_boards{{
           .i2c_buses = 3,
           .i2c = blackpill_i2c,
           .pwm_channels = 0,
-          .uploads = blackpill_uploads},
+          .uploads = blackpill_uploads,
+          .links = {},
+          .name = "Black Pill",
+          .maker = "WeAct",
+          .specs = "100 MHz · 512 KB flash",
+          .doc = "A Black Pill (STM32F411CE) on its USB port with a firmware made here: a middle "
+                 "click opens the firmware designer (pins as inputs, outputs, ADC, PWM, servo; I2C "
+                 "sensors; stepper drivers) and flashes the board through PlatformIO (DFU: BOOT0 "
+                 "held at reset, or an ST-Link). Inlets are the board's outputs, outlets its "
+                 "inputs and sensor readings.",
+          .touch_rises = false},
 }};
 
 } // namespace

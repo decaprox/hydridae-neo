@@ -92,6 +92,7 @@ struct Config
     /// 0: off.
     std::uint32_t failsafe_ms = 2000;
     std::string upload; // how it is flashed (Board::uploads); empty: the board's default
+    std::string link;   // which way the link goes (Board::links); empty: the board's default
     std::vector<PinConfig> pins;
     std::vector<BusConfig> buses;
     friend bool operator==(const Config &, const Config &) = default;
@@ -155,6 +156,11 @@ std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
                                                 int except_bus = -1);
 /// The controller a bus is on (Board::i2c_controller of its pins), 0: not a pair of one.
 int i2c_controller_of(const Config &c, const BusConfig &bus);
+
+/// Which way the link goes ("usb", "uart"; "" for a board with one way).
+std::string link_of(const Config &c);
+/// The pins the link takes (with the board's way of it): not for the patch.
+std::span<const int> link_pins(const Config &c);
 
 /// How a board is flashed: the config's choice or the board's default ("" for the ESP32).
 std::string upload_of(const Config &c);

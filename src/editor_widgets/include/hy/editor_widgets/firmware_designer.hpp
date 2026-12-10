@@ -1,9 +1,9 @@
-// The firmware designer of an `esp32` or `blackpill` node (a middle click on it, or the inspector's
-// button): over the main window like the large code editor. On the left the board, drawn, with each
-// pad's port as a coloured tag; a click picks a pin. On the right what the picked pin does (input,
-// output, ADC, PWM, DAC, touch, servo and their settings) and the I2C buses with their sensors.
-// Below: what is wrong with the firmware, and PlatformIO's progress and output when it builds or
-// flashes.
+// The firmware designer of an `esp32`, `esp32s3` or `blackpill` node (a middle click on it, or the
+// inspector's button): over the main window like the large code editor. On the left the board,
+// drawn, with each pad's port as a coloured tag; a click picks a pin. On the right what the picked
+// pin does (input, output, ADC, PWM, DAC, touch, servo and their settings) and the I2C buses with
+// their sensors. Below: what is wrong with the firmware, and PlatformIO's progress and output when
+// it builds or flashes.
 //
 // Edits stay here until they are applied: Esc, a click outside or "Done" apply them (the node is
 // made again with the new ports); Build and Flash apply first. "Revert" goes back to the node's.
@@ -34,8 +34,8 @@ class Editor;
 
 namespace hy::editor_widgets {
 
-/// The board, drawn: the ESP32-WROOM-32 module with its pads on three sides, or the Black Pill
-/// with its two headers; each pad's tag; a click picks a pin.
+/// The board, drawn: an ESP32 module (WROOM-32, S3-WROOM-1) with its pads on three sides, or the
+/// Black Pill with its two headers; each pad's tag; a click picks a pin.
 class BoardView : public QWidget
 {
     Q_OBJECT
@@ -132,7 +132,7 @@ private:
     void add_pin_editor(QVBoxLayout *lay);
     void add_buses(QVBoxLayout *lay);
     void add_steppers(QVBoxLayout *lay);
-    void add_upload(QVBoxLayout *lay); // a board flashed more than one way: which
+    void add_upload(QVBoxLayout *lay); // the link and the flashing, where a board has choices
     esp32::PinConfig *selected_pin();
 
     editor::Editor *ed_ = nullptr;

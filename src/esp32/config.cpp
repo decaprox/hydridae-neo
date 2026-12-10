@@ -160,6 +160,8 @@ Config default_config(std::string_view board_id)
         b = &default_board();
     c.board = b->id;
     PinConfig led;
+    if (b->led < 0) // no LED a pin drives
+        return c;
     led.gpio = b->led;
     led.mode = Mode::Out;
     led.name = "led";
@@ -179,6 +181,7 @@ std::expected<Config, std::string> parse_config(std::string_view text)
         c.baud = get_or<std::uint32_t>(j, "baud", 921600);
         c.failsafe_ms = get_or<std::uint32_t>(j, "failsafe", 2000);
         c.upload = get_or<std::string>(j, "upload", "");
+        c.link = get_or<std::string>(j, "link", "");
         if (const auto it = j.find("pins"); it != j.end() && it->is_array())
             for (const json &p : *it) {
                 auto pin = parse_pin(p);
@@ -239,6 +242,8 @@ std::string to_json(const Config &c)
               {"buses", json::array()}};
     if (!c.upload.empty()) // only when chosen: an ESP32's config (and its hash) stays as it was
         j["upload"] = c.upload;
+    if (!c.link.empty())
+        j["link"] = c.link;
     for (const PinConfig &p : c.pins)
         j["pins"].push_back(pin_json(p));
     for (const BusConfig &b : c.buses) {
@@ -291,17 +296,21 @@ std::vector<std::string> problems(const Config &c)
         out.push_back(std::format("baud {} is out of 9600..2000000", c.baud));
     if (!c.upload.empty() && !std::ranges::contains(b->uploads, std::string_view(c.upload)))
         out.push_back(std::format("the {} is not flashed by `{}`", b->title, c.upload));
+    if (!c.link.empty() &&
+        std::ranges::find(b->links, std::string_view(c.link), &Link::id) == b->links.end())
+        out.push_back(std::format("the {} has no link `{}`", b->title, c.link));
     const auto pn = [b](int gpio) { return b->pin_name(gpio); };
+    const std::span<const int> link = link_pins(c);
     if (c.failsafe_ms != 0 && (c.failsafe_ms < 1000 || c.failsafe_ms > 60000))
         out.push_back(std::format(
             "failsafe {} ms is out of 1000..60000 (the engine pings every 500 ms; 0: off)",
             c.failsafe_ms));
     std::map<int, std::string> used; // gpio -> by what
     const auto take = [&](int gpio, const std::string &what) {
-        if (std::ranges::contains(b->reserved, gpio)) {
-            out.push_back(std::format(
-                "{}: {} is reserved ({})", what, pn(gpio),
-                std::ranges::contains(b->link, gpio) ? "the link to the engine" : "the flash"));
+        if (std::ranges::contains(b->reserved, gpio) || std::ranges::contains(link, gpio)) {
+            out.push_back(std::format("{}: {} is reserved ({})", what, pn(gpio),
+                                      std::ranges::contains(link, gpio) ? "the link to the engine"
+                                                                        : "the flash"));
             return false;
         }
         if (!b->pin(gpio)) {
@@ -459,6 +468,8 @@ std::vector<std::string> warnings(const Config &c)
         if (caps->strapping)
             out.push_back(
                 std::format("{} is a strapping pin: {}", b->pin_name(p.gpio), caps->note));
+        else if (caps->caution)
+            out.push_back(std::format("{}: {}", b->pin_name(p.gpio), caps->note));
     }
     return out;
 }
@@ -512,6 +523,26 @@ int i2c_controller_of(const Config &c, const BusConfig &bus)
 {
     const Board *b = board(c.board);
     return b ? b->i2c_controller(bus.sda, bus.scl) : 0;
+}
+
+std::string link_of(const Config &c)
+{
+    if (!c.link.empty())
+        return c.link;
+    const Board *b = board(c.board);
+    return b && !b->links.empty() ? std::string(b->links.front().id) : std::string();
+}
+
+std::span<const int> link_pins(const Config &c)
+{
+    const Board *b = board(c.board);
+    if (!b)
+        return {};
+    if (b->links.empty())
+        return b->link;
+    const std::string id = link_of(c);
+    const auto it = std::ranges::find(b->links, std::string_view(id), &Link::id);
+    return it == b->links.end() ? b->links.front().pins : it->pins;
 }
 
 std::string upload_of(const Config &c)

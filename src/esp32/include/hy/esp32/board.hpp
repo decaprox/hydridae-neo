@@ -1,5 +1,6 @@
 // The boards a firmware made in the patch can be built for: the ESP32-WROOM-32 module (the `esp32`
-// node) and the WeAct Black Pill, STM32F411CE (the `blackpill` node). What each pin can do and
+// node), the ESP32-S3-WROOM-1 module (`esp32s3`) and the WeAct Black Pill, STM32F411CE
+// (`blackpill`). What each pin can do and
 // where its pad is (for the firmware designer's picture). Qt-free.
 //
 // A pin is an int: the ESP32's GPIO number; on an STM32 16 × port + bit (PA0 0, PB0 16, PC13 45).
@@ -44,6 +45,7 @@ struct PinCaps
     // The timer its PWM is on: -1 any (the ESP32's LEDC), 0 none, n: TIMn (STM32: the core's first
     // in its pin map) with the channel. The channels of one timer share its frequency.
     int timer = -1, channel = 0;
+    bool caution = false; // the note is a warning when the pin is used (not a strapping pin)
 
     bool can(Mode m) const noexcept;
 };
@@ -68,6 +70,15 @@ struct I2cPins
     std::span<const int> sda, scl;
 };
 
+/// One way the link to the engine can go, where a board has more than one (the S3: its own USB or
+/// UART0 through the board's USB chip): the pins it takes.
+struct Link
+{
+    std::string_view id;    // "usb", "uart"
+    std::string_view title; // for the designer
+    std::span<const int> pins;
+};
+
 struct Board
 {
     std::string_view id;    // the PlatformIO board id: "esp32dev"
@@ -86,6 +97,12 @@ struct Board
     std::span<const I2cPins> i2c;              // empty: any pins
     int pwm_channels = 16;                     // ESP32: LEDC channels; STM32: by timers (PinCaps)
     std::span<const std::string_view> uploads; // how it is flashed, the default first; empty: one
+    std::span<const Link> links; // the ways of the link, the default first; empty: `link` only
+    std::string_view name;       // short, for people: "ESP32", "ESP32-S3", "Black Pill"
+    std::string_view maker;      // the designer's lines on the module: "Espressif · Wi-Fi · BT"
+    std::string_view specs;      // "240 MHz · 4 MB flash"
+    std::string_view doc;        // the node's
+    bool touch_rises = false;    // a touch raises the reading (the S3), not lowers it
 
     const PinCaps *pin(int gpio) const noexcept;
     /// For people: "GPIO 23", "PA0".
