@@ -147,6 +147,8 @@ QString caps_text(const esp32::PinCaps &c, std::string_view label)
         parts << QStringLiteral("DAC");
     if (c.touch >= 0)
         parts << QStringLiteral("touch T%1").arg(c.touch);
+    if (c.timer > 0)
+        parts << QStringLiteral("PWM TIM%1 CH%2").arg(c.timer).arg(c.channel);
     if (!c.note.empty())
         parts << q(c.note);
     return parts.join(QStringLiteral(" · "));
@@ -172,6 +174,20 @@ QLabel *caption(QWidget *parent, const QString &text)
 
 // ============================================================================ BoardView
 
+namespace {
+
+const esp32::Board *board_of(const esp32::Config *c)
+{
+    return c ? esp32::board(c->board) : &esp32::default_board();
+}
+
+bool is_pill(const esp32::Board *b)
+{
+    return b && b->family == esp32::Family::Stm32;
+}
+
+} // namespace
+
 BoardView::BoardView(QWidget *parent)
     : QWidget(parent)
 {
@@ -193,6 +209,22 @@ void BoardView::set_selected(int gpio)
 
 BoardView::Geo BoardView::geo() const
 {
+    if (is_pill(board_of(cfg_))) {
+        // the Black Pill is 53 × 21 mm (21 × 8.2 pitches of 2.54 mm): drawn wider, so that the
+        // names of the pins clear the parts between the headers; tags go out of the long sides
+        const float side_tags = 155, bottom_tags = 70;
+        const float pitch =
+            std::clamp(std::min((static_cast<float>(height()) - 30.0f - bottom_tags) / 24.6f,
+                                (static_cast<float>(width()) - 2 * side_tags) / 11.0f),
+                       12.0f, 30.0f);
+        const float w = pitch * 11.0f, h = pitch * 24.0f;
+        Geo g;
+        g.pitch = pitch;
+        g.pad = pitch * 0.34f;
+        g.board = QRectF((width() - static_cast<double>(w)) / 2.0,
+                         (height() - static_cast<double>(h) - bottom_tags) / 2.0 + 20, w, h);
+        return g;
+    }
     // the WROOM-32 is 18 × 25.5 mm (14.2 × 20 pitches of 1.27 mm), drawn a little longer so that
     // the names of the bottom pads clear those of the sides; tags go out of three sides
     const float side_tags = 155, bottom_tags = 125;
@@ -212,25 +244,28 @@ BoardView::Geo BoardView::geo() const
 std::vector<BoardView::Pad> BoardView::pads() const
 {
     std::vector<Pad> out;
-    const esp32::Board *b = esp32::board(cfg_ ? cfg_->board : "esp32dev");
+    const esp32::Board *b = board_of(cfg_);
     if (!b)
         return out;
     const Geo g = geo();
     const QRectF &m = g.board;
+    const bool pill = is_pill(b);
+    // the module's pads are on its edge; the pill's headers a little inside
+    const double inset = pill ? g.pitch * 0.9 : 0, first = pill ? 1.5 : 5.6;
     for (int side = 0; side < 2; ++side) {
         const auto &list = side ? b->right : b->left;
         for (std::size_t i = 0; i < list.size(); ++i)
             out.push_back({list[i],
-                           QPointF(side ? m.right() : m.left(),
-                                   m.top() + g.pitch * (5.6 + static_cast<double>(i))),
+                           QPointF(side ? m.right() - inset : m.left() + inset,
+                                   m.top() + g.pitch * (first + static_cast<double>(i))),
                            side});
     }
     const double n = static_cast<double>(b->bottom.size());
     for (std::size_t i = 0; i < b->bottom.size(); ++i)
-        out.push_back(
-            {b->bottom[i],
-             QPointF(m.center().x() + g.pitch * (static_cast<double>(i) - (n - 1) / 2), m.bottom()),
-             2});
+        out.push_back({b->bottom[i],
+                       QPointF(m.center().x() + g.pitch * (static_cast<double>(i) - (n - 1) / 2),
+                               m.bottom() - inset),
+                       2});
     return out;
 }
 
@@ -244,7 +279,7 @@ std::optional<QPointF> BoardView::pad_of(int gpio) const
 
 int BoardView::gpio_at(QPointF p) const
 {
-    const esp32::Board *b = esp32::board(cfg_ ? cfg_->board : "esp32dev");
+    const esp32::Board *b = board_of(cfg_);
     if (!b)
         return -1;
     const Geo g = geo();
@@ -267,62 +302,66 @@ void BoardView::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const esp32::Board *b = esp32::board(cfg_ ? cfg_->board : "esp32dev");
+    const esp32::Board *b = board_of(cfg_);
     if (!b)
         return;
     const Geo g = geo();
     const QRectF m = g.board;
     const double pt = g.pitch;
     const QColor gold(214, 180, 96);
-
-    // the module's PCB: near black, the antenna's meander on its top end
-    const QColor pcb(26, 30, 38);
-    p.setPen(QPen(pcb.lighter(190), 1.2));
-    p.setBrush(pcb);
-    p.drawRoundedRect(m, pt * 0.25, pt * 0.25);
-    {
-        QPainterPath ant;
-        const double y0 = m.top() + pt * 0.9, y1 = m.top() + pt * 3.6;
-        double x = m.left() + pt * 1.6;
-        ant.moveTo(m.left() + pt * 1.6, m.top() + pt * 4.6);
-        ant.lineTo(x, y1);
-        bool up = true;
-        while (x + pt * 1.1 < m.right() - pt * 1.2) {
-            ant.lineTo(x, up ? y0 : y1);
-            x += pt * 1.1;
-            ant.lineTo(x, up ? y0 : y1);
-            up = !up;
+    const bool pill = is_pill(b);
+    if (pill)
+        paint_pill(p);
+    else {
+        // the module's PCB: near black, the antenna's meander on its top end
+        const QColor pcb(26, 30, 38);
+        p.setPen(QPen(pcb.lighter(190), 1.2));
+        p.setBrush(pcb);
+        p.drawRoundedRect(m, pt * 0.25, pt * 0.25);
+        {
+            QPainterPath ant;
+            const double y0 = m.top() + pt * 0.9, y1 = m.top() + pt * 3.6;
+            double x = m.left() + pt * 1.6;
+            ant.moveTo(m.left() + pt * 1.6, m.top() + pt * 4.6);
+            ant.lineTo(x, y1);
+            bool up = true;
+            while (x + pt * 1.1 < m.right() - pt * 1.2) {
+                ant.lineTo(x, up ? y0 : y1);
+                x += pt * 1.1;
+                ant.lineTo(x, up ? y0 : y1);
+                up = !up;
+            }
+            p.setPen(QPen(gold, pt * 0.22, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(ant);
         }
-        p.setPen(QPen(gold, pt * 0.22, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(ant);
-    }
 
-    // the shielding can over the chip and the flash
-    const QRectF can(m.left() + pt * 1.15, m.top() + pt * 5.0, m.width() - pt * 2.3,
-                     m.height() - pt * 5.85);
-    QLinearGradient metal(can.topLeft(), can.bottomRight());
-    metal.setColorAt(0, QColor(226, 229, 233));
-    metal.setColorAt(0.55, QColor(188, 192, 198));
-    metal.setColorAt(1, QColor(160, 164, 170));
-    p.setPen(QPen(QColor(120, 124, 130), 1));
-    p.setBrush(metal);
-    p.drawRoundedRect(can, 2, 2);
-    QFont f = font();
-    f.setPixelSize(std::max(9, static_cast<int>(pt * 0.62)));
-    f.setBold(true);
-    p.setFont(f);
-    p.setPen(QColor(70, 74, 80));
-    const QRectF mid(can.left() + pt * 2.6, can.top(), can.width() - pt * 5.2, can.height());
-    p.drawText(mid.adjusted(0, pt * 3.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-               QStringLiteral("ESP32-WROOM-32"));
-    f.setBold(false);
-    f.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
-    p.setFont(f);
-    p.drawText(mid.adjusted(0, pt * 4.3, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-               QStringLiteral("Espressif · Wi-Fi · BT"));
-    p.drawText(mid.adjusted(0, pt * 5.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-               QStringLiteral("240 MHz · 4 MB flash"));
+        // the shielding can over the chip and the flash
+        const QRectF can(m.left() + pt * 1.15, m.top() + pt * 5.0, m.width() - pt * 2.3,
+                         m.height() - pt * 5.85);
+        QLinearGradient metal(can.topLeft(), can.bottomRight());
+        metal.setColorAt(0, QColor(226, 229, 233));
+        metal.setColorAt(0.55, QColor(188, 192, 198));
+        metal.setColorAt(1, QColor(160, 164, 170));
+        p.setPen(QPen(QColor(120, 124, 130), 1));
+        p.setBrush(metal);
+        p.drawRoundedRect(can, 2, 2);
+        QFont f = font();
+        f.setPixelSize(std::max(9, static_cast<int>(pt * 0.62)));
+        f.setBold(true);
+        p.setFont(f);
+        p.setPen(QColor(70, 74, 80));
+        const QRectF mid(can.left() + pt * 2.6, can.top(), can.width() - pt * 5.2, can.height());
+        p.drawText(mid.adjusted(0, pt * 3.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+                   QStringLiteral("ESP32-WROOM-32"));
+        f.setBold(false);
+        f.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
+        p.setFont(f);
+        p.drawText(mid.adjusted(0, pt * 4.3, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+                   QStringLiteral("Espressif · Wi-Fi · BT"));
+        p.drawText(mid.adjusted(0, pt * 5.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+                   QStringLiteral("240 MHz · 4 MB flash"));
+    }
 
     // the pads: castellated, half outside the edge; their names on the can; tags outside
     QFont small = font();
@@ -361,31 +400,39 @@ void BoardView::paintEvent(QPaintEvent *)
             p.drawRoundedRect(QRectF(-pt * 2.6, -pt * 0.46, pt * 3.1, pt * 0.92), pt * 0.3,
                               pt * 0.3);
         }
-        // the pad: gold, the half hole at the edge; filled with what it does
+        // the pad: gold, the half hole at the edge (the pill: a through hole); filled with what it
+        // does
         p.setPen(Qt::NoPen);
         p.setBrush(gold);
-        p.drawRoundedRect(QRectF(-pt * 0.75, -pt * 0.26, pt * 0.95, pt * 0.52), pt * 0.1, pt * 0.1);
+        if (pill)
+            p.drawEllipse(QPointF(0, 0), g.pad * 1.15, g.pad * 1.15);
+        else
+            p.drawRoundedRect(QRectF(-pt * 0.75, -pt * 0.26, pt * 0.95, pt * 0.52), pt * 0.1,
+                              pt * 0.1);
         p.setBrush(col.isValid() ? col : QColor(40, 40, 40));
         p.drawEllipse(QPointF(0, 0), g.pad * 0.75, g.pad * 0.75);
 
         // the tag outside
         QString text, kind;
         if (u.pin) {
-            text = q(esp32::port_name(*u.pin));
+            text = q(esp32::port_name(*cfg_, *u.pin));
             kind = mode_title(u.pin->mode);
         } else if (u.bus) {
             text = q(u.bus->name);
             kind = u.role;
-        } else if (h.gpio == 1 || h.gpio == 3) {
-            kind = QStringLiteral("link to Hydridae");
+        } else if (std::ranges::contains(b->link, h.gpio)) {
+            kind =
+                pill ? QStringLiteral("USB: link to Hydridae") : QStringLiteral("link to Hydridae");
         } else if (reserved) {
-            kind = QStringLiteral("flash");
+            kind = pill ? QStringLiteral("32 kHz crystal") : QStringLiteral("flash");
         } else if (gpio) {
-            kind = QStringLiteral("GPIO %1").arg(h.gpio);
-        } else if (h.label == "EN") {
+            kind = q(b->pin_name(h.gpio));
+        } else if (h.label == "EN" || h.label == "R") {
             kind = QStringLiteral("reset");
+        } else if (h.label == "VB") {
+            kind = QStringLiteral("battery (RTC)");
         }
-        const double lead = pt * 0.9;
+        const double lead = pill ? pt * 1.6 : pt * 0.9;
         p.setFont(tagf);
         if (mirrored) // text must read left to right: undo the mirror for it
             p.scale(-1, 1);
@@ -412,11 +459,18 @@ void BoardView::paintEvent(QPaintEvent *)
                                       : QRectF(lead, -pt * 0.5, pt * 6, pt);
             p.drawText(r, (mirrored ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, kind);
         }
-        // its name inside, on the module
+        // its name inside, on the module (the pill: white silkscreen next to the hole)
         p.setFont(small);
-        p.setPen(QColor(55, 58, 64, reserved || !gpio ? 150 : 255));
-        const QRectF lab = text_rect(QRectF(-pt * 3.1, -pt * 0.5, pt * 1.85, pt));
-        if (pad.side == 2) // the bottom: the name reads down to the pad, on the can
+        if (pill)
+            p.setPen(QColor(230, 232, 236, reserved || !gpio ? 140 : 235));
+        else
+            p.setPen(QColor(55, 58, 64, reserved || !gpio ? 150 : 255));
+        const QRectF lab = text_rect(pill ? QRectF(-pt * 2.35, -pt * 0.5, pt * 1.6, pt)
+                                          : QRectF(-pt * 3.1, -pt * 0.5, pt * 1.85, pt));
+        if (pad.side == 2 && pill) // the SWD header: the name above the pin
+            p.drawText(QRectF(-pt * 2.0, -pt * 0.5, pt * 1.3, pt),
+                       Qt::AlignRight | Qt::AlignVCenter, q(h.label));
+        else if (pad.side == 2) // the bottom: the name reads down to the pad, on the can
             p.drawText(QRectF(-pt * 2.85, -pt * 0.5, pt * 1.9, pt),
                        Qt::AlignRight | Qt::AlignVCenter, q(h.label));
         else
@@ -424,6 +478,100 @@ void BoardView::paintEvent(QPaintEvent *)
                        q(h.label));
         p.restore();
     }
+}
+
+void BoardView::paint_pill(QPainter &p) const
+{
+    const Geo g = geo();
+    const QRectF m = g.board;
+    const double pt = g.pitch;
+
+    // the PCB: black, the WeAct way; a thin rule along the headers
+    const QColor pcb(22, 24, 28);
+    p.setPen(QPen(pcb.lighter(220), 1.2));
+    p.setBrush(pcb);
+    p.drawRoundedRect(m, pt * 0.45, pt * 0.45);
+    p.setPen(QPen(QColor(230, 232, 236, 60), 1));
+    p.setBrush(Qt::NoBrush);
+    for (const double x : {m.left() + pt * 0.9, m.right() - pt * 0.9})
+        p.drawRoundedRect(QRectF(x - pt * 0.5, m.top() + pt * 0.95, pt, pt * 20.1), pt * 0.2,
+                          pt * 0.2);
+    // the SWD header at the bottom end
+    p.drawRoundedRect(QRectF(m.center().x() - pt * 2.05, m.bottom() - pt * 1.4, pt * 4.1, pt),
+                      pt * 0.2, pt * 0.2);
+
+    // USB-C at the top, over the edge
+    const QRectF usb(m.center().x() - pt * 1.7, m.top() - pt * 0.7, pt * 3.4, pt * 2.6);
+    QLinearGradient metal(usb.topLeft(), usb.bottomRight());
+    metal.setColorAt(0, QColor(226, 229, 233));
+    metal.setColorAt(1, QColor(150, 154, 160));
+    p.setPen(QPen(QColor(120, 124, 130), 1));
+    p.setBrush(metal);
+    p.drawRoundedRect(usb, pt * 0.5, pt * 0.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(60, 62, 68));
+    p.drawRoundedRect(usb.adjusted(pt * 0.5, pt * 0.25, -pt * 0.5, -pt * 1.9), pt * 0.15,
+                      pt * 0.15);
+
+    QFont f = font();
+    f.setPixelSize(std::max(8, static_cast<int>(pt * 0.40)));
+    p.setFont(f);
+    // the buttons: BOOT0, NRST under the connector, KEY lower
+    const auto button = [&](QPointF c, const QString &name) {
+        const QRectF body(c.x() - pt * 0.75, c.y() - pt * 0.55, pt * 1.5, pt * 1.1);
+        p.setPen(QPen(QColor(150, 154, 160), 1));
+        p.setBrush(QColor(200, 203, 208));
+        p.drawRoundedRect(body, pt * 0.12, pt * 0.12);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(40, 42, 46));
+        p.drawEllipse(c, pt * 0.32, pt * 0.32);
+        p.setPen(QColor(230, 232, 236, 220));
+        p.drawText(QRectF(c.x() - pt * 1.5, body.bottom(), pt * 3, pt * 0.7),
+                   Qt::AlignHCenter | Qt::AlignTop, name);
+    };
+    button(QPointF(m.center().x() - pt * 1.15, m.top() + pt * 3.2), QStringLiteral("BOOT0"));
+    button(QPointF(m.center().x() + pt * 1.15, m.top() + pt * 3.2), QStringLiteral("NRST"));
+    button(QPointF(m.center().x(), m.top() + pt * 16.6), QStringLiteral("KEY"));
+
+    // the LED on PC13, by its pin
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(90, 150, 255));
+    p.drawRoundedRect(QRectF(m.left() + pt * 2.75, m.top() + pt * 1.25, pt * 0.4, pt * 0.7),
+                      pt * 0.08, pt * 0.08);
+
+    // the chip, turned 45° as on the board
+    p.save();
+    p.translate(m.center().x(), m.top() + pt * 9.4);
+    p.rotate(45);
+    const double c = pt * 2.4;
+    p.setPen(QPen(QColor(170, 174, 180), pt * 0.08));
+    for (int k = 0; k < 12; ++k) { // its pads, three a side shown as a comb
+        const double o = -c / 2 + c * (k % 12 + 0.5) / 12;
+        p.drawLine(QPointF(o, -c / 2 - pt * 0.15), QPointF(o, -c / 2));
+        p.drawLine(QPointF(o, c / 2), QPointF(o, c / 2 + pt * 0.15));
+        p.drawLine(QPointF(-c / 2 - pt * 0.15, o), QPointF(-c / 2, o));
+        p.drawLine(QPointF(c / 2, o), QPointF(c / 2 + pt * 0.15, o));
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(42, 44, 50));
+    p.drawRect(QRectF(-c / 2, -c / 2, c, c));
+    p.restore();
+    QFont bold = f;
+    bold.setBold(true);
+    bold.setPixelSize(std::max(9, static_cast<int>(pt * 0.5)));
+    p.setFont(bold);
+    p.setPen(QColor(230, 232, 236, 235));
+    const QRectF mid(m.left() + pt * 3.0, m.top(), m.width() - pt * 6.0, m.height());
+    p.drawText(mid.adjusted(0, pt * 12.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("STM32F411"));
+    p.setFont(f);
+    p.setPen(QColor(230, 232, 236, 170));
+    p.drawText(mid.adjusted(0, pt * 12.7, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("100 MHz · 512 KB"));
+    p.drawText(mid.adjusted(0, pt * 18.6, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("WeAct"));
+    p.drawText(mid.adjusted(0, pt * 19.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("Black Pill"));
 }
 
 void BoardView::mouseMoveEvent(QMouseEvent *e)
@@ -631,7 +779,14 @@ std::string FirmwareDesigner::node_json() const
             return esp32::to_json(*c);
         return text; // not a config: shown as default, applied over
     }
-    return esp32::to_json(esp32::default_config());
+    return esp32::to_json(esp32::default_config(node_board()));
+}
+
+std::string FirmwareDesigner::node_board() const
+{
+    const protocol::NodeView *n = ed_ ? ed_->session().snapshot.node(id_) : nullptr;
+    const esp32::Board *b = n ? esp32::board_of_node(n->ty) : nullptr;
+    return std::string(b ? b->id : esp32::default_board().id);
 }
 
 void FirmwareDesigner::load_from_node()
@@ -639,7 +794,10 @@ void FirmwareDesigner::load_from_node()
     loaded_ = node_json();
     seen_ = loaded_;
     auto c = esp32::parse_config(loaded_);
-    cfg_ = c ? *c : esp32::default_config();
+    cfg_ = c ? *c : esp32::default_config(node_board());
+    const esp32::Board *b = esp32::board(cfg_.board);
+    title_->setText(b && b->family == esp32::Family::Stm32 ? QStringLiteral("Black Pill firmware")
+                                                           : QStringLiteral("ESP32 firmware"));
     board_->set_config(&cfg_);
     if (selected_ < 0 && !cfg_.pins.empty())
         selected_ = cfg_.pins.front().gpio;
@@ -857,6 +1015,7 @@ void FirmwareDesigner::rebuild_side()
     add_pin_editor(lay);
     add_buses(lay);
     add_steppers(lay);
+    add_upload(lay);
     lay->addStretch(1);
     delete side_->takeWidget();
     side_->setWidget(w);
@@ -879,7 +1038,7 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
         return;
     }
     const esp32::PinCaps &caps = *b->pin(selected_);
-    auto *head = new QLabel(QStringLiteral("GPIO %1").arg(selected_), host);
+    auto *head = new QLabel(q(b->pin_name(selected_)), host);
     head->setObjectName(QStringLiteral("fwpinhead"));
     lay->addWidget(head);
     auto *sub = new QLabel(caps_text(caps, header_label(*b, selected_)), host);
@@ -942,7 +1101,7 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
                         .arg(d.alpha());
                 }()));
         if (!caps.can(m))
-            btn->setToolTip(QStringLiteral("GPIO %1 cannot do this").arg(selected_));
+            btn->setToolTip(QStringLiteral("%1 cannot do this").arg(q(b->pin_name(selected_))));
         connect(btn, &QPushButton::clicked, this, [this, m] {
             const int g = selected_;
             edit([g, m](esp32::Config &cfg) {
@@ -987,7 +1146,11 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
         };
     };
     auto *name = new QLineEdit(q(pin->name), host);
-    name->setPlaceholderText(q(std::format("{}{}", esp32::mode_name(pin->mode), g)));
+    {
+        esp32::PinConfig unnamed = *pin;
+        unnamed.name.clear();
+        name->setPlaceholderText(q(esp32::port_name(cfg_, unnamed)));
+    }
     connect(name, &QLineEdit::textEdited, this, with_pin([](esp32::PinConfig &p, const QString &t) {
                 p.name = t.trimmed().replace(QLatin1Char(' '), QLatin1Char('_')).toStdString();
             }));
@@ -1102,6 +1265,33 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
     lay->addWidget(hint);
 }
 
+void FirmwareDesigner::add_upload(QVBoxLayout *lay)
+{
+    QWidget *host = side_;
+    const esp32::Board *b = esp32::board(cfg_.board);
+    if (!b || b->uploads.size() < 2)
+        return;
+    lay->addWidget(caption(host, QStringLiteral("FLASHING")));
+    auto *box = new QComboBox(host);
+    for (const std::string_view u : b->uploads)
+        box->addItem(u == "dfu"      ? QStringLiteral("USB DFU (hold BOOT0, press NRST)")
+                     : u == "stlink" ? QStringLiteral("ST-Link on the SWD pins")
+                                     : q(u),
+                     q(u));
+    box->setCurrentIndex(std::max(0, box->findData(q(esp32::upload_of(cfg_)))));
+    connect(box, &QComboBox::activated, this, [this, box](int i) {
+        const std::string u = box->itemData(i).toString().toStdString();
+        edit(
+            [&u](esp32::Config &c) {
+                // the board's default is left out of the config
+                const esp32::Board *bd = esp32::board(c.board);
+                c.upload = bd && !bd->uploads.empty() && bd->uploads.front() == u ? "" : u;
+            },
+            false);
+    });
+    lay->addWidget(box);
+}
+
 void FirmwareDesigner::add_buses(QVBoxLayout *lay)
 {
     QWidget *host = side_;
@@ -1117,13 +1307,29 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
     const auto i2c_count = [](const esp32::Config &c) {
         return std::ranges::count(c.buses, std::string("i2c"), &esp32::BusConfig::kind);
     };
-    add->setEnabled(i2c_count(cfg_) < 2);
-    connect(add, &QPushButton::clicked, this, [this, i2c_count] {
-        edit([i2c_count](esp32::Config &c) {
-            // the first pair of pins nobody uses: the usual ones, then others
-            for (const auto &[sda, scl] : {std::pair{21, 22}, {33, 32}, {18, 19}, {16, 17}}) {
+    add->setEnabled(i2c_count(cfg_) < b->i2c_buses);
+    // the pairs a bus can have, the usual first: any pins on the ESP32, an STM32's controllers'
+    std::vector<std::pair<int, int>> pairs;
+    if (b->i2c.empty())
+        pairs = {{21, 22}, {33, 32}, {18, 19}, {16, 17}};
+    else {
+        pairs.emplace_back(b->sda, b->scl);
+        for (const esp32::I2cPins &ctl : b->i2c)
+            for (const int sda : ctl.sda)
+                for (const int scl : ctl.scl)
+                    pairs.emplace_back(sda, scl);
+    }
+    connect(add, &QPushButton::clicked, this, [this, i2c_count, pairs, b] {
+        edit([i2c_count, &pairs, b](esp32::Config &c) {
+            // the first pair of pins nobody uses, on a controller no bus has
+            for (const auto &[sda, scl] : pairs) {
                 if (use_of(&c, sda).pin || use_of(&c, sda).bus || use_of(&c, scl).pin ||
                     use_of(&c, scl).bus)
+                    continue;
+                const int ctl = b->i2c_controller(sda, scl);
+                if (!b->i2c.empty() && std::ranges::any_of(c.buses, [&](const esp32::BusConfig &o) {
+                        return o.kind == "i2c" && b->i2c_controller(o.sda, o.scl) == ctl;
+                    }))
                     continue;
                 esp32::BusConfig bus;
                 const auto n = i2c_count(c);
@@ -1147,11 +1353,24 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         lay->addWidget(l);
     }
 
-    // the pins a bus can use: both directions
-    std::vector<int> pins;
+    // the pins a bus can use: both directions (an STM32: those of its controllers)
+    std::vector<int> pins, sda_pins, scl_pins;
     for (const esp32::PinCaps &c : b->pins)
         if (c.input && c.output)
             pins.push_back(c.gpio);
+    sda_pins = scl_pins = pins;
+    if (!b->i2c.empty()) {
+        sda_pins.clear();
+        scl_pins.clear();
+        for (const esp32::I2cPins &ctl : b->i2c) {
+            sda_pins.insert(sda_pins.end(), ctl.sda.begin(), ctl.sda.end());
+            scl_pins.insert(scl_pins.end(), ctl.scl.begin(), ctl.scl.end());
+        }
+        std::ranges::sort(sda_pins);
+        std::ranges::sort(scl_pins);
+        sda_pins.erase(std::ranges::unique(sda_pins).begin(), sda_pins.end());
+        scl_pins.erase(std::ranges::unique(scl_pins).begin(), scl_pins.end());
+    }
 
     for (std::size_t bi = 0; bi < cfg_.buses.size(); ++bi) {
         const esp32::BusConfig &bus = cfg_.buses[bi];
@@ -1199,10 +1418,10 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         cl->addLayout(row);
 
         auto *pinrow = new QHBoxLayout;
-        const auto pin_box = [&](int value, auto setter) {
+        const auto pin_box = [&](const std::vector<int> &choices, int value, auto setter) {
             auto *box = new QComboBox(card);
-            for (const int g : pins)
-                box->addItem(QStringLiteral("GPIO %1").arg(g), g);
+            for (const int g : choices)
+                box->addItem(q(b->pin_name(g)), g);
             box->setCurrentIndex(box->findData(value));
             connect(box, &QComboBox::activated, this, [this, box, bi, setter](int i) {
                 const int g = box->itemData(i).toInt();
@@ -1214,9 +1433,11 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
             return box;
         };
         pinrow->addWidget(new QLabel(QStringLiteral("SDA"), card));
-        pinrow->addWidget(pin_box(bus.sda, [](esp32::BusConfig &b2, int g) { b2.sda = g; }), 1);
+        pinrow->addWidget(
+            pin_box(sda_pins, bus.sda, [](esp32::BusConfig &b2, int g) { b2.sda = g; }), 1);
         pinrow->addWidget(new QLabel(QStringLiteral("SCL"), card));
-        pinrow->addWidget(pin_box(bus.scl, [](esp32::BusConfig &b2, int g) { b2.scl = g; }), 1);
+        pinrow->addWidget(
+            pin_box(scl_pins, bus.scl, [](esp32::BusConfig &b2, int g) { b2.scl = g; }), 1);
         auto *clock = new QComboBox(card);
         for (const int hz : {100000, 400000, 1000000})
             clock->addItem(hz >= 1000000 ? QStringLiteral("1 MHz")
@@ -1465,7 +1686,7 @@ void FirmwareDesigner::add_steppers(QVBoxLayout *lay)
             if (optional)
                 box->addItem(QStringLiteral("none"), -1);
             for (const int g : pins)
-                box->addItem(QStringLiteral("GPIO %1").arg(g), g);
+                box->addItem(q(b->pin_name(g)), g);
             box->setCurrentIndex(std::max(0, box->findData(value)));
             connect(box, &QComboBox::activated, this, [this, box, bi, setter](int i) {
                 const int g = box->itemData(i).toInt();

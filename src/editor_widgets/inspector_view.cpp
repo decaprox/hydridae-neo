@@ -19,6 +19,7 @@
 #include "hy/editor_widgets/code_completer.hpp"
 #include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/python_highlighter.hpp"
+#include "hy/esp32/board.hpp"
 
 namespace hy::editor_widgets {
 
@@ -647,7 +648,8 @@ void InspectorView::build()
         lay->addWidget(st);
     }
 
-    if (n->ty == "esp32") { // its config is edited in the firmware designer, not as text
+    if (esp32::is_firmware_node(
+            n->ty)) { // its config is edited in the firmware designer, not as text
         lay->addWidget(section(body_, QStringLiteral("firmware")));
         auto *open = new QPushButton(QStringLiteral("Firmware designer…"), body_);
         open->setFixedHeight(24);

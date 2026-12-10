@@ -152,13 +152,18 @@ const SensorType *sensor_type(std::string_view id) noexcept
     return it == all_sensors.end() ? nullptr : &*it;
 }
 
-Config default_config()
+Config default_config(std::string_view board_id)
 {
     Config c;
+    const Board *b = board(board_id);
+    if (!b)
+        b = &default_board();
+    c.board = b->id;
     PinConfig led;
-    led.gpio = 2;
+    led.gpio = b->led;
     led.mode = Mode::Out;
     led.name = "led";
+    led.invert = b->led_low;
     c.pins.push_back(led);
     return c;
 }
@@ -173,6 +178,7 @@ std::expected<Config, std::string> parse_config(std::string_view text)
         c.board = get_or<std::string>(j, "board", "esp32dev");
         c.baud = get_or<std::uint32_t>(j, "baud", 921600);
         c.failsafe_ms = get_or<std::uint32_t>(j, "failsafe", 2000);
+        c.upload = get_or<std::string>(j, "upload", "");
         if (const auto it = j.find("pins"); it != j.end() && it->is_array())
             for (const json &p : *it) {
                 auto pin = parse_pin(p);
@@ -182,6 +188,7 @@ std::expected<Config, std::string> parse_config(std::string_view text)
             }
         if (const auto it = j.find("buses"); it != j.end() && it->is_array())
             for (const json &b : *it) {
+                const Board *brd = board(c.board);
                 if (!b.is_object())
                     return std::unexpected("a bus must be an object");
                 BusConfig bus;
@@ -203,8 +210,8 @@ std::expected<Config, std::string> parse_config(std::string_view text)
                     c.buses.push_back(std::move(bus));
                     continue;
                 }
-                bus.sda = get_or<int>(b, "sda", 21);
-                bus.scl = get_or<int>(b, "scl", 22);
+                bus.sda = get_or<int>(b, "sda", brd ? brd->sda : 21);
+                bus.scl = get_or<int>(b, "scl", brd ? brd->scl : 22);
                 bus.freq = get_or<int>(b, "freq", 400000);
                 if (const auto d = b.find("devices"); d != b.end() && d->is_array())
                     for (const json &dj : *d) {
@@ -230,6 +237,8 @@ std::string to_json(const Config &c)
               {"failsafe", c.failsafe_ms},
               {"pins", json::array()},
               {"buses", json::array()}};
+    if (!c.upload.empty()) // only when chosen: an ESP32's config (and its hash) stays as it was
+        j["upload"] = c.upload;
     for (const PinConfig &p : c.pins)
         j["pins"].push_back(pin_json(p));
     for (const BusConfig &b : c.buses) {
@@ -280,6 +289,9 @@ std::vector<std::string> problems(const Config &c)
     }
     if (c.baud < 9600 || c.baud > 2000000)
         out.push_back(std::format("baud {} is out of 9600..2000000", c.baud));
+    if (!c.upload.empty() && !std::ranges::contains(b->uploads, std::string_view(c.upload)))
+        out.push_back(std::format("the {} is not flashed by `{}`", b->title, c.upload));
+    const auto pn = [b](int gpio) { return b->pin_name(gpio); };
     if (c.failsafe_ms != 0 && (c.failsafe_ms < 1000 || c.failsafe_ms > 60000))
         out.push_back(std::format(
             "failsafe {} ms is out of 1000..60000 (the engine pings every 500 ms; 0: off)",
@@ -287,16 +299,17 @@ std::vector<std::string> problems(const Config &c)
     std::map<int, std::string> used; // gpio -> by what
     const auto take = [&](int gpio, const std::string &what) {
         if (std::ranges::contains(b->reserved, gpio)) {
-            out.push_back(
-                std::format("{}: GPIO {} is reserved (the link or the flash)", what, gpio));
+            out.push_back(std::format(
+                "{}: {} is reserved ({})", what, pn(gpio),
+                std::ranges::contains(b->link, gpio) ? "the link to the engine" : "the flash"));
             return false;
         }
         if (!b->pin(gpio)) {
-            out.push_back(std::format("{}: GPIO {} is not on this board", what, gpio));
+            out.push_back(std::format("{}: {} is not on this board", what, pn(gpio)));
             return false;
         }
         if (const auto it = used.find(gpio); it != used.end()) {
-            out.push_back(std::format("GPIO {} is used twice: {} and {}", gpio, it->second, what));
+            out.push_back(std::format("{} is used twice: {} and {}", pn(gpio), it->second, what));
             return false;
         }
         used.emplace(gpio, what);
@@ -304,16 +317,18 @@ std::vector<std::string> problems(const Config &c)
     };
     std::set<std::string> names;
     int ledc = 0;
+    std::map<int, std::pair<int, std::string>> timer_freq; // STM32: timer -> its frequency, by
+    std::map<std::pair<int, int>, std::string> timer_chan; // (timer, channel) -> by
     for (const PinConfig &p : c.pins) {
         if (p.mode == Mode::Off)
             continue;
-        const std::string name = port_name(p);
+        const std::string name = port_name(c, p);
         if (!take(p.gpio, name))
             continue;
         if (!b->pin(p.gpio)->can(p.mode))
-            out.push_back(std::format("GPIO {} cannot be `{}`", p.gpio, mode_name(p.mode)));
+            out.push_back(std::format("{} cannot be `{}`", pn(p.gpio), mode_name(p.mode)));
         if (p.pull != Pull::None && p.mode == Mode::In && !b->pin(p.gpio)->pull)
-            out.push_back(std::format("GPIO {} has no internal pull resistor", p.gpio));
+            out.push_back(std::format("{} has no internal pull resistor", pn(p.gpio)));
         if (!names.insert(name).second)
             out.push_back("two ports are named `" + name + "`");
         if ((p.mode == Mode::Adc || p.mode == Mode::Touch) && !(p.rate_hz > 0 && p.rate_hz <= 1000))
@@ -326,13 +341,31 @@ std::vector<std::string> problems(const Config &c)
                 out.push_back(
                     std::format("{}: PWM frequency {} Hz is out of range", name, p.pwm_freq));
         }
-        if (p.mode == Mode::Pwm || p.mode == Mode::Servo)
+        if (p.mode == Mode::Pwm || p.mode == Mode::Servo) {
             ++ledc;
+            const PinCaps *caps = b->pin(p.gpio);
+            if (caps->timer > 0) { // the channels of a timer share its frequency
+                const int hz = p.mode == Mode::Servo ? 50 : p.pwm_freq;
+                const auto [f, fresh] = timer_freq.try_emplace(caps->timer, hz, name);
+                if (!fresh && f->second.first != hz)
+                    out.push_back(std::format(
+                        "{} ({} Hz) and {} ({} Hz) are on one timer (TIM{}): one frequency",
+                        f->second.second, f->second.first, name, hz, caps->timer));
+                const auto [ch, chfresh] =
+                    timer_chan.try_emplace({caps->timer, caps->channel}, name);
+                if (!chfresh)
+                    out.push_back(std::format("{} and {} are on one timer channel (TIM{} CH{})",
+                                              ch->second, name, caps->timer, caps->channel));
+            }
+        }
     }
-    if (ledc > 16)
-        out.push_back(std::format("{} PWM and servo pins: the ESP32 has 16 LEDC channels", ledc));
-    if (std::ranges::count(c.buses, std::string("i2c"), &BusConfig::kind) > 2)
-        out.push_back("the ESP32 has two I2C controllers: at most two I2C buses");
+    if (b->pwm_channels > 0 && ledc > b->pwm_channels)
+        out.push_back(std::format("{} PWM and servo pins: the {} has {} LEDC channels", ledc,
+                                  b->title, b->pwm_channels));
+    if (std::ranges::count(c.buses, std::string("i2c"), &BusConfig::kind) > b->i2c_buses)
+        out.push_back(std::format("the {} has {} I2C controllers: at most {} I2C buses", b->title,
+                                  b->i2c_buses, b->i2c_buses));
+    std::map<int, std::string> controllers; // I2C controller -> its bus
     if (std::ranges::count(c.buses, std::string("stepper"), &BusConfig::kind) > 8)
         out.push_back("at most eight steppers");
     for (const BusConfig &bus : c.buses) {
@@ -344,7 +377,7 @@ std::vector<std::string> problems(const Config &c)
                     return;
                 }
                 if (take(gpio, w) && !b->pin(gpio)->output)
-                    out.push_back(std::format("{}: GPIO {} is input only", w, gpio));
+                    out.push_back(std::format("{}: {} is input only", w, pn(gpio)));
             };
             out_pin(bus.step, "STEP");
             out_pin(bus.dir, "DIR");
@@ -354,10 +387,10 @@ std::vector<std::string> problems(const Config &c)
                 const PinCaps *caps = b->pin(bus.home);
                 if (!caps->input)
                     out.push_back(
-                        std::format("{} HOME: GPIO {} cannot be an input", bus.name, bus.home));
+                        std::format("{} HOME: {} cannot be an input", bus.name, pn(bus.home)));
                 if (bus.home_pull != Pull::None && !caps->pull)
-                    out.push_back(std::format("{} HOME: GPIO {} has no internal pull resistor",
-                                              bus.name, bus.home));
+                    out.push_back(std::format("{} HOME: {} has no internal pull resistor", bus.name,
+                                              pn(bus.home)));
             }
             if (!(bus.max_speed > 0 && bus.max_speed <= max_step_rate))
                 out.push_back(std::format("{}: speed {} steps/s is out of (0, {}]", bus.name,
@@ -374,8 +407,17 @@ std::vector<std::string> problems(const Config &c)
             out.push_back("unknown bus `" + bus.kind + "`");
             continue;
         }
-        take(bus.sda, bus.name + " SDA");
-        take(bus.scl, bus.name + " SCL");
+        const bool sda_ok = take(bus.sda, bus.name + " SDA");
+        const bool scl_ok = take(bus.scl, bus.name + " SCL");
+        if (sda_ok && scl_ok && !b->i2c.empty()) {
+            if (const int ctl = b->i2c_controller(bus.sda, bus.scl); ctl == 0)
+                out.push_back(std::format("{}: SDA {} and SCL {} are not the pins of one I2C "
+                                          "controller",
+                                          bus.name, pn(bus.sda), pn(bus.scl)));
+            else if (const auto [it, fresh] = controllers.try_emplace(ctl, bus.name); !fresh)
+                out.push_back(
+                    std::format("{} and {} are both on I2C{}", it->second, bus.name, ctl));
+        }
         if (bus.freq < 10000 || bus.freq > 1000000)
             out.push_back(
                 std::format("{}: clock {} Hz is out of 10 kHz..1 MHz", bus.name, bus.freq));
@@ -415,16 +457,28 @@ std::vector<std::string> warnings(const Config &c)
         if (p.mode == Mode::Off || !caps)
             continue;
         if (caps->strapping)
-            out.push_back(std::format("GPIO {} is a strapping pin: {}", p.gpio, caps->note));
+            out.push_back(
+                std::format("{} is a strapping pin: {}", b->pin_name(p.gpio), caps->note));
     }
     return out;
 }
 
-std::string port_name(const PinConfig &p)
+std::string port_name(const Config &c, const PinConfig &p)
 {
     if (!p.name.empty())
         return p.name;
+    const Board *b = board(c.board);
+    if (b && b->family == Family::Stm32)
+        return std::format("{}_{}", mode_name(p.mode), b->port_pin(p.gpio));
     return std::format("{}{}", mode_name(p.mode), p.gpio);
+}
+
+std::string upload_of(const Config &c)
+{
+    if (!c.upload.empty())
+        return c.upload;
+    const Board *b = board(c.board);
+    return b && !b->uploads.empty() ? std::string(b->uploads.front()) : std::string();
 }
 
 std::vector<Channel> channels(const Config &c)
@@ -438,7 +492,7 @@ std::vector<Channel> channels(const Config &c)
         Channel ch;
         ch.id = id++;
         ch.output = is_output(p.mode);
-        ch.name = port_name(p);
+        ch.name = port_name(c, p);
         ch.mode = p.mode;
         ch.pin = static_cast<int>(i);
         out.push_back(std::move(ch));

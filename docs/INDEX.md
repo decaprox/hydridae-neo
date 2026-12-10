@@ -143,7 +143,7 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 332-342 · 1.6k · 15. Тесты редактора
 343-349 · 1.2k · 16. Улучшения относительно Rust
 
-### qt-rewrite/07-python-plugins-devices.md · 227 lines · 39.7k chars · ≈14.2k tok
+### qt-rewrite/07-python-plugins-devices.md · 229 lines · 42.1k chars · ≈15.0k tok
 Python, плагины (C ABI), устройства, камеры и CV
 7-68 · 9.5k · 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
   9-21 · 3.5k · 1.1. Встраивание
@@ -154,15 +154,15 @@ Python, плагины (C ABI), устройства, камеры и CV
   65-68 · 0.3k · 1.6. Тесты
 69-95 · 4.4k · 2. Плагины (`hy::plugin_api`, цель `HY_WITH_PLUGINS`)
 96-104 · 1.1k · 3. Общие правила узлов устройств (ADR-0006)
-105-164 · 14.9k · 4. Устройства
+105-166 · 17.3k · 4. Устройства
   124-138 · 1.1k · 4.1. `ow18b` (OWON OW18B / OW18E / B35T+ / B41T+)
-  139-164 · 8.5k · 4.2. `esp32` — плата с прошивкой из патча (X-40)
-165-178 · 2.0k · 5. sigrok / DSLogic (`hy::io_sigrok`)
-179-209 · 5.4k · 6. Камеры, `video`, обработка изображений (`hy::cv`)
-  181-188 · 1.1k · 6.1. Источник кадров `FrameSource`
-  189-202 · 2.9k · 6.2. `Image` и обработка
-  203-209 · 1.3k · 6.3. Виджет `video`
-210-227 · 2.1k · 7. Тестирование без железа (обязательно)
+  139-166 · 10.9k · 4.2. `esp32`, `blackpill` — плата с прошивкой из патча (X-40)
+167-180 · 2.0k · 5. sigrok / DSLogic (`hy::io_sigrok`)
+181-211 · 5.4k · 6. Камеры, `video`, обработка изображений (`hy::cv`)
+  183-190 · 1.1k · 6.1. Источник кадров `FrameSource`
+  191-204 · 2.9k · 6.2. `Image` и обработка
+  205-211 · 1.3k · 6.3. Виджет `video`
+212-229 · 2.1k · 7. Тестирование без железа (обязательно)
 
 ### qt-rewrite/08-testing-conformance.md · 169 lines · 14.8k chars · ≈5.3k tok
 Тесты, оракул, золотые трассы, санитайзеры, критерии приёмки (DoD)
@@ -295,26 +295,26 @@ DreamSourceLab DSLogic Plus (логический анализатор)
 ### devices/ow18b.md · 30 lines · 1.6k chars · ≈0.6k tok
 OWON OW18B (BLE мультиметр)
 
-### nodes.md · 3828 lines · 88.3k chars · ≈31.5k tok
+### nodes.md · 3847 lines · 89.1k chars · ≈31.8k tok
 Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
 (entry ends at the next entry's start − 1)
 7-26 · Categories
 27-292 · array: array.deriv@31 array.fft@49 array.from@67 array.get@85 array.integ@104 array.len@122 array.peaks@140 array.resample@159 array.slice@178 array.stats@198 array.tolist@220 collect@238 ring@256 waveform@274
 293-1129 · cv: camera@297 cv.absdiff@315 cv.adaptive@334 cv.bgsub@352 cv.bilateral@371 cv.blend@389 cv.blur@408 cv.canny@427 cv.channel@446 cv.circles@464 cv.clahe@482 cv.contours@500 cv.convert@519 cv.corners@537 cv.coverage@555 cv.crop@573 cv.diff@592 cv.dilate@611 cv.draw@630 cv.edges@649 cv.equalize@667 cv.erode@685 cv.flip@704 cv.flow@722 cv.gaussian@740 cv.gray@759 cv.histogram@777 cv.inrange@795 cv.laplacian@813 cv.lines@831 cv.mask@849 cv.match@868 cv.median@887 cv.morph@906 cv.otsu@925 cv.qr@944 cv.resize@962 cv.rotate@982 cv.sharpen@1000 cv.sobel@1019 cv.stats@1037 cv.text@1057 cv.threshold@1075 image.record@1094 image.save@1112
-1130-1323 · device: ble.scan@1134 esp32@1152 gpio.in@1171 gpio.lines@1183 gpio.out@1201 modbus@1213 ow18b@1221 scpi@1241 serial@1249 serial.ports@1268 sigrok.capture@1286 sigrok.scan@1306
-1324-1536 · dict: dict@1328 dict.from@1349 dict.get@1368 dict.has@1388 dict.keys@1407 dict.len@1425 dict.merge@1443 dict.pairs@1462 dict.remove@1480 dict.set@1499 dict.values@1519
-1537-1910 · flow: case@1541 change@1560 counter@1578 for@1598 gate@1620 get@1641 iter@1661 join@1681 pack@1700 pack.bin@1719 receive@1727 route@1747 select@1766 send@1787 trigger@1802 unpack@1823 unpack.bin@1842 uzi@1850 value@1871 while@1891
-1911-2010 · gen: gen.phase@1915 gen.sin@1934 gen.square@1953 gen.tri@1973 gen.waveform@1992
-2011-2082 · io: bang@2015 csv@2035 loadbang@2053 print@2071
-2083-2295 · list: list.append@2087 list.concat@2106 list.find@2125 list.get@2144 list.len@2163 list.prepend@2181 list.range@2200 list.reverse@2220 list.set@2238 list.slice@2258 list.sort@2278
-2296-2893 · math: !=@2300 %@2319 &&@2338 *@2357 +@2376 -@2395 /@2414 <@2433 <=@2452 ==@2471 >@2490 >=@2509 clip@2528 deriv@2548 ema@2566 expr@2585 formula@2603 integ@2621 line@2639 max@2658 mean@2677 median@2696 min@2715 minmax@2734 pid@2754 pow@2776 random@2795 rms@2815 scale@2834 std@2856 ||@2875
-2894-2971 · midi: midi.ports@2898 midiin@2917 midiout@2936 midiparse@2948
-2972-3112 · net: http.request@2976 http.server@2995 mdns.advertise@3015 mdns.browse@3023 mqtt.pub@3036 mqtt.sub@3055 osc.recv@3069 osc.send@3081 ws.client@3094
-3113-3191 · python: lab.ema@3117 lab.sine@3136 lab.stats@3155 py@3174
-3192-3237 · store: float@3196 int@3217
-3238-3293 · structure: clone@3242 inlet@3250 outlet@3268 p@3286
-3294-3337 · time: delay@3298 metro@3319
-3338-3709 · ui: bar@3342 button@3354 chart@3372 display@3390 gauge@3402 histogram@3414 knob@3426 led@3445 logic@3457 menu@3469 message@3488 note@3508 number@3516 plot@3535 radio@3547 scope@3566 slider@3578 table@3597 textedit@3609 textlog@3627 toggle@3639 valve@3659 video@3680 xy@3698
-3710-3828 · wave: wave.concat@3714 wave.dt@3733 wave.info@3752 wave.samples@3774 wave.slice@3792 wave.times@3812
+1130-1342 · device: blackpill@1134 ble.scan@1153 esp32@1171 gpio.in@1190 gpio.lines@1202 gpio.out@1220 modbus@1232 ow18b@1240 scpi@1260 serial@1268 serial.ports@1287 sigrok.capture@1305 sigrok.scan@1325
+1343-1555 · dict: dict@1347 dict.from@1368 dict.get@1387 dict.has@1407 dict.keys@1426 dict.len@1444 dict.merge@1462 dict.pairs@1481 dict.remove@1499 dict.set@1518 dict.values@1538
+1556-1929 · flow: case@1560 change@1579 counter@1597 for@1617 gate@1639 get@1660 iter@1680 join@1700 pack@1719 pack.bin@1738 receive@1746 route@1766 select@1785 send@1806 trigger@1821 unpack@1842 unpack.bin@1861 uzi@1869 value@1890 while@1910
+1930-2029 · gen: gen.phase@1934 gen.sin@1953 gen.square@1972 gen.tri@1992 gen.waveform@2011
+2030-2101 · io: bang@2034 csv@2054 loadbang@2072 print@2090
+2102-2314 · list: list.append@2106 list.concat@2125 list.find@2144 list.get@2163 list.len@2182 list.prepend@2200 list.range@2219 list.reverse@2239 list.set@2257 list.slice@2277 list.sort@2297
+2315-2912 · math: !=@2319 %@2338 &&@2357 *@2376 +@2395 -@2414 /@2433 <@2452 <=@2471 ==@2490 >@2509 >=@2528 clip@2547 deriv@2567 ema@2585 expr@2604 formula@2622 integ@2640 line@2658 max@2677 mean@2696 median@2715 min@2734 minmax@2753 pid@2773 pow@2795 random@2814 rms@2834 scale@2853 std@2875 ||@2894
+2913-2990 · midi: midi.ports@2917 midiin@2936 midiout@2955 midiparse@2967
+2991-3131 · net: http.request@2995 http.server@3014 mdns.advertise@3034 mdns.browse@3042 mqtt.pub@3055 mqtt.sub@3074 osc.recv@3088 osc.send@3100 ws.client@3113
+3132-3210 · python: lab.ema@3136 lab.sine@3155 lab.stats@3174 py@3193
+3211-3256 · store: float@3215 int@3236
+3257-3312 · structure: clone@3261 inlet@3269 outlet@3287 p@3305
+3313-3356 · time: delay@3317 metro@3338
+3357-3728 · ui: bar@3361 button@3373 chart@3391 display@3409 gauge@3421 histogram@3433 knob@3445 led@3464 logic@3476 menu@3488 message@3507 note@3527 number@3535 plot@3554 radio@3566 scope@3585 slider@3597 table@3616 textedit@3628 textlog@3646 toggle@3658 valve@3678 video@3699 xy@3717
+3729-3847 · wave: wave.concat@3733 wave.dt@3752 wave.info@3771 wave.samples@3793 wave.slice@3811 wave.times@3831
 
-total: 28 files · 493.9k chars · ≈176k tok
+total: 28 files · 497.1k chars · ≈178k tok

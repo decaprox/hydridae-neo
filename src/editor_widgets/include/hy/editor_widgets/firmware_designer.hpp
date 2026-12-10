@@ -1,6 +1,6 @@
-// The firmware designer of an `esp32` node (a middle click on it, or the inspector's button): over
-// the main window like the large code editor. On the left the ESP32 module, drawn, with each pad's
-// port as a coloured tag; a click picks a pin. On the right what the picked pin does (input,
+// The firmware designer of an `esp32` or `blackpill` node (a middle click on it, or the inspector's
+// button): over the main window like the large code editor. On the left the board, drawn, with each
+// pad's port as a coloured tag; a click picks a pin. On the right what the picked pin does (input,
 // output, ADC, PWM, DAC, touch, servo and their settings) and the I2C buses with their sensors.
 // Below: what is wrong with the firmware, and PlatformIO's progress and output when it builds or
 // flashes.
@@ -21,6 +21,7 @@
 #include "hy/esp32/config.hpp"
 
 class QLabel;
+class QPainter;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
@@ -33,7 +34,8 @@ class Editor;
 
 namespace hy::editor_widgets {
 
-/// The ESP32-WROOM-32 module, drawn: its pads on three sides, their tags; a click picks a GPIO.
+/// The board, drawn: the ESP32-WROOM-32 module with its pads on three sides, or the Black Pill
+/// with its two headers; each pad's tag; a click picks a pin.
 class BoardView : public QWidget
 {
     Q_OBJECT
@@ -76,6 +78,7 @@ private:
     };
     std::vector<Pad> pads() const;
     int gpio_at(QPointF p) const;
+    void paint_pill(QPainter &p) const; // the Black Pill's board, under its pads
     const esp32::Config *cfg_ = nullptr;
     editor::Look look_ = editor::Look::dark();
     int selected_ = -1, hover_ = -1;
@@ -118,13 +121,15 @@ private:
     void place();
     void style();
     void load_from_node();
-    std::string node_json() const; // the node's config, canonical
-    void refresh();                // status, progress, log, buttons (timer)
-    void changed(bool rebuild);    // after an edit
+    std::string node_json() const;  // the node's config, canonical
+    std::string node_board() const; // the board its type is for (Board::id)
+    void refresh();                 // status, progress, log, buttons (timer)
+    void changed(bool rebuild);     // after an edit
     void rebuild_side();
     void add_pin_editor(QVBoxLayout *lay);
     void add_buses(QVBoxLayout *lay);
     void add_steppers(QVBoxLayout *lay);
+    void add_upload(QVBoxLayout *lay); // a board flashed more than one way: which
     esp32::PinConfig *selected_pin();
 
     editor::Editor *ed_ = nullptr;

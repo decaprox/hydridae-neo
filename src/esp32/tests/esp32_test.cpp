@@ -278,8 +278,7 @@ TEST_CASE("BMP180: the datasheet's example", "[esp32][bmp180]")
 
     // ultra high resolution at any rate: a temperature and a pressure each reading, 31 ms
     CHECK(hylink::BMP180_OSS == 3);
-    CHECK(hylink::BMP180_TEMPERATURE_US + hylink::BMP180_PRESSURE_US[hylink::BMP180_OSS] ==
-          31000);
+    CHECK(hylink::BMP180_TEMPERATURE_US + hylink::BMP180_PRESSURE_US[hylink::BMP180_OSS] == 31000);
 
     auto c = parse_config(R"({"pins":[],"buses":[{"kind":"i2c","devices":[{"type":"bmp180"}]}]})");
     REQUIRE(c);
@@ -401,4 +400,90 @@ TEST_CASE("a stepper bus: config, channels, wire, project", "[esp32][stepper]")
     CHECK(std::ranges::any_of(problems(*c), [](auto &s) { return s.contains("input only"); }));
     c->buses[0].step = 2; // the LED's
     CHECK(std::ranges::any_of(problems(*c), [](auto &s) { return s.contains("twice"); }));
+}
+
+// ---------------------------------------------------------------------------- the Black Pill
+
+TEST_CASE("Black Pill: the board, its default, a config's problems", "[esp32][blackpill]")
+{
+    const Board *b = board("blackpill_f411ce");
+    REQUIRE(b);
+    CHECK(b->family == Family::Stm32);
+    CHECK(board_of_node("blackpill") == b);
+    CHECK(is_firmware_node("esp32"));
+    CHECK(!is_firmware_node("serial"));
+    CHECK(b->pin_name(45) == "PC13");
+    CHECK(b->code_pin(16) == "PB0");
+    CHECK(b->i2c_controller(23, 22) == 1); // PB7, PB6
+    CHECK(b->i2c_controller(19, 26) == 2); // PB3, PB10
+    CHECK(b->i2c_controller(20, 8) == 3);  // PB4, PA8
+    CHECK(b->i2c_controller(23, 26) == 0); // PB7 and PB10: two controllers
+    CHECK(!b->pin(11));                    // PA11: USB
+    CHECK(b->pin(16)->can(Mode::Adc));     // PB0
+    CHECK(!b->pin(16)->can(Mode::Pwm));    // only TIM1's complementary output
+    CHECK(!b->pin(0)->can(Mode::Dac));
+
+    const Config d = default_config("blackpill_f411ce");
+    REQUIRE(problems(d).empty());
+    REQUIRE(d.pins.size() == 1);
+    CHECK(d.pins[0].gpio == 45);
+    CHECK(d.pins[0].invert); // the LED is lit low
+    CHECK(upload_of(d) == "dfu");
+    CHECK(!to_json(d).contains("upload")); // the default is left out
+    CHECK(upload_of(default_config()).empty());
+
+    auto c = parse_config(R"({"board":"blackpill_f411ce","pins":[
+        {"gpio":0,"mode":"pwm","freq":1000},
+        {"gpio":5,"mode":"pwm","freq":1000},
+        {"gpio":1,"mode":"servo"},
+        {"gpio":11,"mode":"out"},
+        {"gpio":4,"mode":"touch"}],
+      "buses":[{"kind":"i2c","sda":23,"scl":26},
+               {"kind":"i2c","name":"b","sda":9,"scl":24}],
+      "upload":"serial"})");
+    REQUIRE(c);
+    const auto p = problems(*c);
+    const auto has = [&p](std::string_view s) {
+        return std::ranges::any_of(p, [s](const std::string &x) { return x.contains(s); });
+    };
+    CHECK(has("pwm_pa0 and pwm_pa5 are on one timer channel (TIM2 CH1)"));
+    CHECK(has("are on one timer (TIM2): one frequency")); // the servo's 50 Hz
+    CHECK(has("PA11 is reserved (the link to the engine)"));
+    CHECK(has("PA4 cannot be `touch`"));
+    CHECK(has("SDA PB7 and SCL PB10 are not the pins of one I2C controller"));
+    CHECK(has("is not flashed by `serial`"));
+    CHECK(channels(*c)[0].name == "pwm_pa0");
+}
+
+TEST_CASE("Black Pill: the generated project", "[esp32][blackpill][firmware]")
+{
+    auto c = parse_config(R"({"board":"blackpill_f411ce","upload":"stlink","pins":[
+        {"gpio":45,"mode":"out","name":"led","invert":true},
+        {"gpio":0,"mode":"in","pull":"up"},
+        {"gpio":1,"mode":"adc","units":"volts"},
+        {"gpio":6,"mode":"servo","initial":90}],
+      "buses":[{"kind":"i2c","sda":23,"scl":22,"devices":[{"type":"bmp180"}]},
+               {"kind":"i2c","name":"i2c3","sda":20,"scl":8,"freq":100000},
+               {"kind":"stepper","name":"x","step":24,"dir":25,"home":30}]})");
+    REQUIRE(c);
+    REQUIRE(problems(*c).empty());
+    const Project p = generate(*c);
+    CHECK(p.platformio_ini.contains("platform = ststm32"));
+    CHECK(p.platformio_ini.contains("board = blackpill_f411ce"));
+    CHECK(p.platformio_ini.contains("upload_protocol = stlink"));
+    CHECK(p.platformio_ini.contains("-DPIO_FRAMEWORK_ARDUINO_ENABLE_CDC -DUSBCON"));
+    const std::string &m = p.main_cpp;
+    CHECK(m.contains("from a `blackpill` node"));
+    CHECK(m.contains("case 0: digitalWrite(PC13, v ? HIGH : LOW); break;"));
+    CHECK(m.contains("pinMode(PA0, INPUT_PULLUP);"));
+    CHECK(!m.contains("analogSetPinAttenuation"));
+    CHECK(m.contains("{2, PA1, "));
+    CHECK(m.contains("hylink::pwm_attach(PA6, 0, 50, 16);"));
+    CHECK(m.contains("static TwoWire hy_wire0(PB7, PB6); // i2c"));
+    CHECK(m.contains("static TwoWire hy_wire1(PB4, PA8); // i2c3"));
+    CHECK(m.contains("hylink::wires[1] = &hy_wire1;"));
+    CHECK(m.contains("hy_wire1.setClock(100000);"));
+    CHECK(!m.contains("Wire.begin("));
+    CHECK(m.contains("pinMode(PB14, INPUT_PULLUP);")); // the home switch
+    CHECK(m.contains("{PB8, PB9, hylink::NO_PIN, PB14,"));
 }

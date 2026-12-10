@@ -1,8 +1,11 @@
-// hylink: the board side of the link between Hydridae and an ESP32 over the USB serial port.
-// The engine side and the frame format: src/esp32/include/hy/esp32/wire.hpp (both must agree).
+// hylink: the board side of the link between Hydridae and a board over a USB serial port: an ESP32
+// (Arduino-ESP32, UART0 through the board's USB chip) or an STM32 (STM32duino, ARDUINO_ARCH_STM32:
+// the chip's own USB as a CDC port, the Black Pill). The engine side and the frame format:
+// src/esp32/include/hy/esp32/wire.hpp (both must agree).
 //
 // The engine generates a firmware (main.cpp) that fills the tables below from the patch's
-// `esp32` node and calls hylink::run(). Without ARDUINO only the codec is compiled (host tests).
+// `esp32` or `blackpill` node and calls hylink::run(). Without ARDUINO only the codec is compiled
+// (host tests).
 #pragma once
 
 #include <stddef.h>
@@ -314,7 +317,12 @@ inline bool each_sample(const uint8_t *p, size_t n, F &&f)
 #ifdef ARDUINO
 #include <Arduino.h>
 #include <Wire.h>
+#if defined(ARDUINO_ARCH_STM32)
+#define HYLINK_STM32 1
+#include <stm32yyxx_ll_adc.h> // VDDA from the internal reference
+#else
 #include <esp_timer.h>
+#endif
 
 namespace hylink {
 
@@ -410,6 +418,60 @@ struct Firmware
 
 // ------------------------------------------------------------------------------ outputs
 
+#ifdef HYLINK_STM32
+// PWM on the timer channel STM32duino's pin map gives the pin; the channels of a timer share its
+// frequency (the engine refuses a config where they would differ).
+struct PwmOut
+{
+    uint32_t pin;
+    HardwareTimer *timer;
+    uint32_t channel;
+    uint8_t bits;
+};
+static PwmOut pwm_outs[24];
+static size_t pwm_n = 0;
+
+inline HardwareTimer *timer_of(TIM_TypeDef *instance)
+{
+    static TIM_TypeDef *instances[12];
+    static HardwareTimer *timers[12];
+    for (size_t i = 0; i < 12; ++i) {
+        if (instances[i] == instance)
+            return timers[i];
+        if (!instances[i]) {
+            instances[i] = instance;
+            timers[i] = new HardwareTimer(instance);
+            return timers[i];
+        }
+    }
+    return nullptr;
+}
+
+inline void pwm_attach(uint32_t pin, uint8_t ledc, uint32_t freq, uint8_t bits)
+{
+    (void)ledc;
+    const PinName pn = digitalPinToPinName(pin);
+    TIM_TypeDef *instance = (TIM_TypeDef *)pinmap_peripheral(pn, PinMap_TIM);
+    HardwareTimer *t = instance ? timer_of(instance) : nullptr;
+    if (!t || pwm_n >= sizeof pwm_outs / sizeof pwm_outs[0])
+        return;
+    const uint32_t channel = STM_PIN_CHANNEL(pinmap_function(pn, PinMap_TIM));
+    t->setMode(channel, TIMER_OUTPUT_COMPARE_PWM1, pin);
+    t->setOverflow(freq, HERTZ_FORMAT);
+    t->setCaptureCompare(channel, 0, (TimerCompareFormat_t)bits);
+    t->resume();
+    pwm_outs[pwm_n++] = PwmOut{pin, t, channel, bits};
+}
+
+inline void pwm_write(uint32_t pin, uint8_t ledc, uint32_t duty)
+{
+    (void)ledc;
+    for (size_t i = 0; i < pwm_n; ++i)
+        if (pwm_outs[i].pin == pin)
+            pwm_outs[i].timer->setCaptureCompare(pwm_outs[i].channel, duty,
+                                                 (TimerCompareFormat_t)pwm_outs[i].bits);
+}
+#else
 inline void pwm_attach(uint8_t gpio, uint8_t ledc, uint32_t freq, uint8_t bits)
 {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -431,19 +493,29 @@ inline void pwm_write(uint8_t gpio, uint8_t ledc, uint32_t duty)
     ledcWrite(ledc, duty);
 #endif
 }
+#endif // HYLINK_STM32
 
 /// A servo pulse in microseconds on a 50 Hz, 16-bit channel.
-inline void servo_write(uint8_t gpio, uint8_t ledc, uint32_t us)
+inline void servo_write(uint32_t gpio, uint8_t ledc, uint32_t us)
 {
     pwm_write(gpio, ledc, (uint32_t)((uint64_t)us * 65535u / 20000u));
 }
 
 // ------------------------------------------------------------------------------ sensors
 
+#ifdef HYLINK_STM32
+/// The buses, set by the generated hy_setup (a TwoWire of the pins: the controller they are on).
+static TwoWire *wires[3] = {&Wire, &Wire, &Wire};
+inline TwoWire &bus_of(uint8_t bus)
+{
+    return *wires[bus < 3 ? bus : 0];
+}
+#else
 inline TwoWire &bus_of(uint8_t bus)
 {
     return bus ? Wire1 : Wire;
 }
+#endif
 
 inline bool i2c_write(TwoWire &w, uint8_t addr, const uint8_t *p, size_t n)
 {
@@ -454,7 +526,11 @@ inline bool i2c_write(TwoWire &w, uint8_t addr, const uint8_t *p, size_t n)
 
 inline bool i2c_read(TwoWire &w, uint8_t addr, uint8_t *p, size_t n)
 {
+#ifdef HYLINK_STM32
+    if (w.requestFrom((uint8_t)addr, (uint8_t)n) != n)
+#else
     if (w.requestFrom((uint16_t)addr, (uint8_t)n) != n)
+#endif
         return false;
     for (size_t i = 0; i < n; ++i)
         p[i] = (uint8_t)w.read();
@@ -691,12 +767,20 @@ inline void steppers_start(Stepper *st, size_t n)
     the_steppers_n = n;
     if (!n)
         return;
+#ifdef HYLINK_STM32
+    // TIM11: no pin's PWM is on it (STM32duino gives PB9 TIM4 first)
+    HardwareTimer *t = new HardwareTimer(TIM11);
+    t->setOverflow(STEP_TICK_US, MICROSEC_FORMAT);
+    t->attachInterrupt([] { stepper_tick(nullptr); });
+    t->resume();
+#else
     esp_timer_create_args_t args = {};
     args.callback = stepper_tick;
     args.name = "hylink-steps";
     esp_timer_handle_t t;
     if (esp_timer_create(&args, &t) == ESP_OK)
         esp_timer_start_periodic(t, STEP_TICK_US);
+#endif
 }
 
 // ------------------------------------------------------------------------------ the loop
@@ -716,6 +800,44 @@ inline void text(const char *s)
 /// A random number of this boot: the engine tells a reboot from a reconnection by it.
 static uint32_t boot_id = 0;
 
+#ifdef HYLINK_STM32
+/// From RCC_CSR, read once at boot and cleared (a power-on also sets BOR and PIN: tested first).
+inline uint8_t reset_reason()
+{
+    static int reason = -1;
+    if (reason >= 0)
+        return (uint8_t)reason;
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST))
+        reason = 6;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) || __HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST))
+        reason = 5;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST))
+        reason = 3;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST))
+        reason = 1;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_BORRST))
+        reason = 7;
+    else if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST))
+        reason = 2;
+    else
+        reason = 0;
+    __HAL_RCC_CLEAR_RESET_FLAGS();
+    return (uint8_t)reason;
+}
+
+/// No RNG on the F411: the noise of the temperature sensor's ADC, the cycle counter, the chip's id.
+inline uint32_t random_boot_id()
+{
+    uint32_t h = 2166136261u ^ HAL_GetUIDw0() ^ HAL_GetUIDw1() ^ HAL_GetUIDw2();
+    for (int i = 0; i < 32; ++i) {
+#ifdef ATEMP
+        h = (h ^ (uint32_t)analogRead(ATEMP)) * 16777619u;
+#endif
+        h = (h ^ SysTick->VAL ^ micros()) * 16777619u;
+    }
+    return h;
+}
+#else
 inline uint8_t reset_reason()
 {
     switch (esp_reset_reason()) {
@@ -740,6 +862,12 @@ inline uint8_t reset_reason()
     }
 }
 
+inline uint32_t random_boot_id()
+{
+    return esp_random();
+}
+#endif
+
 inline void send_info(const Firmware &fw)
 {
     Frame f(T_INFO, serial_write);
@@ -751,10 +879,38 @@ inline void send_info(const Firmware &fw)
     f.flush(true);
 }
 
+#ifdef HYLINK_STM32
+/// VDDA in millivolts from the internal reference and its factory calibration.
+inline uint32_t vdda_mv()
+{
+#if defined(AVREF) && defined(__LL_ADC_CALC_VREFANALOG_VOLTAGE)
+    return __LL_ADC_CALC_VREFANALOG_VOLTAGE(analogRead(AVREF), LL_ADC_RESOLUTION_12B);
+#else
+    return 3300;
+#endif
+}
+
+inline uint32_t analog(const AnalogIn &a)
+{
+    const uint32_t raw = (uint32_t)analogRead(a.gpio);
+    return a.millivolts ? raw * vdda_mv() / 4095u : raw;
+}
+
+inline uint32_t touch(uint8_t)
+{
+    return 0; // no touch pins
+}
+#else
 inline uint32_t analog(const AnalogIn &a)
 {
     return a.millivolts ? (uint32_t)analogReadMilliVolts(a.gpio) : (uint32_t)analogRead(a.gpio);
 }
+
+inline uint32_t touch(uint8_t gpio)
+{
+    return touchRead(gpio);
+}
+#endif
 
 /// Every input now (after HELLO): the engine starts from the board's state.
 inline void send_all(Firmware &fw)
@@ -765,7 +921,7 @@ inline void send_all(Firmware &fw)
     for (size_t i = 0; i < fw.ain_n; ++i)
         v.sample(fw.ain[i].ch, analog(fw.ain[i]));
     for (size_t i = 0; i < fw.tin_n; ++i)
-        v.sample(fw.tin[i].ch, touchRead(fw.tin[i].gpio));
+        v.sample(fw.tin[i].ch, touch(fw.tin[i].gpio));
     for (size_t i = 0; i < fw.steppers_n; ++i) {
         Stepper &s = fw.steppers[i];
         s.sent = s.pos;
@@ -777,8 +933,14 @@ inline void send_all(Firmware &fw)
 
 inline void run_setup(Firmware &fw)
 {
-    boot_id = esp_random() | 1; // never 0 (0: unknown)
+#ifdef HYLINK_STM32
+    analogReadResolution(12);
+    reset_reason(); // before anything resets the flags
+#endif
+    boot_id = random_boot_id() | 1; // never 0 (0: unknown)
+#ifndef HYLINK_STM32
     Serial.setRxBufferSize(1024);
+#endif
     Serial.begin(fw.baud);
     fw.setup();
     const uint32_t now_ms = millis();
@@ -843,7 +1005,7 @@ inline void run_loop(Firmware &fw)
         TouchIn &t = fw.tin[i];
         if ((int32_t)(now_us - t.next_us) >= 0) {
             t.next_us = now_us + t.period_us;
-            v.sample(t.ch, touchRead(t.gpio));
+            v.sample(t.ch, touch(t.gpio));
         }
     }
     for (size_t i = 0; i < fw.steppers_n; ++i) {

@@ -1,10 +1,14 @@
-// The modules the `esp32` node can be built for: what each GPIO can do and where its pad is (for
-// the firmware designer's picture). Qt-free.
+// The boards a firmware made in the patch can be built for: the ESP32-WROOM-32 module (the `esp32`
+// node) and the WeAct Black Pill, STM32F411CE (the `blackpill` node). What each pin can do and
+// where its pad is (for the firmware designer's picture). Qt-free.
+//
+// A pin is an int: the ESP32's GPIO number; on an STM32 16 × port + bit (PA0 0, PB0 16, PC13 45).
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace hy::esp32 {
@@ -37,6 +41,9 @@ struct PinCaps
     int touch = -1;         // touch channel T0..T9, -1: none
     bool strapping = false; // sampled at reset: a level forced on it can stop the boot
     std::string_view note;  // a word for the designer: "input only", "boot button"…
+    // The timer its PWM is on: -1 any (the ESP32's LEDC), 0 none, n: TIMn (STM32: the core's first
+    // in its pin map) with the channel. The channels of one timer share its frequency.
+    int timer = -1, channel = 0;
 
     bool can(Mode m) const noexcept;
 };
@@ -48,23 +55,57 @@ struct HeaderPin
     std::string_view label; // "IO23", "TXD0", "3V3", "GND"…
 };
 
+enum class Family : std::uint8_t {
+    Esp32, // Arduino-ESP32: the link on UART0 through the board's USB serial chip
+    Stm32, // STM32duino: the link on the chip's own USB (CDC)
+};
+
+/// An I2C controller and the pins it can have (STM32: fixed by the alternate functions; the ESP32
+/// routes any pin, it has none of these).
+struct I2cPins
+{
+    int controller; // 1: I2C1…
+    std::span<const int> sda, scl;
+};
+
 struct Board
 {
     std::string_view id;    // the PlatformIO board id: "esp32dev"
     std::string_view title; // "ESP32-WROOM-32"
+    std::string_view node;  // the node type that carries it: "esp32"
+    Family family = Family::Esp32;
     std::span<const PinCaps> pins;
-    std::span<const HeaderPin> left, right; // the module's sides, top to bottom (antenna up)
-    std::span<const HeaderPin> bottom;      // its bottom edge, left to right
-    int sda = 21, scl = 22;                 // the usual I2C pins
-    std::span<const int> reserved;          // the link to the engine (UART0) and the flash
+    std::span<const HeaderPin> left, right;    // the module's sides, top to bottom (antenna up)
+    std::span<const HeaderPin> bottom;         // its bottom edge, left to right
+    int sda = 21, scl = 22;                    // the usual I2C pins
+    std::span<const int> reserved;             // the link to the engine and the flash
+    std::span<const int> link;                 // of those, the link (the designer says so)
+    int led = 2;                               // the on-board LED
+    bool led_low = false;                      // lit when driven low
+    int i2c_buses = 2;                         // I2C controllers
+    std::span<const I2cPins> i2c;              // empty: any pins
+    int pwm_channels = 16;                     // ESP32: LEDC channels; STM32: by timers (PinCaps)
+    std::span<const std::string_view> uploads; // how it is flashed, the default first; empty: one
 
     const PinCaps *pin(int gpio) const noexcept;
+    /// For people: "GPIO 23", "PA0".
+    std::string pin_name(int gpio) const;
+    /// In the generated C++: "23", "PA0".
+    std::string code_pin(int gpio) const;
+    /// In a port's default name: "23", "pa0".
+    std::string port_pin(int gpio) const;
+    /// The I2C controller of an SDA/SCL pair: 0 when the pair is not one (the ESP32: always 1).
+    int i2c_controller(int sda, int scl) const noexcept;
 };
 
 /// The boards there are: the ESP32-WROOM-32 module (PlatformIO's generic `esp32dev`), whatever
-/// board carries it.
+/// board carries it; the WeAct Black Pill with an STM32F411CE (`blackpill_f411ce`).
 std::span<const Board> boards() noexcept;
 const Board *board(std::string_view id) noexcept;
 const Board &default_board() noexcept;
+/// The board a node type is built for by default ("esp32", "blackpill"); null for another type.
+const Board *board_of_node(std::string_view node) noexcept;
+/// Whether a node type is one of these (its firmware is made in the designer).
+bool is_firmware_node(std::string_view node) noexcept;
 
 } // namespace hy::esp32

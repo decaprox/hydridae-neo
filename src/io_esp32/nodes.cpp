@@ -1,6 +1,8 @@
-// `esp32 <port>`: an ESP32 on a serial port running a firmware generated from the node's hidden
-// `code` attribute (a JSON config, hy/esp32/config.hpp). Inlets are the outputs of the board
-// (out, pwm, dac, servo), outlets its inputs (in, adc, touch, sensor fields), in config order.
+// `esp32 <port>`, `blackpill <port>`: an ESP32 (or a Black Pill, STM32F411, on its own USB) on a
+// serial port running a firmware generated from the node's hidden `code` attribute (a JSON config,
+// hy/esp32/config.hpp). The two are one node; the board of the config decides the rest. Inlets are
+// the outputs of the board (out, pwm, dac, servo), outlets its inputs (in, adc, touch, sensor
+// fields), in config order.
 //
 // The IO task owns the port and the PlatformIO process: SET frames go out as the patch sends
 // values, VALUES/FLOATS come back; HELLO is repeated until the board answers with INFO, whose hash
@@ -87,9 +89,10 @@ struct Queue
 class Esp32Task final : public io::QtTask
 {
 public:
-    Esp32Task(std::string path, std::uint32_t baud, std::shared_ptr<Queue> q)
+    Esp32Task(std::string path, std::uint32_t baud, bool native_usb, std::shared_ptr<Queue> q)
         : path_(std::move(path))
         , baud_(baud)
+        , native_usb_(native_usb)
         , q_(std::move(q))
     {}
 
@@ -160,8 +163,9 @@ private:
             reconnect_later([this] { open(); });
             return;
         }
-        // DTR/RTS low: on a DevKit they drive EN and GPIO0 (the auto-reset circuit)
-        port_->setDataTerminalReady(false);
+        // DTR/RTS low: on a DevKit they drive EN and GPIO0 (the auto-reset circuit). On the chip's
+        // own USB (STM32duino's CDC) DTR high says a terminal is there: the board writes then.
+        port_->setDataTerminalReady(native_usb_);
         port_->setRequestToSend(false);
         deframer_ = {};
         QObject::connect(port_.get(), &QSerialPort::readyRead, [this] { read(); });
@@ -338,10 +342,16 @@ private:
             return;
         }
         QStringList args{"run", "-d", QString::fromStdString(dir->string())};
+        const std::string upload = esp32::upload_of(config);
         if (flash) {
             args << "-t" << "upload";
-            if (!path_.empty())
+            if (!path_.empty() && upload.empty()) // DFU and ST-Link find the board themselves
                 args << "--upload-port" << QString::fromStdString(path_);
+            if (upload == "dfu")
+                log("DFU: the board must be in its boot loader: hold BOOT0, press and release "
+                    "NRST, release BOOT0 (then it is 0483:df11 on USB, not the serial port)");
+            else if (upload == "stlink")
+                log("ST-Link: on the SWD pins at the board's end (3V3, DIO, CLK, GND)");
         }
         log("$ " + pio->string() + " " + args.join(' ').toStdString());
         phase("building");
@@ -387,8 +397,11 @@ private:
                 phase("flashing");
             }
             int progress = -1;
+            static const QRegularExpression dfu(QStringLiteral(R"(^Download\s.*?(\d+)%)"));
             if (const auto m = percent.match(line); m.hasMatch() && line.contains("Writing at"))
                 progress = m.captured(1).toInt();
+            else if (const auto d = dfu.match(line); d.hasMatch()) // dfu-util
+                progress = d.captured(1).toInt();
             log(line.toStdString(), progress);
         }
     }
@@ -427,6 +440,7 @@ private:
 
     std::string path_;
     std::uint32_t baud_;
+    bool native_usb_;
     std::shared_ptr<Queue> q_;
     std::unique_ptr<QObject> wake_;
     std::unique_ptr<QSerialPort> port_;
@@ -453,8 +467,9 @@ std::string wire_reset_symbol(std::uint8_t reason);
 class Esp32 final : public Node
 {
 public:
-    Esp32(std::string port, Config cfg, std::vector<std::string> problems)
-        : port_(std::move(port))
+    Esp32(std::string type, std::string port, Config cfg, std::vector<std::string> problems)
+        : type_(std::move(type))
+        , port_(std::move(port))
         , cfg_(std::move(cfg))
         , problems_(std::move(problems))
         , channels_(esp32::channels(cfg_))
@@ -476,7 +491,9 @@ public:
         if (const auto pio = esp32::find_pio())
             pio_ = pio->string();
         q_ = std::make_shared<Queue>();
-        ctx.spawn(std::make_unique<Esp32Task>(port_, cfg_.baud, q_));
+        const esp32::Board *b = esp32::board(cfg_.board);
+        ctx.spawn(std::make_unique<Esp32Task>(port_, cfg_.baud,
+                                              b && b->family == esp32::Family::Stm32, q_));
     }
 
     void on_input(Ctx &ctx, std::size_t inlet, Value v) override
@@ -534,7 +551,7 @@ public:
             if (m->ok && m->text == "flashed")
                 progress_ = 100;
             log_.push_back((m->ok ? "✓ " : "✗ ") + m->text);
-            ctx.post("esp32: " + m->text);
+            ctx.post(type_ + ": " + m->text);
             ctx.ui_changed();
             return;
         }
@@ -630,7 +647,7 @@ private:
                 boot_ = m.info.boot;
             if (rebooted) {
                 const std::string why(esp32::wire::reset_name(m.info.reset));
-                ctx.post("esp32: the board restarted (" + why +
+                ctx.post(type_ + ": the board restarted (" + why +
                          "): stepper positions start from 0");
                 for (std::size_t i = 0; i < channels_.size(); ++i)
                     if (channels_[i].stepper == esp32::StepperPort::Target)
@@ -678,7 +695,7 @@ private:
                              Value::from(static_cast<double>(s.value)));
             return;
         case Type::Text:
-            ctx.post("esp32: " + m.text);
+            ctx.post(type_ + ": " + m.text);
             return;
         default:
             return;
@@ -695,6 +712,7 @@ private:
         ctx.emit(link_outlet_, Value::from(static_cast<std::int64_t>(up)));
     }
 
+    std::string type_; // "esp32", "blackpill"
     std::string port_;
     Config cfg_;
     std::vector<std::string> problems_;
@@ -761,24 +779,26 @@ PortType port_type(const esp32::Channel &ch, const Config &c)
 std::string port_doc(const esp32::Channel &ch, const Config &c)
 {
     using esp32::Mode;
+    const esp32::Board *bd = esp32::board(c.board);
+    const auto pn = [bd](int g) { return bd ? bd->pin_name(g) : std::format("GPIO {}", g); };
     if (ch.stepper != esp32::StepperPort::None) {
         const auto &b = c.buses[static_cast<std::size_t>(ch.bus)];
         switch (ch.stepper) {
         case esp32::StepperPort::Target:
-            return std::format("stepper (STEP {}, DIR {}): the position to go to, steps", b.step,
-                               b.dir);
+            return std::format("stepper (STEP {}, DIR {}): the position to go to, steps",
+                               pn(b.step), pn(b.dir));
         case esp32::StepperPort::Speed:
             return std::format("stepper: top speed, steps/s (at boot {})", b.max_speed);
         case esp32::StepperPort::Enable:
-            return std::format("stepper: the driver on 1 / off 0 (EN GPIO {})", b.en);
+            return std::format("stepper: the driver on 1 / off 0 (EN {})", pn(b.en));
         case esp32::StepperPort::Zero:
             return "stepper: anything: the position here becomes 0";
         case esp32::StepperPort::Position:
             return std::format("stepper: where it is, steps ({} Hz while moving)", b.rate_hz);
         case esp32::StepperPort::Home:
-            return std::format("stepper: the home switch (GPIO {}), 1 closed; going down onto it "
+            return std::format("stepper: the home switch ({}), 1 closed; going down onto it "
                                "stops there and makes the position 0",
-                               b.home);
+                               pn(b.home));
         case esp32::StepperPort::None:
             break;
         }
@@ -794,23 +814,23 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
     const auto &p = c.pins[static_cast<std::size_t>(ch.pin)];
     switch (ch.mode) {
     case Mode::In:
-        return std::format("GPIO {}: 0/1 on change", p.gpio);
+        return std::format("{}: 0/1 on change", pn(p.gpio));
     case Mode::Out:
-        return std::format("GPIO {}: 0/1", p.gpio);
+        return std::format("{}: 0/1", pn(p.gpio));
     case Mode::Adc:
-        return std::format("GPIO {}: {} at {} Hz", p.gpio,
+        return std::format("{}: {} at {} Hz", pn(p.gpio),
                            p.units == esp32::Units::Volts ? "volts"
                            : p.units == esp32::Units::Raw ? "0..4095"
                                                           : "0..1",
                            p.rate_hz);
     case Mode::Pwm:
-        return std::format("GPIO {}: duty 0..1 ({} Hz, {} bits)", p.gpio, p.pwm_freq, p.pwm_bits);
+        return std::format("{}: duty 0..1 ({} Hz, {} bits)", pn(p.gpio), p.pwm_freq, p.pwm_bits);
     case Mode::Dac:
-        return std::format("GPIO {}: 0..1 (0..3.3 V)", p.gpio);
+        return std::format("{}: 0..1 (0..3.3 V)", pn(p.gpio));
     case Mode::Touch:
-        return std::format("GPIO {}: touch reading at {} Hz (lower: touched)", p.gpio, p.rate_hz);
+        return std::format("{}: touch reading at {} Hz (lower: touched)", pn(p.gpio), p.rate_hz);
     case Mode::Servo:
-        return std::format("GPIO {}: angle 0..180", p.gpio);
+        return std::format("{}: angle 0..180", pn(p.gpio));
     case Mode::Off:
         break;
     }
@@ -821,7 +841,7 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
 
 void register_nodes(Registry &registry)
 {
-    registry.add_choices("esp32", "0", [] {
+    const auto ports = [] {
         std::vector<Choice> out;
         for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts()) {
             std::string label = p.systemLocation().toStdString();
@@ -831,46 +851,60 @@ void register_nodes(Registry &registry)
             out.push_back({p.systemLocation().toStdString(), std::move(label)});
         }
         return out;
-    });
-    NodeDoc doc("esp32", "device",
-                "An ESP32 on a serial port with a firmware made here: a middle click opens the "
-                "firmware designer (pins as inputs, outputs, ADC, PWM, DAC, touch, servo; I2C "
-                "sensors; stepper drivers) and flashes the board through PlatformIO. Inlets "
-                "are the board's outputs, outlets its inputs and sensor readings.");
-    doc.args = "[port]";
-    registry.add(std::move(doc),
-                 [](std::span<const Value> args,
-                    const Attrs &attrs) -> std::expected<Instance, std::string> {
-                     std::string port = args.empty() ? std::string() : text_of(args[0]);
-                     Config cfg = esp32::default_config();
-                     std::vector<std::string> problems;
-                     if (const auto it = attrs.find("code"); it != attrs.end()) {
-                         auto parsed = esp32::parse_config(text_of(it->second));
-                         if (parsed)
-                             cfg = std::move(*parsed);
-                         else
-                             return std::unexpected(parsed.error());
-                     }
-                     problems = esp32::problems(cfg);
-                     Ports p;
-                     const auto chans = esp32::channels(cfg);
-                     for (const esp32::Channel &ch : chans)
-                         if (ch.output)
-                             p = std::move(p).hot(ch.name, port_type(ch, cfg), port_doc(ch, cfg));
-                     for (const esp32::Channel &ch : chans)
-                         if (!ch.output)
-                             p = std::move(p).outlet(ch.name, port_type(ch, cfg),
-                                                     port_doc(ch, cfg));
-                     p = std::move(p)
-                             .outlet("link", PortType::Int,
-                                     "1 while the board answers, 0 when it does not (on change)")
-                             .outlet("reset", PortType::Symbol,
-                                     "the board restarted: why (power_on, reset_pin, crash, "
-                                     "watchdog, brownout…); stepper targets are not sent again");
-                     return Instance::make<Esp32>(std::move(p), std::move(port), std::move(cfg),
-                                                  std::move(problems))
-                         .with_ui();
-                 });
+    };
+    for (const esp32::Board &board : esp32::boards()) {
+        const std::string type(board.node);
+        registry.add_choices(type, "0", ports);
+        NodeDoc doc(type, "device",
+                    board.family == esp32::Family::Stm32
+                        ? "A Black Pill (STM32F411CE) on its USB port with a firmware made here: "
+                          "a middle click opens the firmware designer (pins as inputs, outputs, "
+                          "ADC, PWM, servo; I2C sensors; stepper drivers) and flashes the board "
+                          "through PlatformIO (DFU: BOOT0 held at reset, or an ST-Link). Inlets "
+                          "are the board's outputs, outlets its inputs and sensor readings."
+                        : "An ESP32 on a serial port with a firmware made here: a middle click "
+                          "opens the firmware designer (pins as inputs, outputs, ADC, PWM, DAC, "
+                          "touch, servo; I2C sensors; stepper drivers) and flashes the board "
+                          "through PlatformIO. Inlets are the board's outputs, outlets its "
+                          "inputs and sensor readings.");
+        doc.args = "[port]";
+        registry.add(
+            std::move(doc),
+            [type, id = std::string(board.id)](std::span<const Value> args, const Attrs &attrs)
+                -> std::expected<Instance, std::string> {
+                std::string port = args.empty() ? std::string() : text_of(args[0]);
+                Config cfg = esp32::default_config(id);
+                if (const auto it = attrs.find("code"); it != attrs.end()) {
+                    auto parsed = esp32::parse_config(text_of(it->second));
+                    if (parsed)
+                        cfg = std::move(*parsed);
+                    else
+                        return std::unexpected(parsed.error());
+                }
+                std::vector<std::string> problems = esp32::problems(cfg);
+                if (const esp32::Board *b = esp32::board(cfg.board); b && b->node != type)
+                    problems.insert(
+                        problems.begin(),
+                        std::format("the firmware is for the {} (a `{}` node)", b->title, b->node));
+                Ports p;
+                const auto chans = esp32::channels(cfg);
+                for (const esp32::Channel &ch : chans)
+                    if (ch.output)
+                        p = std::move(p).hot(ch.name, port_type(ch, cfg), port_doc(ch, cfg));
+                for (const esp32::Channel &ch : chans)
+                    if (!ch.output)
+                        p = std::move(p).outlet(ch.name, port_type(ch, cfg), port_doc(ch, cfg));
+                p = std::move(p)
+                        .outlet("link", PortType::Int,
+                                "1 while the board answers, 0 when it does not (on change)")
+                        .outlet("reset", PortType::Symbol,
+                                "the board restarted: why (power_on, reset_pin, crash, "
+                                "watchdog, brownout…); stepper targets are not sent again");
+                return Instance::make<Esp32>(std::move(p), type, std::move(port), std::move(cfg),
+                                             std::move(problems))
+                    .with_ui();
+            });
+    }
 }
 
 } // namespace hy::io_esp32

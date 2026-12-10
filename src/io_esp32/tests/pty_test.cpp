@@ -174,6 +174,29 @@ TEST_CASE("esp32: ports come from the firmware config", "[esp32]")
     REQUIRE(h.error(h.engine.add_node(bad)));
 }
 
+TEST_CASE("blackpill: the same node on a Black Pill", "[esp32][blackpill]")
+{
+    testing::Harness h(registry());
+    NodeDef plain("blackpill"); // no config: the LED on PC13
+    const NodeId d = h.engine.add_node(plain);
+    REQUIRE(h.engine.ports(d)->inlets.size() == 1);
+    REQUIRE(h.engine.ports(d)->inlets[0].name == "led");
+
+    NodeDef adc("blackpill");
+    adc.attrs["code"] =
+        Value::string(R"({"board":"blackpill_f411ce","pins":[{"gpio":0,"mode":"adc"}]})");
+    const NodeId a = h.engine.add_node(adc);
+    REQUIRE(h.engine.ports(a)->outlets[0].name == "adc_pa0");
+
+    // an ESP32's firmware on a blackpill node: the ports are made all the same (the node says
+    // so when it starts)
+    NodeDef other("blackpill");
+    other.attrs["code"] = Value::string(config_json);
+    const NodeId o = h.engine.add_node(other);
+    REQUIRE(h.engine.ports(o));
+    CHECK(h.engine.ports(o)->inlets[0].name == "led");
+}
+
 TEST_CASE("esp32: hello, values both ways through a pty pair", "[esp32]")
 {
     HY_REQUIRE_PROGRAM(socat, "socat");

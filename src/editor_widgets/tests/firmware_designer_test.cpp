@@ -56,19 +56,21 @@ private:
 Registry registry()
 {
     Registry r = nodes_std::make_registry();
-    r.add(NodeDoc("esp32", "device", "an ESP32 (stand-in)"),
-          [](std::span<const Value>, const Attrs &attrs) -> std::expected<Instance, std::string> {
-              esp32::Config c = esp32::default_config();
-              if (const auto it = attrs.find("code"); it != attrs.end())
-                  if (const StringPtr *s = it->second.get_if<StringPtr>(); s && *s)
-                      if (auto parsed = esp32::parse_config(**s))
-                          c = *parsed;
-              Ports p;
-              for (const auto &ch : esp32::channels(c))
-                  p = ch.output ? std::move(p).hot(ch.name, PortType::Any)
-                                : std::move(p).outlet(ch.name, PortType::Any);
-              return Instance::make<FakeEsp32>(std::move(p)).with_ui();
-          });
+    for (const esp32::Board &b : esp32::boards())
+        r.add(NodeDoc(std::string(b.node), "device", "a board (stand-in)"),
+              [id = std::string(b.id)](std::span<const Value>,
+                                       const Attrs &attrs) -> std::expected<Instance, std::string> {
+                  esp32::Config c = esp32::default_config(id);
+                  if (const auto it = attrs.find("code"); it != attrs.end())
+                      if (const StringPtr *s = it->second.get_if<StringPtr>(); s && *s)
+                          if (auto parsed = esp32::parse_config(**s))
+                              c = *parsed;
+                  Ports p;
+                  for (const auto &ch : esp32::channels(c))
+                      p = ch.output ? std::move(p).hot(ch.name, PortType::Any)
+                                    : std::move(p).outlet(ch.name, PortType::Any);
+                  return Instance::make<FakeEsp32>(std::move(p)).with_ui();
+              });
     return r;
 }
 
@@ -115,6 +117,67 @@ class FirmwareDesignerTest : public QObject
     }
 
 private Q_SLOTS:
+    void a_black_pill_is_drawn_with_its_pins_and_buses()
+    {
+        auto w = std::make_unique<MainWindow>(Settings{}, false);
+        w->resize(1400, 860);
+        w->show();
+        w->attach(std::make_unique<LoopbackTransport>(hub, engine, 1, protocol::Role::Editor),
+                  "loop");
+        w->poll();
+        w->session()->req(protocol::req::New{});
+        w->poll();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->editor()->add_object("blackpill /dev/ttyACM0", {80, 80}));
+        w->poll();
+        const editor::Rect r = node_rect(w->session()->snapshot.nodes[0], w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->firmware_designer() && w->firmware_designer()->isVisible());
+        FirmwareDesigner *d = w->firmware_designer();
+        QCOMPARE(d->config().board, std::string("blackpill_f411ce"));
+        QCOMPARE(d->config().pins.at(0).gpio, 45); // the LED on PC13
+
+        // a click on PA0's pad (left header, sixth) picks it; ADC there
+        const auto pa0 = d->board()->pad_of(0);
+        QVERIFY(pa0);
+        QVERIFY(!d->board()->pad_of(27)); // no PB11 on this chip
+        QTest::mouseClick(d->board(), Qt::LeftButton, {}, (*pa0 + QPointF(-8, 0)).toPoint());
+        QTRY_COMPARE(d->board()->selected(), 0);
+        d->edit([](esp32::Config &c) {
+            esp32::PinConfig p;
+            p.gpio = 0;
+            p.mode = esp32::Mode::Adc;
+            c.pins.push_back(p);
+        });
+        const auto button = [d](const QString &text) -> QPushButton * {
+            for (QPushButton *b : d->findChildren<QPushButton *>())
+                if (b->text() == text && b->isVisible())
+                    return b;
+            return nullptr;
+        };
+        // two I2C buses: I2C1 on PB7/PB6, the next on another controller
+        for (int k = 0; k < 2; ++k) {
+            QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
+            button(QStringLiteral("+ bus"))->click();
+            QApplication::processEvents();
+        }
+        QCOMPARE(d->config().buses.size(), std::size_t{2});
+        QCOMPARE(d->config().buses[0].sda, 23);
+        QCOMPARE(d->config().buses[0].scl, 22);
+        const esp32::Board *b = esp32::board("blackpill_f411ce");
+        QVERIFY(b->i2c_controller(d->config().buses[1].sda, d->config().buses[1].scl) > 1);
+        QVERIFY(esp32::problems(d->config()).empty());
+        QApplication::processEvents();
+        QTest::qWait(50);
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w->grab().save(dir + QStringLiteral("/firmware-designer-blackpill.png"));
+        d->close_back(true);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{1}); // adc_pa0
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets[0].name, std::string("adc_pa0"));
+    }
+
     void the_middle_button_opens_it_and_pins_and_sensors_become_ports()
     {
         auto w = std::make_unique<MainWindow>(Settings{}, false);

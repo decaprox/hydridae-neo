@@ -1,6 +1,7 @@
-// The firmware of an `esp32` node: what each pin does and the buses with their sensors. It lives
-// in the patch as JSON (the node's hidden `code` attribute) and decides both the firmware that is
-// built and the node's ports. Qt-free.
+// The firmware of an `esp32` or `blackpill` node: the board, what each pin does and the buses with
+// their sensors. It lives in the patch as JSON (the node's hidden `code` attribute) and decides
+// both the firmware that is built and the node's ports. Qt-free. (On an STM32 a pin is 16 × port +
+// bit: board.hpp; "upload" is how it is flashed, "dfu" or "stlink", absent: the board's first.)
 //
 // {"board":"esp32dev","baud":921600,"failsafe":2000,
 //  "pins":[{"gpio":2,"mode":"out","name":"led"},
@@ -89,6 +90,7 @@ struct Config
     /// the outputs go to their safe values, the steppers stop and their drivers are switched off.
     /// 0: off.
     std::uint32_t failsafe_ms = 2000;
+    std::string upload; // how it is flashed (Board::uploads); empty: the board's default
     std::vector<PinConfig> pins;
     std::vector<BusConfig> buses;
     friend bool operator==(const Config &, const Config &) = default;
@@ -106,8 +108,8 @@ struct SensorType
 std::span<const SensorType> sensor_types() noexcept;
 const SensorType *sensor_type(std::string_view id) noexcept;
 
-/// A new firmware: the on-board LED as an output.
-Config default_config();
+/// A new firmware for a board (Board::id): the on-board LED as an output.
+Config default_config(std::string_view board = "esp32dev");
 std::expected<Config, std::string> parse_config(std::string_view json);
 /// Canonical compact JSON (the same config gives the same text: it is hashed).
 std::string to_json(const Config &c);
@@ -143,8 +145,10 @@ struct Channel
 /// Every channel in wire order: the pins in config order, then the buses in config order (an
 /// I2C bus: each sensor's fields; a stepper: target, speed, enable, zero, position, home).
 std::vector<Channel> channels(const Config &c);
-/// The name a pin's port gets.
-std::string port_name(const PinConfig &p);
+/// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
+std::string port_name(const Config &c, const PinConfig &p);
+/// How a board is flashed: the config's choice or the board's default ("" for the ESP32).
+std::string upload_of(const Config &c);
 
 /// FNV-1a of the canonical JSON and the protocol version: the board reports the hash of its
 /// firmware, the node compares it with its own config.

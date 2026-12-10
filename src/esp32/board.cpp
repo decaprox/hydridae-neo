@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <format>
 
 namespace hy::esp32 {
 
@@ -102,9 +104,136 @@ constexpr std::array<HeaderPin, 14> module_right{{
 }};
 constexpr std::array<int, 8> esp32_reserved{1, 3, 6, 7, 8, 9, 10, 11};
 
-const std::array<Board, 1> all_boards{{
-    Board{"esp32dev", "ESP32-WROOM-32", esp32_pins, module_left, module_right, module_bottom, 21,
-          22, esp32_reserved},
+constexpr std::array<int, 2> esp32_link{1, 3};
+
+// WeAct Black Pill V2/V3 with an STM32F411CEU6 (UFQFPN48): RM0383, the datasheet's alternate
+// function table and STM32duino's PinMap_TIM / PinMap_I2C for the F411CE. A pin is 16 × port +
+// bit. PA11/PA12 are the USB the link runs on; PA13/PA14 (SWD) are not on the long headers.
+constexpr int PA(int n)
+{
+    return n;
+}
+constexpr int PB(int n)
+{
+    return 16 + n;
+}
+constexpr int PC(int n)
+{
+    return 32 + n;
+}
+constexpr PinCaps S(int pin, int adc, int timer, int channel, std::string_view note)
+{
+    PinCaps c{pin, true, true, true, adc, false, -1, false, note};
+    c.timer = timer;
+    c.channel = channel;
+    return c;
+}
+
+// PWM: the timer channels STM32duino uses for each pin (not the complementary outputs of TIM1:
+// PA7, PB0, PB1, PB13–PB15 have only those first in its map, and are offered without PWM).
+constexpr std::array<PinCaps, 28> blackpill_pins{{
+    S(PA(0), 1, 2, 1, "the KEY button (to GND)"),
+    S(PA(1), 1, 2, 2, ""),
+    S(PA(2), 1, 2, 3, ""),
+    S(PA(3), 1, 2, 4, ""),
+    S(PA(4), 1, 0, 0, ""),
+    S(PA(5), 1, 2, 1, ""),
+    S(PA(6), 1, 3, 1, ""),
+    S(PA(7), 1, 0, 0, ""),
+    S(PA(8), 0, 1, 1, "I2C3 SCL"),
+    S(PA(9), 0, 1, 2, "USART1 TX"),
+    S(PA(10), 0, 1, 3, "USART1 RX"),
+    S(PA(15), 0, 2, 1, ""),
+    S(PB(0), 1, 0, 0, ""),
+    S(PB(1), 1, 0, 0, ""),
+    S(PB(2), 0, 0, 0, "BOOT1"),
+    S(PB(3), 0, 2, 2, "I2C2 SDA"),
+    S(PB(4), 0, 3, 1, "I2C3 SDA"),
+    S(PB(5), 0, 3, 2, ""),
+    S(PB(6), 0, 4, 1, "I2C1 SCL by default"),
+    S(PB(7), 0, 4, 2, "I2C1 SDA by default"),
+    S(PB(8), 0, 4, 3, "I2C1 SCL / I2C3 SDA"),
+    S(PB(9), 0, 4, 4, "I2C1 SDA"),
+    S(PB(10), 0, 2, 3, "I2C2 SCL"),
+    S(PB(12), 0, 0, 0, ""),
+    S(PB(13), 0, 0, 0, ""),
+    S(PB(14), 0, 0, 0, ""),
+    S(PB(15), 0, 0, 0, ""),
+    S(PC(13), 0, 0, 0, "the LED (lit low); sinks 3 mA at most"),
+}};
+
+// The two 20-pin headers with the USB-C connector up, component side seen; the SWD header at the
+// bottom end. (PC14/PC15 carry the 32.768 kHz crystal: not offered.)
+constexpr std::array<HeaderPin, 20> pill_left{{
+    {-1, "VB"},    {PC(13), "C13"}, {PC(14), "C14"}, {PC(15), "C15"}, {-1, "R"},
+    {PA(0), "A0"}, {PA(1), "A1"},   {PA(2), "A2"},   {PA(3), "A3"},   {PA(4), "A4"},
+    {PA(5), "A5"}, {PA(6), "A6"},   {PA(7), "A7"},   {PB(0), "B0"},   {PB(1), "B1"},
+    {PB(2), "B2"}, {PB(10), "B10"}, {-1, "3V3"},     {-1, "GND"},     {-1, "5V"},
+}};
+constexpr std::array<HeaderPin, 20> pill_right{{
+    {PB(12), "B12"}, {PB(13), "B13"}, {PB(14), "B14"}, {PB(15), "B15"}, {PA(8), "A8"},
+    {PA(9), "A9"},   {PA(10), "A10"}, {PA(11), "A11"}, {PA(12), "A12"}, {PA(15), "A15"},
+    {PB(3), "B3"},   {PB(4), "B4"},   {PB(5), "B5"},   {PB(6), "B6"},   {PB(7), "B7"},
+    {PB(8), "B8"},   {PB(9), "B9"},   {-1, "5V"},      {-1, "GND"},     {-1, "3V3"},
+}};
+constexpr std::array<HeaderPin, 4> pill_swd{{
+    {-1, "3V3"},
+    {-1, "DIO"},
+    {-1, "CLK"},
+    {-1, "GND"},
+}};
+constexpr std::array<int, 2> blackpill_reserved{PA(11), PA(12)};
+constexpr std::array<int, 2> i2c1_sda{PB(7), PB(9)};
+constexpr std::array<int, 2> i2c1_scl{PB(6), PB(8)};
+constexpr std::array<int, 1> i2c2_sda{PB(3)};
+constexpr std::array<int, 1> i2c2_scl{PB(10)};
+constexpr std::array<int, 2> i2c3_sda{PB(4), PB(8)};
+constexpr std::array<int, 1> i2c3_scl{PA(8)};
+const std::array<I2cPins, 3> blackpill_i2c{{
+    {1, i2c1_sda, i2c1_scl},
+    {2, i2c2_sda, i2c2_scl},
+    {3, i2c3_sda, i2c3_scl},
+}};
+// dfu: the ROM's boot loader over USB (BOOT0 held at reset); stlink: an ST-Link on SWD
+constexpr std::array<std::string_view, 2> blackpill_uploads{"dfu", "stlink"};
+
+const std::array<Board, 2> all_boards{{
+    Board{.id = "esp32dev",
+          .title = "ESP32-WROOM-32",
+          .node = "esp32",
+          .family = Family::Esp32,
+          .pins = esp32_pins,
+          .left = module_left,
+          .right = module_right,
+          .bottom = module_bottom,
+          .sda = 21,
+          .scl = 22,
+          .reserved = esp32_reserved,
+          .link = esp32_link,
+          .led = 2,
+          .led_low = false,
+          .i2c_buses = 2,
+          .i2c = {},
+          .pwm_channels = 16,
+          .uploads = {}},
+    Board{.id = "blackpill_f411ce",
+          .title = "Black Pill STM32F411CE",
+          .node = "blackpill",
+          .family = Family::Stm32,
+          .pins = blackpill_pins,
+          .left = pill_left,
+          .right = pill_right,
+          .bottom = pill_swd,
+          .sda = PB(7),
+          .scl = PB(6),
+          .reserved = blackpill_reserved,
+          .link = blackpill_reserved,
+          .led = PC(13),
+          .led_low = true,
+          .i2c_buses = 3,
+          .i2c = blackpill_i2c,
+          .pwm_channels = 0,
+          .uploads = blackpill_uploads},
 }};
 
 } // namespace
@@ -138,9 +267,10 @@ bool PinCaps::can(Mode m) const noexcept
     case Mode::In:
         return input;
     case Mode::Out:
+        return output;
     case Mode::Pwm:
     case Mode::Servo:
-        return output;
+        return output && timer != 0;
     case Mode::Adc:
         return adc != 0;
     case Mode::Dac:
@@ -162,6 +292,38 @@ std::span<const Board> boards() noexcept
     return all_boards;
 }
 
+std::string Board::pin_name(int gpio) const
+{
+    if (family == Family::Stm32)
+        return std::format("P{}{}", static_cast<char>('A' + gpio / 16), gpio % 16);
+    return std::format("GPIO {}", gpio);
+}
+
+std::string Board::code_pin(int gpio) const
+{
+    if (family == Family::Stm32)
+        return pin_name(gpio);
+    return std::to_string(gpio);
+}
+
+std::string Board::port_pin(int gpio) const
+{
+    std::string s = code_pin(gpio);
+    for (char &c : s)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+int Board::i2c_controller(int sda_pin, int scl_pin) const noexcept
+{
+    if (i2c.empty())
+        return 1;
+    for (const I2cPins &c : i2c)
+        if (std::ranges::contains(c.sda, sda_pin) && std::ranges::contains(c.scl, scl_pin))
+            return c.controller;
+    return 0;
+}
+
 const Board *board(std::string_view id) noexcept
 {
     const auto it = std::ranges::find(all_boards, id, &Board::id);
@@ -171,6 +333,17 @@ const Board *board(std::string_view id) noexcept
 const Board &default_board() noexcept
 {
     return all_boards.front();
+}
+
+const Board *board_of_node(std::string_view node) noexcept
+{
+    const auto it = std::ranges::find(all_boards, node, &Board::node);
+    return it == all_boards.end() ? nullptr : &*it;
+}
+
+bool is_firmware_node(std::string_view node) noexcept
+{
+    return board_of_node(node) != nullptr;
 }
 
 } // namespace hy::esp32
