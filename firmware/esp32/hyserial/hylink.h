@@ -368,6 +368,8 @@ struct Sensor
     int32_t raw;
     int16_t cal[11];
     uint8_t oss; // BMP180: its oversampling
+    // not answering: tried again once a second, not at its rate (each try is I2C time)
+    uint32_t tried_ms;
 };
 
 constexpr uint8_t NO_PIN = 0xFF;
@@ -998,6 +1000,9 @@ inline void run_setup(Firmware &fw)
     boot_id = random_boot_id() | 1; // never 0 (0: unknown)
 #ifndef HYLINK_STM32
     Serial.setRxBufferSize(1024);
+    // ESP-IDF's own log goes to the same UART: a sensor not answering ("I2C transaction
+    // failed") would break the frames and take the loop's time
+    esp_log_level_set("*", ESP_LOG_NONE);
 #endif
     Serial.begin(fw.baud);
     fw.setup();
@@ -1007,8 +1012,10 @@ inline void run_setup(Firmware &fw)
         d.stable = d.last = (uint8_t)(digitalRead(d.gpio) ^ (d.invert ? 1 : 0));
         d.changed_ms = now_ms;
     }
-    for (size_t i = 0; i < fw.sensors_n; ++i)
+    for (size_t i = 0; i < fw.sensors_n; ++i) {
         fw.sensors[i].ok = sensor_init(fw.sensors[i]);
+        fw.sensors[i].tried_ms = millis() | 1;
+    }
     steppers_start(fw.steppers, fw.steppers_n);
     const uint8_t zero = 0; // ends whatever the boot ROM left on the line
     Serial.write(&zero, 1);
@@ -1129,7 +1136,13 @@ inline void run_loop(Firmware &fw)
             s.started_us = now_us;
         s.next_us = now_us + s.period_us;
         float out[8];
-        const int n = s.ok || (s.ok = sensor_init(s)) ? sensor_read(s, out, now_us) : 0;
+        if (!s.ok) {
+            if (s.tried_ms != 0 && now_ms - s.tried_ms < 1000)
+                continue;
+            s.tried_ms = now_ms | 1;
+            s.ok = sensor_init(s);
+        }
+        const int n = s.ok ? sensor_read(s, out, now_us) : 0;
         if (n < 0) // in progress: sensor_read set next_us
             continue;
         if (n > 0) { // the period from the start of the reading; the next one now if it took longer
@@ -1139,6 +1152,7 @@ inline void run_loop(Firmware &fw)
         if (n == 0) {
             s.ok = false;
             s.phase = 0;
+            s.tried_ms = now_ms | 1; // a reading failed: the next try in a second
             if (now_ms - s.complained_ms > 5000 || s.complained_ms == 0) {
                 s.complained_ms = now_ms | 1;
                 char msg[48];
