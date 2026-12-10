@@ -100,6 +100,9 @@ public:
     /// Changes the config as the side panel does (tests, and the panel itself).
     void edit(const std::function<void(esp32::Config &)> &change, bool rebuild = true);
     void select_pin(int gpio);
+    /// An STM32: a new I2C bus on that controller (1, 2, 3), on the first of its pins that are
+    /// free. False when a bus is on it already or its pins are taken.
+    bool add_i2c_bus(int controller);
     /// The changed config to the node (nothing when it did not change). False if it has problems.
     bool apply();
     void build(bool flash);

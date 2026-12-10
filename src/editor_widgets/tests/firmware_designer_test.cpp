@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QtTest/QtTest>
@@ -156,17 +157,37 @@ private Q_SLOTS:
                     return b;
             return nullptr;
         };
-        // two I2C buses: I2C1 on PB7/PB6, the next on another controller
-        for (int k = 0; k < 2; ++k) {
-            QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
-            button(QStringLiteral("+ bus"))->click();
-            QApplication::processEvents();
-        }
+        // "+ bus" asks which controller: I2C1 (PB7/PB6), then I2C2 (PB3/PB10)
+        QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
+        QMenu *menu = button(QStringLiteral("+ bus"))->menu();
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), qsizetype{3});
+        QVERIFY(menu->actions()[0]->text().startsWith(QStringLiteral("I2C1 — SDA PB7/PB9")));
+        menu->actions()[0]->trigger();
+        QApplication::processEvents();
+        QVERIFY(d->add_i2c_bus(2));
+        QVERIFY(!d->add_i2c_bus(1)); // a bus is on it
+        QApplication::processEvents();
         QCOMPARE(d->config().buses.size(), std::size_t{2});
+        QCOMPARE(d->config().buses[0].name, std::string("i2c1"));
         QCOMPARE(d->config().buses[0].sda, 23);
         QCOMPARE(d->config().buses[0].scl, 22);
-        const esp32::Board *b = esp32::board("blackpill_f411ce");
-        QVERIFY(b->i2c_controller(d->config().buses[1].sda, d->config().buses[1].scl) > 1);
+        QCOMPARE(d->config().buses[1].sda, 19);
+        QCOMPARE(d->config().buses[1].scl, 26);
+        QTRY_VERIFY(!button(QStringLiteral("+ bus"))->menu()->actions()[0]->isEnabled());
+        // the second bus moves to I2C3 in its card: PB4/PA8, and its pin lists are I2C3's
+        QList<QComboBox *> ctl;
+        QTRY_VERIFY((ctl = d->findChildren<QComboBox *>(QStringLiteral("i2c_controller"))).size() ==
+                    2);
+        QComboBox *second = ctl[1];
+        const int i3 = second->findData(3);
+        QVERIFY(i3 >= 0);
+        second->setCurrentIndex(i3);
+        Q_EMIT second->activated(i3);
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses[1].sda, 20);
+        QCOMPARE(d->config().buses[1].scl, 8);
+        QCOMPARE(d->config().buses[1].name, std::string("i2c3")); // the name follows
         QVERIFY(esp32::problems(d->config()).empty());
         QApplication::processEvents();
         QTest::qWait(50);

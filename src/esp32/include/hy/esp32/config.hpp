@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "hy/esp32/board.hpp"
@@ -147,6 +148,14 @@ struct Channel
 std::vector<Channel> channels(const Config &c);
 /// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
 std::string port_name(const Config &c, const PinConfig &p);
+/// An STM32's I2C controller (1, 2, 3…): the SDA and SCL pins a bus on it gets, free of the
+/// config's other pins and buses (`except_bus`: the bus being moved, its own pins count as free);
+/// the board's usual pair first. None: the board has no such controller or its pins are taken.
+std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
+                                                int except_bus = -1);
+/// The controller a bus is on (Board::i2c_controller of its pins), 0: not a pair of one.
+int i2c_controller_of(const Config &c, const BusConfig &bus);
+
 /// How a board is flashed: the config's choice or the board's default ("" for the ESP32).
 std::string upload_of(const Config &c);
 

@@ -455,6 +455,28 @@ TEST_CASE("Black Pill: the board, its default, a config's problems", "[esp32][bl
     CHECK(channels(*c)[0].name == "pwm_pa0");
 }
 
+TEST_CASE("Black Pill: the pins of an I2C controller", "[esp32][blackpill]")
+{
+    Config c = default_config("blackpill_f411ce");
+    CHECK(i2c_pins_for(c, 1) == std::pair{23, 22}); // PB7, PB6: the usual
+    CHECK(i2c_pins_for(c, 2) == std::pair{19, 26}); // PB3, PB10
+    CHECK(i2c_pins_for(c, 3) == std::pair{20, 8});  // PB4, PA8
+    CHECK(!i2c_pins_for(c, 4));
+    CHECK(!i2c_pins_for(default_config(), 1)); // the ESP32 routes any pins
+    PinConfig in;
+    in.gpio = 23; // PB7 taken: I2C1 on PB9 and PB6
+    in.mode = Mode::In;
+    c.pins.push_back(in);
+    CHECK(i2c_pins_for(c, 1) == std::pair{25, 22});
+    BusConfig bus;
+    bus.sda = 25;
+    bus.scl = 22;
+    c.buses.push_back(bus);
+    CHECK(i2c_controller_of(c, c.buses[0]) == 1);
+    CHECK(i2c_pins_for(c, 1, 0) == std::pair{25, 22}); // its own pins are free to it
+    CHECK(!i2c_pins_for(c, 1));                        // otherwise none: PB7 and PB9 are taken
+}
+
 TEST_CASE("Black Pill: the generated project", "[esp32][blackpill][firmware]")
 {
     auto c = parse_config(R"({"board":"blackpill_f411ce","upload":"stlink","pins":[

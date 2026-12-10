@@ -473,6 +473,47 @@ std::string port_name(const Config &c, const PinConfig &p)
     return std::format("{}{}", mode_name(p.mode), p.gpio);
 }
 
+std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller, int except_bus)
+{
+    const Board *b = board(c.board);
+    if (!b)
+        return std::nullopt;
+    const auto it = std::ranges::find(b->i2c, controller, &I2cPins::controller);
+    if (it == b->i2c.end())
+        return std::nullopt;
+    std::set<int> used;
+    for (const PinConfig &p : c.pins)
+        if (p.mode != Mode::Off)
+            used.insert(p.gpio);
+    for (std::size_t i = 0; i < c.buses.size(); ++i) {
+        if (static_cast<int>(i) == except_bus)
+            continue;
+        const BusConfig &bus = c.buses[i];
+        if (bus.kind == "stepper")
+            used.insert({bus.step, bus.dir, bus.en, bus.home});
+        else
+            used.insert({bus.sda, bus.scl});
+    }
+    // the board's usual pins first, then the controller's in order
+    const auto order = [](std::span<const int> pins, int usual) {
+        std::vector<int> out(pins.begin(), pins.end());
+        if (const auto u = std::ranges::find(out, usual); u != out.end())
+            std::rotate(out.begin(), u, u + 1);
+        return out;
+    };
+    for (const int sda : order(it->sda, b->sda))
+        for (const int scl : order(it->scl, b->scl))
+            if (sda != scl && !used.contains(sda) && !used.contains(scl))
+                return std::pair{sda, scl};
+    return std::nullopt;
+}
+
+int i2c_controller_of(const Config &c, const BusConfig &bus)
+{
+    const Board *b = board(c.board);
+    return b ? b->i2c_controller(bus.sda, bus.scl) : 0;
+}
+
 std::string upload_of(const Config &c)
 {
     if (!c.upload.empty())
