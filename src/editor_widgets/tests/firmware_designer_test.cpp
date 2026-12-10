@@ -302,6 +302,48 @@ private Q_SLOTS:
             bus.sck = 15;
             c.buses.push_back(bus);
         });
+        // "+ bus": I2C0, I2C1 with their pins, and the PIO: two pins in a row, as many buses as
+        // there are state machines
+        const auto button = [d](const QString &text) -> QPushButton * {
+            for (QPushButton *b : d->findChildren<QPushButton *>())
+                if (b->text() == text && b->isVisible())
+                    return b;
+            return nullptr;
+        };
+        QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
+        QMenu *menu = button(QStringLiteral("+ bus"))->menu();
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), qsizetype{3});
+        QVERIFY(menu->actions()[0]->text().startsWith(QStringLiteral("I2C0 — SDA GP0/GP4")));
+        QVERIFY(menu->actions()[2]->text().startsWith(QStringLiteral("PIO")));
+        menu->actions()[2]->trigger();
+        QApplication::processEvents();
+        QVERIFY(d->add_i2c_bus(esp32::pio_i2c));
+        QCOMPARE(d->config().buses.size(), std::size_t{3});
+        QVERIFY(d->config().buses[1].pio);
+        QCOMPARE(d->config().buses[1].name, std::string("pio"));
+        QCOMPARE(d->config().buses[1].sda, 0);
+        QCOMPARE(d->config().buses[1].scl, 1);
+        QCOMPARE(d->config().buses[2].name, std::string("pio2"));
+        QCOMPARE(d->config().buses[2].sda, 2);
+        QCOMPARE(d->config().buses[2].scl, 3);
+        QVERIFY(esp32::problems(d->config()).empty());
+        // the first one to I2C0 in its card: GP0/GP1 are I2C0's, they stay; the name follows
+        QList<QComboBox *> ctl;
+        QTRY_VERIFY((ctl = d->findChildren<QComboBox *>(QStringLiteral("i2c_controller"))).size() ==
+                    2);
+        QCOMPARE(ctl[0]->currentData().toInt(), esp32::pio_i2c);
+        const int i0 = ctl[0]->findData(1);
+        QVERIFY(i0 >= 0);
+        ctl[0]->setCurrentIndex(i0);
+        Q_EMIT ctl[0]->activated(i0);
+        QApplication::processEvents();
+        QVERIFY(!d->config().buses[1].pio);
+        QCOMPARE(d->config().buses[1].name, std::string("i2c0"));
+        QCOMPARE(d->config().buses[1].sda, 0);
+        QCOMPARE(d->config().buses[1].scl, 1);
+        QCOMPARE(esp32::i2c_controller_of(d->config(), 1), 1);
+        QVERIFY(esp32::problems(d->config()).empty());
         d->select_pin(26);
         QApplication::processEvents();
         QTest::qWait(50);

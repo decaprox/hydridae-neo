@@ -89,17 +89,18 @@ struct Board
     std::string_view node;  // the node type that carries it: "esp32"
     Family family = Family::Esp32;
     std::span<const PinCaps> pins;
-    std::span<const HeaderPin> left, right;    // the module's sides, top to bottom (antenna up)
-    std::span<const HeaderPin> bottom;         // its bottom edge, left to right
-    std::span<const HeaderPin> onboard;        // wired on the board, on no header (the Pico's LED)
-    int sda = 21, scl = 22;                    // the usual I2C pins
-    std::span<const int> reserved;             // the link to the engine and the flash
-    std::span<const int> link;                 // of those, the link (the designer says so)
-    int led = 2;                               // the on-board LED
-    bool led_low = false;                      // lit when driven low
-    int i2c_buses = 2;                         // I2C controllers
-    std::span<const I2cPins> i2c;              // empty: any pins
-    int pwm_channels = 16;                     // ESP32: LEDC channels; STM32: by timers (PinCaps)
+    std::span<const HeaderPin> left, right; // the module's sides, top to bottom (antenna up)
+    std::span<const HeaderPin> bottom;      // its bottom edge, left to right
+    std::span<const HeaderPin> onboard;     // wired on the board, on no header (the Pico's LED)
+    int sda = 21, scl = 22;                 // the usual I2C pins
+    std::span<const int> reserved;          // the link to the engine and the flash
+    std::span<const int> link;              // of those, the link (the designer says so)
+    int led = 2;                            // the on-board LED
+    bool led_low = false;                   // lit when driven low
+    int i2c_buses = 2;                      // I2C controllers
+    int pio_machines = 0;         // PIO state machines (the RP2350's 12): I2C buses, bridge ADCs
+    std::span<const I2cPins> i2c; // empty: any pins
+    int pwm_channels = 16;        // ESP32: LEDC channels; STM32: by timers (PinCaps)
     std::span<const std::string_view> uploads; // how it is flashed, the default first; empty: one
     std::span<const Link> links; // the ways of the link, the default first; empty: `link` only
     std::string_view name;       // short, for people: "ESP32", "ESP32-S3", "Black Pill", "Pico 2"
@@ -124,7 +125,7 @@ struct Board
     /// The I2C controller of an SDA/SCL pair: 0 when the pair is not one (the ESP32: always 1).
     int i2c_controller(int sda, int scl) const noexcept;
     /// A controller (1-based, as i2c_controller gives it) for people: the STM32's "I2C1"…, the
-    /// ESP32's and the RP2350's "I2C0", "I2C1" (they count from 0).
+    /// ESP32's and the RP2350's "I2C0", "I2C1" (they count from 0); "PIO" for pio_i2c (−1).
     std::string i2c_name(int controller) const;
 };
 

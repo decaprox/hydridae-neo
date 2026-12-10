@@ -334,6 +334,91 @@ static const uint16_t bridge_pio_code[] = {0xE037, 0x2020, 0xB142, 0x4001, 0x004
                                            0xA047, 0xB142, 0x0186, 0x8000};
 constexpr uint32_t BRIDGE_PIO_HZ = 2000000;
 
+// RP2: an I2C bus on a PIO state machine, on any two pins with SCL the one after SDA: the program
+// of pico-examples' pio/i2c (Copyright (c) 2021 Raspberry Pi (Trading) Ltd., BSD-3-Clause), as
+// pioasm assembles it. Side-set (optional) drives SCL's pindir, OUT/SET SDA's; the pads' output
+// enables are inverted, so pindir 1 releases a line (the pull-ups take it high) and 0 pulls it low.
+// 32 cycles a bit. Autopull at 16 bits (a word in the top half of a FIFO entry); autopush at 8.
+//
+// A TX word: | 15:10 n: the next n + 1 words are instructions to execute (a start, a stop) |
+// 9 final: a NAK is no error | 8:1 the byte | 0 the ACK slot: 1 releases SDA (a write's, the last
+// byte read), 0 acknowledges (a byte read). A NAK that is not final halts the state machine on
+// `irq wait 0 rel`: its IRQ flag is the error.
+//
+//     .side_set 1 opt pindirs
+// do_nack:
+// 0:  jmp y-- entry_point           ; a NAK that was expected: go on
+// 1:  irq wait 0 rel                ; otherwise stop, ask for help
+// do_byte:
+// 2:  set x, 7                      ; 8 bits
+// bitloop:
+// 3:  out pindirs, 1         [7]    ; the bit to write (all ones to read)
+// 4:  nop             side 1 [2]    ; SCL rising edge
+// 5:  wait 1 pin, 1          [4]    ; clock stretching
+// 6:  in pins, 1             [7]    ; sample SDA in the middle of SCL high
+// 7:  jmp x-- bitloop side 0 [7]    ; SCL falling edge
+// 8:  out pindirs, 1         [7]    ; the ACK slot
+// 9:  nop             side 1 [7]
+// 10: wait 1 pin, 1          [7]
+// 11: jmp pin do_nack side 0 [2]    ; SDA high: NAK
+// entry_point: .wrap_target
+// 12: out x, 6                      ; the instruction count
+// 13: out y, 1                      ; final
+// 14: jmp !x do_byte
+// 15: out null, 32                  ; instructions: the rest of this word is none
+// do_exec:
+// 16: out exec, 16
+// 17: jmp x-- do_exec
+//     .wrap
+static const uint16_t i2c_pio_code[] = {0x008C, 0xC030, 0xE027, 0x6781, 0xBA42, 0x24A1,
+                                        0x4701, 0x1743, 0x6781, 0xBF42, 0x27A1, 0x12C0,
+                                        0x6026, 0x6041, 0x0022, 0x6060, 0x60F0, 0x0050};
+constexpr uint8_t I2C_PIO_ENTRY = 12;
+// what a start, a stop and a repeated start execute: set pindirs (SDA) side (SCL) [7]
+enum : uint16_t {
+    I2C_SC0_SD0 = 0xF780, // SCL low, SDA low
+    I2C_SC0_SD1 = 0xF781,
+    I2C_SC1_SD0 = 0xFF80,
+    I2C_SC1_SD1 = 0xFF81, // both released: idle
+};
+constexpr size_t I2C_MAX_BYTES = 32;
+constexpr size_t I2C_MAX_WORDS = I2C_MAX_BYTES + 10;
+
+/// The TX words of one transfer: a start (a repeated start after a transfer without a stop), the
+/// address, then each byte written, or a 0xFF each to read (the last one not acknowledged), and a
+/// stop if asked. The last byte written is final (its NAK is no error), as in pico-examples.
+inline size_t i2c_pio_words(uint16_t *w, bool repeated, uint8_t addr, bool read, const uint8_t *p,
+                            size_t n, bool stop)
+{
+    size_t k = 0;
+    if (repeated) {
+        w[k++] = 3u << 10;
+        w[k++] = I2C_SC0_SD1;
+        w[k++] = I2C_SC1_SD1;
+        w[k++] = I2C_SC1_SD0;
+        w[k++] = I2C_SC0_SD0;
+    } else {
+        w[k++] = 1u << 10; // the bus is idle: SDA low, then SCL
+        w[k++] = I2C_SC1_SD0;
+        w[k++] = I2C_SC0_SD0;
+    }
+    w[k++] = (uint16_t)((addr << 2) | (read ? 3u : 1u));
+    for (size_t i = 0; i < n; ++i) {
+        const bool last = i + 1 == n;
+        if (read)
+            w[k++] = (uint16_t)((0xFFu << 1) | (last ? (1u << 9) | 1u : 0u));
+        else
+            w[k++] = (uint16_t)((p[i] << 1) | (last ? 1u << 9 : 0u) | 1u);
+    }
+    if (stop) {
+        w[k++] = 2u << 10;
+        w[k++] = I2C_SC0_SD0; // SDA unknown: low first
+        w[k++] = I2C_SC1_SD0;
+        w[k++] = I2C_SC1_SD1;
+    }
+    return k;
+}
+
 } // namespace hylink
 
 #ifdef ARDUINO
@@ -589,30 +674,286 @@ inline void servo_write(uint32_t gpio, uint8_t ledc, uint32_t us)
     pwm_write(gpio, ledc, (uint32_t)((uint64_t)us * 65535u / 20000u));
 }
 
+// ------------------------------------------------------------------------------ PIO (RP2)
+
+#ifdef HYLINK_RP2
+enum PioProgram : uint8_t { PIO_BRIDGE, PIO_I2C, PIO_PROGRAMS };
+
+/// A free state machine on a PIO that has the program or room for it (each program is loaded once
+/// a PIO): false if none.
+inline bool pio_claim(PioProgram which, const uint16_t *code, uint8_t len, PIO &pio, uint &sm,
+                      uint &offset)
+{
+    static int offsets[PIO_PROGRAMS][NUM_PIOS];
+    static bool init = false;
+    if (!init) {
+        for (auto &row : offsets)
+            for (int &o : row)
+                o = -1;
+        init = true;
+    }
+    pio_program_t prog = {};
+    prog.instructions = code;
+    prog.length = len;
+    prog.origin = -1;
+    for (uint i = 0; i < NUM_PIOS; ++i) {
+        PIO p = pio_get_instance(i);
+        const int s = pio_claim_unused_sm(p, false);
+        if (s < 0)
+            continue;
+        int &off = offsets[which][i];
+        if (off < 0) {
+            if (!pio_can_add_program(p, &prog)) {
+                pio_sm_unclaim(p, (uint)s);
+                continue;
+            }
+            off = (int)pio_add_program(p, &prog);
+        }
+        pio = p;
+        sm = (uint)s;
+        offset = (uint)off;
+        return true;
+    }
+    return false;
+}
+
+/// An I2C bus on a PIO state machine (i2c_pio_code): Wire's interface, as the sensors use it. A
+/// transfer is at most I2C_MAX_BYTES; it blocks until done, 25 ms at most.
+class PioWire : public HardwareI2C
+{
+public:
+    PioWire(uint8_t sda, uint8_t scl)
+        : sda_(sda)
+        , scl_(scl)
+    {
+    }
+
+    void begin() override
+    {
+        const uint8_t len = sizeof i2c_pio_code / sizeof i2c_pio_code[0];
+        if (ok_ || !pio_claim(PIO_I2C, i2c_pio_code, len, pio_, sm_, off_))
+            return;
+        pio_sm_config c = pio_get_default_sm_config();
+        sm_config_set_wrap(&c, off_ + I2C_PIO_ENTRY, off_ + len - 1u);
+        sm_config_set_sideset(&c, 2, true, true); // one pin, optional, on pindirs
+        sm_config_set_out_pins(&c, sda_, 1);
+        sm_config_set_set_pins(&c, sda_, 1);
+        sm_config_set_in_pins(&c, sda_); // in pin 1: SCL, for `wait 1 pin, 1`
+        sm_config_set_sideset_pins(&c, scl_);
+        sm_config_set_jmp_pin(&c, sda_);
+        sm_config_set_out_shift(&c, false, true, 16);
+        sm_config_set_in_shift(&c, false, true, 8);
+        sm_config_set_clkdiv(&c, div());
+        // no glitch on the bus while the pins are taken: released (OE inverted), pulled up
+        const uint32_t both = (1u << sda_) | (1u << scl_);
+        gpio_pull_up(sda_);
+        gpio_pull_up(scl_);
+        pio_sm_set_pins_with_mask(pio_, sm_, both, both);
+        pio_sm_set_pindirs_with_mask(pio_, sm_, both, both);
+        pio_gpio_init(pio_, sda_);
+        gpio_set_oeover(sda_, GPIO_OVERRIDE_INVERT);
+        pio_gpio_init(pio_, scl_);
+        gpio_set_oeover(scl_, GPIO_OVERRIDE_INVERT);
+        pio_sm_set_pins_with_mask(pio_, sm_, 0, both);
+        // its IRQ flag is a status, no interrupt
+        const auto src = (pio_interrupt_source)((uint)pis_interrupt0 + sm_);
+        pio_set_irq0_source_enabled(pio_, src, false);
+        pio_set_irq1_source_enabled(pio_, src, false);
+        pio_interrupt_clear(pio_, sm_);
+        pio_sm_init(pio_, sm_, off_ + I2C_PIO_ENTRY, &c);
+        pio_sm_set_enabled(pio_, sm_, true);
+        ok_ = true;
+    }
+    void begin(uint8_t) override { begin(); } // no target mode
+    void end() override {}
+    void setClock(uint32_t hz) override
+    {
+        hz_ = hz ? hz : 100000;
+        if (ok_)
+            pio_sm_set_clkdiv(pio_, sm_, div());
+    }
+
+    void beginTransmission(uint8_t addr) override
+    {
+        addr_ = addr;
+        tx_n_ = 0;
+    }
+    size_t write(uint8_t b) override
+    {
+        if (tx_n_ >= I2C_MAX_BYTES)
+            return 0;
+        tx_[tx_n_++] = b;
+        return 1;
+    }
+    size_t write(const uint8_t *p, size_t n) override
+    {
+        size_t k = 0;
+        while (k < n && write(p[k]))
+            ++k;
+        return k;
+    }
+    using Print::write;
+    /// 0: done; 2: not acknowledged (or no bus); 5: timed out.
+    uint8_t endTransmission(bool stop) override
+    {
+        uint16_t w[I2C_MAX_WORDS];
+        const size_t n = i2c_pio_words(w, held_, addr_, false, tx_, tx_n_, stop);
+        const uint8_t r = transfer(w, n, nullptr, 0);
+        held_ = r == 0 && !stop;
+        return r;
+    }
+    uint8_t endTransmission() override { return endTransmission(true); }
+    size_t requestFrom(uint8_t addr, size_t n, bool stop) override
+    {
+        rx_n_ = rx_at_ = 0;
+        if (n > I2C_MAX_BYTES)
+            n = I2C_MAX_BYTES;
+        uint16_t w[I2C_MAX_WORDS];
+        const size_t k = i2c_pio_words(w, held_, addr, true, nullptr, n, stop);
+        const uint8_t r = transfer(w, k, rx_, n);
+        held_ = r == 0 && !stop;
+        if (r != 0)
+            return 0;
+        rx_n_ = n;
+        return n;
+    }
+    size_t requestFrom(uint8_t addr, size_t n) override { return requestFrom(addr, n, true); }
+    int available() override { return (int)(rx_n_ - rx_at_); }
+    int read() override { return rx_at_ < rx_n_ ? rx_[rx_at_++] : -1; }
+    int peek() override { return rx_at_ < rx_n_ ? rx_[rx_at_] : -1; }
+    void onReceive(void (*)(int)) override {}
+    void onRequest(void (*)(void)) override {}
+
+private:
+    static constexpr uint32_t TIMEOUT_US = 25000;
+
+    float div() const { return (float)clock_get_hz(clk_sys) / (32.0f * (float)hz_); }
+    bool nak() const { return pio_interrupt_get(pio_, sm_); }
+
+    /// Runs the words; the bytes read (after the address byte, which comes back too) into rx.
+    /// Every byte on the bus is pushed (autopush at 8): those of a write are dropped.
+    uint8_t transfer(const uint16_t *w, size_t n, uint8_t *rx, size_t rx_n)
+    {
+        if (!ok_)
+            return 2;
+        const uint32_t t0 = micros();
+        while (!pio_sm_is_rx_fifo_empty(pio_, sm_))
+            (void)pio_sm_get(pio_, sm_);
+        size_t i = 0, got = 0;
+        bool skip = rx != nullptr; // the address byte
+        uint8_t r = 0;
+        while (i < n || got < rx_n) {
+            if (nak()) {
+                r = 2;
+                break;
+            }
+            if (micros() - t0 > TIMEOUT_US) {
+                r = 5;
+                break;
+            }
+            if (i < n && !pio_sm_is_tx_fifo_full(pio_, sm_))
+                put(w[i++]);
+            while (!pio_sm_is_rx_fifo_empty(pio_, sm_)) {
+                const uint8_t b = (uint8_t)pio_sm_get(pio_, sm_);
+                if (skip)
+                    skip = false;
+                else if (rx && got < rx_n)
+                    rx[got++] = b;
+            }
+        }
+        if (r == 0) // done when the state machine waits for words again
+            r = idle(t0);
+        if (r != 0)
+            recover();
+        return r;
+    }
+
+    uint8_t idle(uint32_t t0)
+    {
+        const uint32_t stall = 1u << (PIO_FDEBUG_TXSTALL_LSB + sm_);
+        pio_->fdebug = stall;
+        while (!(pio_->fdebug & stall)) {
+            if (nak())
+                return 2;
+            if (micros() - t0 > TIMEOUT_US)
+                return 5;
+            while (!pio_sm_is_rx_fifo_empty(pio_, sm_))
+                (void)pio_sm_get(pio_, sm_);
+        }
+        return nak() ? 2 : 0;
+    }
+
+    void put(uint16_t v)
+    {
+        // in the top half: autopull at 16 takes those bits, MSB first (pico-examples writes a
+        // halfword, which the bus repeats in both halves: the same)
+        pio_sm_put(pio_, sm_, (uint32_t)v << 16);
+    }
+
+    /// After a NAK or a timeout: the state machine back at its entry with nothing half done (a
+    /// restart clears the shift counters and a stalled IRQ wait), then a stop on the bus.
+    void recover()
+    {
+        held_ = false;
+        pio_sm_set_enabled(pio_, sm_, false);
+        pio_sm_clear_fifos(pio_, sm_);
+        pio_sm_restart(pio_, sm_);
+        pio_interrupt_clear(pio_, sm_);
+        pio_sm_exec(pio_, sm_, pio_encode_jmp(off_ + I2C_PIO_ENTRY));
+        pio_sm_set_enabled(pio_, sm_, true);
+        const uint16_t stop[] = {2u << 10, I2C_SC0_SD0, I2C_SC1_SD0, I2C_SC1_SD1};
+        for (const uint16_t v : stop)
+            put(v); // the TX FIFO is empty: four fit
+        const uint32_t t0 = micros();
+        while (!pio_sm_is_tx_fifo_empty(pio_, sm_) && micros() - t0 < 1000)
+            ;
+    }
+
+    uint8_t sda_, scl_;
+    uint32_t hz_ = 100000;
+    PIO pio_ = nullptr;
+    uint sm_ = 0, off_ = 0;
+    bool ok_ = false, held_ = false; // held: the last transfer had no stop
+    uint8_t addr_ = 0;
+    uint8_t tx_[I2C_MAX_BYTES], rx_[I2C_MAX_BYTES];
+    size_t tx_n_ = 0, rx_n_ = 0, rx_at_ = 0;
+};
+#endif // HYLINK_RP2
+
 // ------------------------------------------------------------------------------ sensors
 
 #ifdef HYLINK_STM32
+typedef TwoWire I2cBus;
 /// The buses, set by the generated hy_setup (a TwoWire of the pins: the controller they are on).
 static TwoWire *wires[3] = {&Wire, &Wire, &Wire};
 inline TwoWire &bus_of(uint8_t bus)
 {
     return *wires[bus < 3 ? bus : 0];
 }
+#elif defined(HYLINK_RP2)
+typedef HardwareI2C I2cBus;
+/// The buses: Wire (I2C0) and Wire1 (I2C1), then the PIO ones set by the generated hy_setup.
+static HardwareI2C *wires[2 + 12] = {&Wire, &Wire1};
+inline HardwareI2C &bus_of(uint8_t bus)
+{
+    return bus < sizeof wires / sizeof wires[0] && wires[bus] ? *wires[bus] : Wire;
+}
 #else
+typedef TwoWire I2cBus;
 inline TwoWire &bus_of(uint8_t bus)
 {
     return bus ? Wire1 : Wire;
 }
 #endif
 
-inline bool i2c_write(TwoWire &w, uint8_t addr, const uint8_t *p, size_t n)
+inline bool i2c_write(I2cBus &w, uint8_t addr, const uint8_t *p, size_t n)
 {
     w.beginTransmission(addr);
     w.write(p, n);
     return w.endTransmission() == 0;
 }
 
-inline bool i2c_read(TwoWire &w, uint8_t addr, uint8_t *p, size_t n)
+inline bool i2c_read(I2cBus &w, uint8_t addr, uint8_t *p, size_t n)
 {
 #ifdef HYLINK_STM32
     if (w.requestFrom((uint8_t)addr, (uint8_t)n) != n)
@@ -628,7 +969,7 @@ inline bool i2c_read(TwoWire &w, uint8_t addr, uint8_t *p, size_t n)
 }
 
 /// Reads `n` bytes from register `reg`, with a repeated start between the two.
-inline bool i2c_read_reg(TwoWire &w, uint8_t addr, uint8_t reg, uint8_t *p, size_t n)
+inline bool i2c_read_reg(I2cBus &w, uint8_t addr, uint8_t reg, uint8_t *p, size_t n)
 {
     w.beginTransmission(addr);
     w.write(reg);
@@ -649,7 +990,7 @@ inline uint8_t crc8_sht(const uint8_t *p)
 
 inline bool sensor_init(Sensor &s)
 {
-    TwoWire &w = bus_of(s.bus);
+    I2cBus &w = bus_of(s.bus);
     switch (s.kind) {
     case BH1750: {
         const uint8_t on = 0x01, cont_h = 0x10;
@@ -688,7 +1029,7 @@ inline bool sensor_init(Sensor &s)
 /// (s.next_us says when to come back).
 inline int sensor_read(Sensor &s, float *out, uint32_t now_us)
 {
-    TwoWire &w = bus_of(s.bus);
+    I2cBus &w = bus_of(s.bus);
     switch (s.kind) {
     case BH1750: {
         uint8_t b[2];
@@ -927,35 +1268,18 @@ inline PIO bridge_pio(const Bridge &b)
     return pio_get_instance((uint)b.sm / 4u);
 }
 
-/// A free state machine, on a PIO that has the program or room for it: false if none.
+/// A state machine for the bridge program: false if none is free.
 inline bool bridge_pio_start(Bridge &b)
 {
-    static int offsets[NUM_PIOS];
-    static bool init = false;
-    if (!init) {
-        for (uint i = 0; i < NUM_PIOS; ++i)
-            offsets[i] = -1;
-        init = true;
-    }
-    pio_program_t prog = {};
-    prog.instructions = bridge_pio_code;
-    prog.length = sizeof bridge_pio_code / sizeof bridge_pio_code[0];
-    prog.origin = -1;
-    for (uint i = 0; i < NUM_PIOS; ++i) {
-        PIO pio = pio_get_instance(i);
-        const int sm = pio_claim_unused_sm(pio, false);
-        if (sm < 0)
-            continue;
-        if (offsets[i] < 0) {
-            if (!pio_can_add_program(pio, &prog)) {
-                pio_sm_unclaim(pio, (uint)sm);
-                continue;
-            }
-            offsets[i] = (int)pio_add_program(pio, &prog);
-        }
-        const uint off = (uint)offsets[i];
+    PIO pio;
+    uint sm, off;
+    const uint8_t len = sizeof bridge_pio_code / sizeof bridge_pio_code[0];
+    if (!pio_claim(PIO_BRIDGE, bridge_pio_code, len, pio, sm, off))
+        return false;
+    {
+        const uint i = pio_get_index(pio);
         pio_sm_config c = pio_get_default_sm_config();
-        sm_config_set_wrap(&c, off, off + prog.length - 1);
+        sm_config_set_wrap(&c, off, off + len - 1u);
         sm_config_set_sideset(&c, 1, false, false);
         sm_config_set_sideset_pins(&c, b.sck);
         sm_config_set_in_pins(&c, b.dout);
@@ -975,9 +1299,8 @@ inline bool bridge_pio_start(Bridge &b)
         pio_sm_exec(pio, (uint)sm, pio_encode_mov(pio_osr, pio_x));
         pio_sm_set_enabled(pio, (uint)sm, true);
         b.sm = (int8_t)(i * 4 + (uint)sm);
-        return true;
     }
-    return false;
+    return true;
 }
 #endif
 

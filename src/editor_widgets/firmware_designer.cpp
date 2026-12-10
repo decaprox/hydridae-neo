@@ -1437,14 +1437,24 @@ bool FirmwareDesigner::add_i2c_bus(int controller)
     const esp32::Board *b = esp32::board(cfg_.board);
     const auto p = esp32::i2c_pins_for(cfg_, controller);
     const std::vector<int> now = esp32::i2c_controllers(cfg_);
-    if (!b || !p || std::ranges::contains(now, controller) ||
-        std::ranges::count(cfg_.buses, std::string("i2c"), &esp32::BusConfig::kind) >= b->i2c_buses)
+    const bool pio = controller == esp32::pio_i2c;
+    if (!b || !p)
+        return false;
+    if (pio ? esp32::pio_machines_left(cfg_) <= 0
+            : std::ranges::contains(now, controller) ||
+                  std::ranges::count_if(cfg_.buses, [](const esp32::BusConfig &x) {
+                      return x.kind == "i2c" && !x.pio;
+                  }) >= b->i2c_buses)
         return false;
     edit([&](esp32::Config &c) {
         esp32::BusConfig bus;
         bus.name = QString::fromStdString(b->i2c_name(controller)).toLower().toStdString();
+        if (pio) // "pio", "pio2"…: a name each
+            for (int k = 2; std::ranges::contains(c.buses, bus.name, &esp32::BusConfig::name); ++k)
+                bus.name = std::format("pio{}", k);
         bus.sda = p->first;
         bus.scl = p->second;
+        bus.pio = pio;
         if (b->i2c.empty()) // the ESP32: named (an STM32's pins say it)
             bus.controller = controller - 1;
         c.buses.push_back(bus);
@@ -1467,10 +1477,15 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
     const auto i2c_count = [](const esp32::Config &c) {
         return std::ranges::count(c.buses, std::string("i2c"), &esp32::BusConfig::kind);
     };
-    add->setEnabled(i2c_count(cfg_) < b->i2c_buses);
+    const auto hw_count = std::ranges::count_if(
+        cfg_.buses, [](const esp32::BusConfig &x) { return x.kind == "i2c" && !x.pio; });
+    const int pio_left = esp32::pio_machines_left(cfg_);
+    add->setEnabled(hw_count < b->i2c_buses || pio_left > 0);
     // the controllers: an STM32's with their pins, the ESP32's (any pins) as Wire and Wire1
     const std::vector<int> on = esp32::i2c_controllers(cfg_);
     const auto taken_by = [this, &on](int ctl, std::size_t except) -> const esp32::BusConfig * {
+        if (ctl == esp32::pio_i2c) // as many as there are state machines
+            return nullptr;
         for (std::size_t i = 0; i < cfg_.buses.size(); ++i)
             if (i != except && on[i] == ctl)
                 return &cfg_.buses[i];
@@ -1495,6 +1510,9 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
                                                               sda.join(QLatin1Char('/')),
                                                               scl.join(QLatin1Char('/'))));
         }
+    if (b->pio_machines) // the RP2350: more buses on the PIO's state machines
+        controllers.emplace_back(esp32::pio_i2c,
+                                 QStringLiteral("PIO — any two pins in a row, SCL after SDA"));
     // which controller the new bus is on; those with a bus or no free pins greyed
     auto *menu = new QMenu(add);
     for (const auto &[ctl, title] : controllers) {
@@ -1502,9 +1520,12 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         a->setData(ctl);
         const esp32::BusConfig *other = taken_by(ctl, cfg_.buses.size());
         const auto pins = esp32::i2c_pins_for(cfg_, ctl);
-        a->setEnabled(!other && pins);
+        const bool no_machine = ctl == esp32::pio_i2c && pio_left <= 0;
+        a->setEnabled(!other && pins && !no_machine);
         if (other)
             a->setToolTip(QStringLiteral("the bus “%1” is on it").arg(q(other->name)));
+        else if (no_machine)
+            a->setToolTip(QStringLiteral("no PIO state machine left (bridge ADCs use them too)"));
         else if (!pins)
             a->setToolTip(QStringLiteral("no free pins"));
         connect(a, &QAction::triggered, this, [this, n = ctl] { add_i2c_bus(n); });
@@ -1579,7 +1600,13 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         std::vector<int> sda_pins = pins, scl_pins = pins;
         const int now = on[bi];
         const bool esp = b->i2c.empty();
-        if (!esp) {
+        if (now == esp32::pio_i2c) { // SDA with a free pin after it, SCL that one
+            sda_pins.clear();
+            for (const int g : pins)
+                if (std::ranges::contains(pins, g + 1) || g == bus.sda)
+                    sda_pins.push_back(g);
+            scl_pins = {bus.sda + 1};
+        } else if (!esp) {
             sda_pins.clear();
             scl_pins.clear();
             for (const esp32::I2cPins &ctl : b->i2c)
@@ -1594,6 +1621,9 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
         }
         auto *ctlbox = new QComboBox(card);
         ctlbox->setObjectName(QStringLiteral("i2c_controller"));
+        // a controller's title lists its pins (the Pico's: seven SDA): it must not widen the panel
+        ctlbox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        ctlbox->setMinimumContentsLength(16);
         if (now == 0)
             ctlbox->addItem(esp ? QStringLiteral("no controller left")
                                 : QStringLiteral("SDA and SCL of two controllers"),
@@ -1607,13 +1637,16 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
                             ctl);
             const bool free =
                 esp || esp32::i2c_pins_for(cfg_, ctl, static_cast<int>(bi)).has_value();
-            if ((other && !esp) || !free) { // greyed out, and why
+            // to the PIO: a state machine must be left; to a controller: one with no bus
+            const bool no_machine = ctl == esp32::pio_i2c && now != ctl && pio_left <= 0;
+            if ((other && !esp) || !free || no_machine) { // greyed out, and why
                 auto *model = qobject_cast<QStandardItemModel *>(ctlbox->model());
                 if (QStandardItem *item = model ? model->item(ctlbox->count() - 1) : nullptr) {
                     item->setEnabled(false);
                     item->setToolTip(
-                        other ? QStringLiteral("the bus “%1” is on it").arg(q(other->name))
-                              : QStringLiteral("its pins are taken"));
+                        other        ? QStringLiteral("the bus “%1” is on it").arg(q(other->name))
+                        : no_machine ? QStringLiteral("no PIO state machine left")
+                                     : QStringLiteral("its pins are taken"));
                 }
             }
         }
@@ -1632,7 +1665,7 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
                     const auto low = [b](int k) {
                         return QString::fromStdString(b->i2c_name(k)).toLower().toStdString();
                     };
-                    if (from > 0 && which.name == low(from))
+                    if (from != 0 && which.name == low(from))
                         which.name = low(to);
                 };
                 esp32::BusConfig &bus2 = c.buses[bi];
@@ -1646,10 +1679,19 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
                     bus2.controller = ctl - 1;
                     return;
                 }
-                const auto p = esp32::i2c_pins_for(c, ctl, static_cast<int>(bi));
+                // its pins stay when the new controller can have them
+                esp32::BusConfig moved = bus2;
+                moved.pio = ctl == esp32::pio_i2c;
+                std::optional<std::pair<int, int>> p;
+                if (moved.pio ? moved.scl == moved.sda + 1
+                              : b->i2c_controller(moved.sda, moved.scl) == ctl)
+                    p = std::pair{moved.sda, moved.scl};
+                else
+                    p = esp32::i2c_pins_for(c, ctl, static_cast<int>(bi));
                 if (!p)
                     return;
                 follows(bus2, was, ctl);
+                bus2.pio = moved.pio;
                 bus2.sda = p->first;
                 bus2.scl = p->second;
             });
@@ -1672,8 +1714,13 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
             return box;
         };
         pinrow->addWidget(new QLabel(QStringLiteral("SDA"), card));
-        pinrow->addWidget(
-            pin_box(sda_pins, bus.sda, [](esp32::BusConfig &b2, int g) { b2.sda = g; }), 1);
+        pinrow->addWidget(pin_box(sda_pins, bus.sda,
+                                  [](esp32::BusConfig &b2, int g) {
+                                      b2.sda = g;
+                                      if (b2.pio) // SCL follows: the pin after
+                                          b2.scl = g + 1;
+                                  }),
+                          1);
         pinrow->addWidget(new QLabel(QStringLiteral("SCL"), card));
         pinrow->addWidget(
             pin_box(scl_pins, bus.scl, [](esp32::BusConfig &b2, int g) { b2.scl = g; }), 1);

@@ -396,6 +396,7 @@ const std::array<Board, 4> all_boards{{
           .led = 2,
           .led_low = false,
           .i2c_buses = 2,
+          .pio_machines = 0,
           .i2c = {},
           .pwm_channels = 16,
           .uploads = {},
@@ -424,6 +425,7 @@ const std::array<Board, 4> all_boards{{
           .led = -1, // an RGB LED (WS2812), not a pin to drive
           .led_low = false,
           .i2c_buses = 2,
+          .pio_machines = 0,
           .i2c = {},
           .pwm_channels = 8,
           .uploads = {},
@@ -452,6 +454,7 @@ const std::array<Board, 4> all_boards{{
           .led = PC(13),
           .led_low = true,
           .i2c_buses = 3,
+          .pio_machines = 0,
           .i2c = blackpill_i2c,
           .pwm_channels = 0,
           .uploads = blackpill_uploads,
@@ -481,6 +484,7 @@ const std::array<Board, 4> all_boards{{
           .led = 25,
           .led_low = false,
           .i2c_buses = 2,
+          .pio_machines = 12,
           .i2c = pico2_i2c,
           .pwm_channels = 0,
           .uploads = pico2_uploads,
@@ -604,6 +608,8 @@ int Board::i2c_controller(int sda_pin, int scl_pin) const noexcept
 
 std::string Board::i2c_name(int controller) const
 {
+    if (controller < 0)
+        return "PIO";
     return std::format("I2C{}", family == Family::Stm32 ? controller : controller - 1);
 }
 

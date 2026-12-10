@@ -170,15 +170,26 @@ Project generate(const Config &c)
         }
     }
     // the I2C buses on the controllers, in config order: the ESP32 routes Wire and Wire1 to any
-    // pins; the RP2350's Wire (I2C0) and Wire1 (I2C1) take the pins of theirs; on an STM32 a
-    // TwoWire of the pins picks the controller they belong to
+    // pins; the RP2350's Wire (I2C0) and Wire1 (I2C1) take the pins of theirs, a PioWire is a bus
+    // on a PIO state machine; on an STM32 a TwoWire of the pins picks the controller they belong to
     std::vector<int> wire_of(c.buses.size(), -1);
     std::vector<std::string> wires, wire_objects;
     const std::vector<int> controllers = i2c_controllers(c);
-    for (std::size_t bi = 0, k = 0; bi < c.buses.size(); ++bi) {
+    for (std::size_t bi = 0, k = 0, pio = 0; bi < c.buses.size(); ++bi) {
         const BusConfig &bus = c.buses[bi];
         if (bus.kind != "i2c")
             continue;
+        if (rp2 && bus.pio) { // after Wire and Wire1: hylink::wires[2 + its number]
+            const std::size_t n = 2 + pio;
+            wire_of[bi] = static_cast<int>(n);
+            wire_objects.push_back(std::format("static hylink::PioWire hy_pio{}({}, {}); // {}\n",
+                                               pio, bus.sda, bus.scl, bus.name));
+            wires.push_back(std::format("hy_pio{}.setClock({});", pio, bus.freq));
+            wires.push_back(std::format("hy_pio{}.begin();", pio));
+            wires.push_back(std::format("hylink::wires[{}] = &hy_pio{};", n, pio));
+            ++pio;
+            continue;
+        }
         // the ESP32: the bus's controller is its Wire (I2C0) or Wire1 (I2C1); an STM32: a
         // TwoWire each, in order (its pins pick the controller)
         const std::size_t n = stm32 ? k++ : static_cast<std::size_t>(controllers[bi] - 1);

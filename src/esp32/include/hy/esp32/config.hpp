@@ -9,6 +9,8 @@
 //          {"gpio":34,"mode":"adc","name":"pot","rate":50,"units":"norm"}],
 //  "buses":[{"kind":"i2c","name":"i2c","sda":21,"scl":22,"freq":400000,
 //            "devices":[{"type":"bh1750","name":"light","addr":35,"rate":2}]},
+//           {"kind":"i2c","name":"pio","sda":10,"scl":11,"freq":100000,"pio":true,
+//            "devices":[]},  (an RP2350's bus on a PIO state machine)
 //           {"kind":"stepper","name":"x","step":25,"dir":26,"en":27,"home":34,
 //            "home_pull":"none","home_low":true,"speed":1000,"accel":2000,"rate":20},
 //           {"kind":"hx711","name":"pressure","chip":"tm7711","dout":32,"sck":33,"pulses":25,
@@ -70,6 +72,7 @@ struct BusConfig
     // i2c
     int sda = 21, scl = 22;
     int freq = 400000;
+    bool pio = false;    // RP2350: on a PIO state machine, any two pins with SCL = SDA + 1
     int controller = -1; // ESP32: its I2C controller, 0 (Wire) or 1 (Wire1); -1: the next free
                          // one in config order. (An STM32's and an RP2350's come from its pins.)
     std::vector<DeviceConfig> devices;
@@ -188,15 +191,20 @@ struct Channel
 std::vector<Channel> channels(const Config &c);
 /// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
 std::string port_name(const Config &c, const PinConfig &p);
-/// An I2C controller (1-based): the SDA and SCL pins a bus on it gets, free of the config's other
-/// pins and buses (`except_bus`: the bus being moved, its own pins count as free); the board's
-/// usual pair first (an STM32: the controller's pins; an ESP32: any two). None: the board has no
-/// such controller or no pins are free.
+/// The controller of an I2C bus on a PIO state machine (BusConfig::pio), not a hardware one.
+inline constexpr int pio_i2c = -1;
+/// PIO state machines the config leaves free (the board's, less the PIO I2C buses and the bridge
+/// ADCs); 0 on a board without PIO.
+int pio_machines_left(const Config &c);
+/// An I2C controller (1-based; pio_i2c: two pins in a row, SDA then SCL): the SDA and SCL pins a
+/// bus on it gets, free of the config's other pins and buses (`except_bus`: the bus being moved,
+/// its own pins count as free); the board's usual pair first (an STM32: the controller's pins; an
+/// ESP32: any two). None: the board has no such controller or no pins are free.
 std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
                                                 int except_bus = -1);
 /// The controller each I2C bus is on, 1-based (0 for another bus, or an STM32 pair of no
-/// controller): an STM32's from its pins; an ESP32's its `controller`, or the first one no bus
-/// before it has (and none names).
+/// controller; pio_i2c for a bus on the PIO): an STM32's from its pins; an ESP32's its
+/// `controller`, or the first one no bus before it has (and none names).
 std::vector<int> i2c_controllers(const Config &c);
 int i2c_controller_of(const Config &c, std::size_t bus);
 

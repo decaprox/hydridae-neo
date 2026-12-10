@@ -1,8 +1,13 @@
 // The firmware model of the `esp32` node: config, channels, the wire codec against the board's own
 // (hylink.h compiled on the host), the generated project.
 #include <algorithm>
+#include <array>
+#include <deque>
+#include <format>
 #include <fstream>
+#include <optional>
 #include <sstream>
+#include <vector>
 
 #include "catch_amalgamated.hpp"
 #include "hy/esp32/config.hpp"
@@ -918,4 +923,395 @@ TEST_CASE("Pico 2: the PIO program clocks a bridge ADC's reading out", "[esp32][
     }
     CHECK(run_bridge_program(0x800000, 0, 1).pushed.at(0) == 0x800000u); // the sign: the loop's
     CHECK(hylink::BRIDGE_PIO_HZ == 2000000u);
+}
+
+namespace {
+
+/// A model of one PIO state machine running hylink's I2C program (i2c_pio_code: OUT with autopull
+/// at 16 from halfword words, IN with autopush at 8, side-set on SCL's pindir, OUT/SET on SDA's,
+/// OUT EXEC, WAIT on SCL, JMP PIN on SDA, IRQ WAIT) on an open-drain bus with one target: a
+/// device with registers at `addr` (the first byte written sets the register, then each byte
+/// goes to the next one; a read starts at the register), which stretches the clock after
+/// acknowledging its address.
+struct I2cBusModel
+{
+    // the state machine
+    int pc = hylink::I2C_PIO_ENTRY, delay = 0;
+    std::uint32_t x = 0, y = 0, osr = 0, isr = 0;
+    int osr_count = 32, isr_count = 0; // bits shifted out (32: empty), in
+    std::deque<std::uint16_t> tx;
+    std::vector<std::uint8_t> rx;
+    std::optional<std::uint16_t> exec;
+    bool irq = false, stalled_on_tx = false;
+    bool sda_dir = true, scl_dir = true; // released (the output enables are inverted)
+    // the target
+    std::uint8_t addr = 0x23;
+    std::array<std::uint8_t, 256> regs{};
+    std::uint8_t reg = 0;
+    enum class T { Idle, Rx, Ack, Tx, TxAck } t = T::Idle;
+    int bits = 0;
+    std::uint8_t byte = 0;
+    bool is_addr = false, reading = false, have_reg = false, master_ack = false;
+    bool dev_sda = true;
+    int stretch = 0;
+    int starts = 0, stops = 0;
+    // what the bus did
+    bool sda = true, scl = true;
+    long cycles = 0, last_rise = -1, last_fall = -1;
+    std::vector<long> rise_gaps;
+    long high_min = 1 << 30, low_min = 1 << 30; // SCL, in cycles
+
+    bool sda_line() const { return sda_dir && dev_sda; }
+    bool scl_line() const { return scl_dir && stretch == 0; }
+
+    void target_rising()
+    {
+        if (t == T::Rx) {
+            byte = static_cast<std::uint8_t>((byte << 1) | (sda_line() ? 1 : 0));
+            ++bits;
+        } else if (t == T::TxAck)
+            master_ack = !sda_line();
+    }
+    void target_falling()
+    {
+        switch (t) {
+        case T::Rx:
+            if (bits < 8)
+                return;
+            if (is_addr) {
+                if ((byte >> 1) != addr) {
+                    t = T::Idle;
+                    return;
+                }
+                reading = byte & 1;
+                stretch = 40; // holds SCL low a while before the ACK's clock
+            } else if (!have_reg) {
+                reg = byte;
+                have_reg = true;
+            } else
+                regs[reg++] = byte;
+            dev_sda = false; // ACK
+            t = T::Ack;
+            return;
+        case T::Ack:
+            dev_sda = true;
+            if (is_addr && reading) {
+                is_addr = false;
+                t = T::Tx;
+                byte = regs[reg++];
+                bits = 0;
+                dev_sda = byte & 0x80;
+            } else {
+                is_addr = false;
+                t = T::Rx;
+                bits = 0;
+                byte = 0;
+            }
+            return;
+        case T::Tx:
+            if (++bits == 8) {
+                dev_sda = true;
+                t = T::TxAck;
+            } else
+                dev_sda = (byte >> (7 - bits)) & 1;
+            return;
+        case T::TxAck:
+            if (master_ack) {
+                t = T::Tx;
+                byte = regs[reg++];
+                bits = 0;
+                dev_sda = byte & 0x80;
+            } else
+                t = T::Idle;
+            return;
+        case T::Idle:
+            return;
+        }
+    }
+
+    /// One cycle of the state machine, then the bus and the target. False: stalled on an empty
+    /// TX FIFO at its entry, or halted on the IRQ.
+    void step()
+    {
+        ++cycles;
+        if (stretch > 0)
+            --stretch;
+        stalled_on_tx = false;
+        if (delay > 0)
+            --delay;
+        else if (!irq)
+            execute();
+        // the bus: START, STOP and the clock's edges, for the target
+        const bool nsda = sda_line(), nscl = scl_line();
+        if (nscl && scl && nsda != sda) {
+            if (!nsda) { // START (or a repeated one)
+                ++starts;
+                t = T::Rx;
+                bits = 0;
+                byte = 0;
+                is_addr = true;
+                dev_sda = true;
+            } else { // STOP
+                ++stops;
+                t = T::Idle;
+                have_reg = false;
+                dev_sda = true;
+            }
+        } else if (nscl && !scl) {
+            if (last_rise >= 0)
+                rise_gaps.push_back(cycles - last_rise);
+            if (last_fall >= 0)
+                low_min = std::min(low_min, cycles - last_fall);
+            last_rise = cycles;
+            target_rising();
+        } else if (!nscl && scl) {
+            high_min = std::min(high_min, cycles - last_rise);
+            last_fall = cycles;
+            target_falling();
+        }
+        sda = sda_line();
+        scl = scl_line();
+    }
+
+    void execute()
+    {
+        const bool from_exec = exec.has_value();
+        const std::uint16_t ins = from_exec ? *exec : hylink::i2c_pio_code[pc];
+        exec.reset();
+        if (ins & 0x1000) // side-set enabled: SCL's pindir
+            scl_dir = ins & 0x0800;
+        const int d = (ins >> 8) & 7;
+        int next = pc == 17 ? hylink::I2C_PIO_ENTRY : pc + 1; // .wrap
+        bool stall = false;
+        const auto out_bits = [&](int n, std::uint32_t &v) {
+            if (osr_count >= 16) { // autopull
+                if (tx.empty())
+                    return false;
+                const std::uint16_t w = tx.front();
+                tx.pop_front();
+                osr = static_cast<std::uint32_t>(w) << 16; // PioWire::put: the top half
+                osr_count = 0;
+            }
+            v = n == 32 ? osr : osr >> (32 - n);
+            osr = n == 32 ? 0 : osr << n;
+            osr_count = std::min(32, osr_count + n);
+            return true;
+        };
+        switch (ins >> 13) {
+        case 0: { // jmp
+            const int cond = (ins >> 5) & 7;
+            bool go = false;
+            if (cond == 1)
+                go = x == 0;
+            else if (cond == 2)
+                go = x-- != 0;
+            else if (cond == 4)
+                go = y-- != 0;
+            else if (cond == 6)
+                go = sda_line();
+            else
+                FAIL("a jmp condition the model does not know");
+            if (go)
+                next = ins & 0x1F;
+            break;
+        }
+        case 1: // wait 1 pin, 1: SCL high
+            REQUIRE((ins & 0xFF) == 0xA1);
+            stall = !scl_line();
+            break;
+        case 2: // in pins, 1
+            REQUIRE((ins & 0xFF) == 0x01);
+            isr = (isr << 1) | (sda_line() ? 1u : 0u);
+            if (++isr_count >= 8) { // autopush
+                rx.push_back(static_cast<std::uint8_t>(isr));
+                isr = 0;
+                isr_count = 0;
+            }
+            break;
+        case 3: { // out
+            const int dst = (ins >> 5) & 7, n = (ins & 0x1F) ? (ins & 0x1F) : 32;
+            std::uint32_t v = 0;
+            if (!out_bits(n, v)) {
+                stall = true;
+                stalled_on_tx = pc == hylink::I2C_PIO_ENTRY;
+                break;
+            }
+            if (dst == 1)
+                x = v;
+            else if (dst == 2)
+                y = v;
+            else if (dst == 4)
+                sda_dir = v & 1;
+            else if (dst == 7)
+                exec = static_cast<std::uint16_t>(v);
+            else
+                REQUIRE(dst == 3); // null
+            break;
+        }
+        case 5: // nop (mov y, y)
+            REQUIRE((ins & 0xFF) == 0x42);
+            break;
+        case 6: // irq wait 0 rel: halts until the CPU clears it
+            REQUIRE((ins & 0xFF) == 0x30);
+            irq = true;
+            break;
+        case 7: { // set
+            const int dst = (ins >> 5) & 7, v = ins & 0x1F;
+            if (dst == 1)
+                x = static_cast<std::uint32_t>(v);
+            else if (dst == 4)
+                sda_dir = v & 1;
+            else
+                FAIL("a set destination the model does not know");
+            break;
+        }
+        default:
+            FAIL("an instruction the model does not know");
+        }
+        if (stall)
+            return; // the same instruction again; its side-set is already out
+        if (!from_exec || (ins >> 13) == 0)
+            pc = next;
+        delay = d;
+    }
+
+    /// Runs the words to the end: true when the state machine is back waiting for words, false
+    /// when it halted on a NAK. The bytes the bus carried are in rx.
+    bool run(const std::uint16_t *w, std::size_t n)
+    {
+        std::size_t i = 0;
+        for (long k = 0; k < 200000; ++k) {
+            while (i < n && tx.size() < 4)
+                tx.push_back(w[i++]);
+            step();
+            if (irq)
+                return false;
+            if (i == n && tx.empty() && stalled_on_tx)
+                return true;
+        }
+        FAIL("the transfer did not end");
+        return false;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Pico 2: the PIO I2C program on a model of the bus", "[esp32][pico2][i2c]")
+{
+    I2cBusModel m;
+    std::uint16_t w[hylink::I2C_MAX_WORDS];
+
+    // a register write: 0x10 <- AB, CD, with a stop
+    const std::uint8_t data[] = {0x10, 0xAB, 0xCD};
+    std::size_t n = hylink::i2c_pio_words(w, false, 0x23, false, data, 3, true);
+    REQUIRE(m.run(w, n));
+    CHECK(m.regs[0x10] == 0xAB);
+    CHECK(m.regs[0x11] == 0xCD);
+    CHECK(m.starts == 1);
+    CHECK(m.stops == 1);
+    CHECK((m.sda && m.scl)); // idle
+    // 32 cycles a bit (3.2 MHz at 100 kHz). SCL low 15 cycles at least (4.7 µs: the standard
+    // mode's 4.7); high 13 (4.0 µs), but 8 after the target stretched the clock (the program's
+    // `wait 1 pin, 1 [7]`): 2.5 µs at 100 kHz, 0.63 at 400 kHz (fast mode: 0.6)
+    CHECK(std::ranges::count(m.rise_gaps, 32) >= 30);
+    CHECK(m.high_min == 8);
+    CHECK(m.low_min >= 15);
+    std::vector<std::uint8_t> on_bus = {0x46, 0x10, 0xAB, 0xCD};
+    CHECK(m.rx == on_bus); // every byte comes back through autopush: the CPU drops them
+
+    // a register read as i2c_read_reg does it: the register without a stop, then a repeated
+    // start and two bytes (the last one not acknowledged), a stop
+    m.rx.clear();
+    const std::uint8_t r = 0x10;
+    n = hylink::i2c_pio_words(w, false, 0x23, false, &r, 1, false);
+    REQUIRE(m.run(w, n));
+    CHECK(m.stops == 1); // held
+    n = hylink::i2c_pio_words(w, true, 0x23, true, nullptr, 2, true);
+    REQUIRE(m.run(w, n));
+    CHECK(m.starts == 3);
+    CHECK(m.stops == 2);
+    on_bus = {0x46, 0x10, 0x47, 0xAB, 0xCD}; // the address byte, then what was read
+    CHECK(m.rx == on_bus);
+    CHECK((m.sda && m.scl));
+
+    // nobody at 0x24: the address is not acknowledged, the state machine halts on its IRQ
+    I2cBusModel none;
+    n = hylink::i2c_pio_words(w, false, 0x24, false, data, 1, true);
+    CHECK(!none.run(w, n));
+}
+
+TEST_CASE("Pico 2: I2C buses on the PIO", "[esp32][pico2][i2c]")
+{
+    auto c = parse_config(R"({"board":"rpipico2","buses":[
+        {"kind":"i2c","sda":4,"scl":5,"devices":[{"type":"bh1750"}]},
+        {"kind":"i2c","name":"i2c1","sda":2,"scl":3},
+        {"kind":"i2c","name":"pio","sda":10,"scl":11,"pio":true,"freq":100000,
+         "devices":[{"type":"sht31"}]},
+        {"kind":"i2c","name":"pio2","sda":12,"scl":13,"pio":true,
+         "devices":[{"type":"bmp180"}]}]})");
+    REQUIRE(c);
+    CHECK(problems(*c).empty());
+    CHECK(i2c_controllers(*c) == std::vector{1, 2, pio_i2c, pio_i2c});
+    CHECK(pio_machines_left(*c) == 10);
+    CHECK(board("rpipico2")->i2c_name(pio_i2c) == "PIO");
+    // the JSON has "pio" only where it is (an older config, its hash, stay)
+    CHECK(to_json(*c).contains(R"("pio":true)"));
+    CHECK(!to_json(default_config("rpipico2")).contains(R"("pio":)"));
+    CHECK(parse_config(to_json(*c)) == c);
+
+    const Project p = generate(*c);
+    const std::string &m = p.main_cpp;
+    CHECK(m.contains("static hylink::PioWire hy_pio0(10, 11); // pio"));
+    CHECK(m.contains("static hylink::PioWire hy_pio1(12, 13); // pio2"));
+    CHECK(m.contains("hy_pio0.setClock(100000);"));
+    CHECK(m.contains("hy_pio1.begin();"));
+    CHECK(m.contains("hylink::wires[2] = &hy_pio0;"));
+    CHECK(m.contains("hylink::wires[3] = &hy_pio1;"));
+    CHECK(m.contains("hylink::SHT31, 0x44,"));
+    CHECK(m.contains(", 2, hylink::SHT31,")); // on wires[2]
+    CHECK(m.contains(", 3, hylink::BMP180,"));
+    CHECK(m.contains(", 0, hylink::BH1750,"));
+    // the buses begin before the bridge ADCs take their state machines
+    CHECK(m.find("hy_pio0.begin();") < m.find("void hy_failsafe"));
+
+    // the pins the PIO gets: the first free two in a row
+    Config d = default_config("rpipico2");
+    CHECK(i2c_pins_for(d, pio_i2c) == std::pair{0, 1});
+    PinConfig in;
+    in.gpio = 1;
+    in.mode = Mode::In;
+    d.pins.push_back(in);
+    CHECK(i2c_pins_for(d, pio_i2c) == std::pair{2, 3});
+    CHECK(!i2c_pins_for(default_config("blackpill_f411ce"), pio_i2c)); // no PIO there
+
+    // SCL not after SDA; a board without PIO; three hardware buses; out of state machines
+    auto bad = parse_config(R"({"board":"rpipico2","buses":[
+        {"kind":"i2c","name":"a","sda":10,"scl":12,"pio":true},
+        {"kind":"i2c","name":"b","sda":4,"scl":5},
+        {"kind":"i2c","name":"c","sda":2,"scl":3},
+        {"kind":"i2c","name":"d","sda":8,"scl":9}]})");
+    REQUIRE(bad);
+    auto pr = problems(*bad);
+    const auto has = [&pr](std::string_view s) {
+        return std::ranges::any_of(pr, [s](const std::string &x) { return x.contains(s); });
+    };
+    CHECK(has("a: on the PIO, SCL is the pin after SDA (GP11)"));
+    CHECK(has("at most 2 I2C buses on them (more on the PIO)"));
+    auto esp = parse_config(R"({"buses":[{"kind":"i2c","sda":21,"scl":22,"pio":true}]})");
+    REQUIRE(esp);
+    pr = problems(*esp);
+    CHECK(has("the ESP32-WROOM-32 has no PIO"));
+    std::string many = R"({"board":"rpipico2","buses":[)";
+    for (int k = 0; k < 8; ++k)
+        many += std::format(R"({{"kind":"hx711","name":"h{}","dout":{},"sck":{}}},)", k, k * 2,
+                            k * 2 + 1);
+    for (int k = 0; k < 5; ++k)
+        many += std::format(R"({{"kind":"i2c","name":"p{}","sda":{},"scl":{},"pio":true}}{})", k,
+                            16 + (k % 3) * 2, 17 + (k % 3) * 2, k < 4 ? "," : "");
+    many += "]}";
+    auto lots = parse_config(many);
+    REQUIRE(lots);
+    CHECK(pio_machines_left(*lots) == -1);
+    pr = problems(*lots);
+    CHECK(has("PIO I2C buses and bridge ADCs: the Raspberry Pi Pico 2 has 12 PIO state machines"));
 }

@@ -245,6 +245,7 @@ std::expected<Config, std::string> parse_config(std::string_view text)
                 bus.scl = get_or<int>(b, "scl", brd ? brd->scl : 22);
                 bus.freq = get_or<int>(b, "freq", 400000);
                 bus.controller = get_or<int>(b, "controller", -1);
+                bus.pio = get_or<bool>(b, "pio", false);
                 if (const auto d = b.find("devices"); d != b.end() && d->is_array())
                     for (const json &dj : *d) {
                         DeviceConfig dev;
@@ -311,6 +312,8 @@ std::string to_json(const Config &c)
                    {"scl", b.scl},   {"freq", b.freq}, {"devices", json::array()}};
         if (b.controller >= 0) // only when chosen: an older config (and its hash) stays
             bj["controller"] = b.controller;
+        if (b.pio)
+            bj["pio"] = true;
         for (const DeviceConfig &d : b.devices) {
             json dj = {{"type", d.type}, {"rate", d.rate_hz}};
             if (!d.name.empty())
@@ -420,9 +423,14 @@ std::vector<std::string> problems(const Config &c)
     if (b->pwm_channels > 0 && ledc > b->pwm_channels)
         out.push_back(std::format("{} PWM and servo pins: the {} has {} LEDC channels", ledc,
                                   b->title, b->pwm_channels));
-    if (std::ranges::count(c.buses, std::string("i2c"), &BusConfig::kind) > b->i2c_buses)
-        out.push_back(std::format("the {} has {} I2C controllers: at most {} I2C buses", b->title,
-                                  b->i2c_buses, b->i2c_buses));
+    if (std::ranges::count_if(
+            c.buses, [](const BusConfig &x) { return x.kind == "i2c" && !x.pio; }) > b->i2c_buses)
+        out.push_back(std::format("the {} has {} I2C controllers: at most {} I2C buses{}", b->title,
+                                  b->i2c_buses, b->i2c_buses,
+                                  b->pio_machines ? " on them (more on the PIO)" : ""));
+    if (b->pio_machines && pio_machines_left(c) < 0)
+        out.push_back(std::format("PIO I2C buses and bridge ADCs: the {} has {} PIO state machines",
+                                  b->title, b->pio_machines));
     std::map<int, std::string> controllers; // I2C controller -> its bus
     const std::vector<int> bus_controllers = i2c_controllers(c);
     if (std::ranges::count(c.buses, std::string("stepper"), &BusConfig::kind) > 8)
@@ -493,7 +501,13 @@ std::vector<std::string> problems(const Config &c)
         const bool sda_ok = take(bus.sda, bus.name + " SDA");
         const bool scl_ok = take(bus.scl, bus.name + " SCL");
         const int ctl = bus_controllers[static_cast<std::size_t>(&bus - c.buses.data())];
-        if (b->i2c.empty() && bus.controller >= b->i2c_buses)
+        if (bus.pio) {
+            if (!b->pio_machines)
+                out.push_back(std::format("{}: the {} has no PIO", bus.name, b->title));
+            else if (bus.scl != bus.sda + 1)
+                out.push_back(std::format("{}: on the PIO, SCL is the pin after SDA ({})", bus.name,
+                                          pn(bus.sda + 1)));
+        } else if (b->i2c.empty() && bus.controller >= b->i2c_buses)
             out.push_back(std::format("{}: the {} has no I2C{} (I2C0…I2C{})", bus.name, b->title,
                                       bus.controller, b->i2c_buses - 1));
         else if (sda_ok && scl_ok && !b->i2c.empty() && ctl == 0)
@@ -573,7 +587,9 @@ std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
     if (!b)
         return std::nullopt;
     const auto it = std::ranges::find(b->i2c, controller, &I2cPins::controller);
-    if (b->i2c.empty() ? controller < 1 || controller > b->i2c_buses : it == b->i2c.end())
+    if (controller == pio_i2c ? !b->pio_machines
+        : b->i2c.empty()      ? controller < 1 || controller > b->i2c_buses
+                              : it == b->i2c.end())
         return std::nullopt;
     std::set<int> used(link_pins(c).begin(), link_pins(c).end());
     used.insert(b->reserved.begin(), b->reserved.end());
@@ -585,6 +601,17 @@ std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
             continue;
         for (const int g : bus_pins(c.buses[i]))
             used.insert(g);
+    }
+    if (controller == pio_i2c) { // two in a row, SCL after SDA: the first free pair
+        const auto free = [&](int g) {
+            const PinCaps *pc = b->pin(g);
+            return pc && pc->input && pc->output && !pc->strapping && !pc->caution &&
+                   !used.contains(g) && !std::ranges::contains(b->onboard, g, &HeaderPin::gpio);
+        };
+        for (const PinCaps &pc : b->pins)
+            if (free(pc.gpio) && free(pc.gpio + 1))
+                return std::pair{pc.gpio, pc.gpio + 1};
+        return std::nullopt;
     }
     if (b->i2c.empty()) { // any two pins: the usual ones, then two free ones in a row
         const auto free = [&](int g) {
@@ -622,18 +649,23 @@ std::vector<int> i2c_controllers(const Config &c)
     if (!b->i2c.empty()) {
         for (std::size_t i = 0; i < c.buses.size(); ++i)
             if (c.buses[i].kind == "i2c")
-                out[i] = b->i2c_controller(c.buses[i].sda, c.buses[i].scl);
+                out[i] =
+                    c.buses[i].pio ? pio_i2c : b->i2c_controller(c.buses[i].sda, c.buses[i].scl);
         return out;
     }
     std::set<int> named; // the ones a bus names; the others go to the rest in order
     for (const BusConfig &bus : c.buses)
-        if (bus.kind == "i2c" && bus.controller >= 0)
+        if (bus.kind == "i2c" && !bus.pio && bus.controller >= 0)
             named.insert(bus.controller + 1);
     int next = 1;
     for (std::size_t i = 0; i < c.buses.size(); ++i) {
         const BusConfig &bus = c.buses[i];
         if (bus.kind != "i2c")
             continue;
+        if (bus.pio) {
+            out[i] = pio_i2c;
+            continue;
+        }
         if (bus.controller >= 0) {
             out[i] = bus.controller < b->i2c_buses ? bus.controller + 1 : 0;
             continue;
@@ -644,6 +676,17 @@ std::vector<int> i2c_controllers(const Config &c)
         ++next;
     }
     return out;
+}
+
+int pio_machines_left(const Config &c)
+{
+    const Board *b = board(c.board);
+    if (!b || !b->pio_machines)
+        return 0;
+    const auto used = std::ranges::count_if(c.buses, [](const BusConfig &x) {
+        return (x.kind == "i2c" && x.pio) || x.kind == "hx711";
+    });
+    return b->pio_machines - static_cast<int>(used);
 }
 
 int i2c_controller_of(const Config &c, std::size_t bus)
