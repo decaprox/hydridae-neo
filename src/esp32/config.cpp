@@ -16,6 +16,14 @@ namespace hy::esp32 {
 
 namespace {
 
+/// The RP2350's system clock under Arduino-Pico (its PWM slices count it).
+constexpr double rp2_clock_hz = 150e6;
+/// RP2350-E9: on the A2 chips (the first Pico 2s) an input with the internal pull-down can stick
+/// near 2 V once driven high; the A4 ones are mended.
+constexpr std::string_view rp2_e9 =
+    "the internal pull-down may not pull it low on an RP2350 A2 (erratum E9): an external one "
+    "(8.2 kΩ or less) is surer";
+
 using json = nlohmann::json;
 
 constexpr std::array<int, 2> bh1750_addrs{0x23, 0x5C};
@@ -381,6 +389,15 @@ std::vector<std::string> problems(const Config &c)
             if (p.pwm_freq < 1 || p.pwm_freq > 40000000)
                 out.push_back(
                     std::format("{}: PWM frequency {} Hz is out of range", name, p.pwm_freq));
+            else if (b->family == Family::Rp2 && p.pwm_bits >= 1 && p.pwm_bits <= 16) {
+                // a slice counts 2^bits steps of the system clock / 1..256
+                const double steps = std::ldexp(1.0, p.pwm_bits);
+                const double hi = rp2_clock_hz / steps, lo = rp2_clock_hz / 256.0 / steps;
+                if (p.pwm_freq > hi || p.pwm_freq < lo)
+                    out.push_back(std::format("{}: at {} bits the PWM is {}..{} Hz", name,
+                                              p.pwm_bits, static_cast<int>(std::ceil(lo)),
+                                              static_cast<int>(hi)));
+            }
         }
         if (p.mode == Mode::Pwm || p.mode == Mode::Servo) {
             ++ledc;
@@ -390,13 +407,13 @@ std::vector<std::string> problems(const Config &c)
                 const auto [f, fresh] = timer_freq.try_emplace(caps->timer, hz, name);
                 if (!fresh && f->second.first != hz)
                     out.push_back(std::format(
-                        "{} ({} Hz) and {} ({} Hz) are on one timer (TIM{}): one frequency",
-                        f->second.second, f->second.first, name, hz, caps->timer));
+                        "{} ({} Hz) and {} ({} Hz) are on one timer ({}): one frequency",
+                        f->second.second, f->second.first, name, hz, b->timer_name(caps->timer)));
                 const auto [ch, chfresh] =
                     timer_chan.try_emplace({caps->timer, caps->channel}, name);
                 if (!chfresh)
-                    out.push_back(std::format("{} and {} are on one timer channel (TIM{} CH{})",
-                                              ch->second, name, caps->timer, caps->channel));
+                    out.push_back(std::format("{} and {} are on one timer channel ({})", ch->second,
+                                              name, b->pwm_name(*caps)));
             }
         }
     }
@@ -530,7 +547,13 @@ std::vector<std::string> warnings(const Config &c)
                 std::format("{} is a strapping pin: {}", b->pin_name(p.gpio), caps->note));
         else if (caps->caution)
             out.push_back(std::format("{}: {}", b->pin_name(p.gpio), caps->note));
+        if (b->family == Family::Rp2 && p.mode == Mode::In && p.pull == Pull::Down)
+            out.push_back(std::format("{}: {}", b->pin_name(p.gpio), rp2_e9));
     }
+    if (b->family == Family::Rp2)
+        for (const BusConfig &bus : c.buses)
+            if (bus.kind == "stepper" && bus.home >= 0 && bus.home_pull == Pull::Down)
+                out.push_back(std::format("{} HOME: {}", bus.name, rp2_e9));
     return out;
 }
 

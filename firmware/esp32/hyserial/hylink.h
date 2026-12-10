@@ -1,10 +1,11 @@
 // hylink: the board side of the link between Hydridae and a board over a USB serial port: an ESP32
-// (Arduino-ESP32, UART0 through the board's USB chip) or an STM32 (STM32duino, ARDUINO_ARCH_STM32:
-// the chip's own USB as a CDC port, the Black Pill). The engine side and the frame format:
+// (Arduino-ESP32, UART0 through the board's USB chip), an STM32 (STM32duino, ARDUINO_ARCH_STM32:
+// the chip's own USB as a CDC port, the Black Pill) or an RP2350 (Arduino-Pico,
+// ARDUINO_ARCH_RP2040: the chip's own USB, the Pico 2). The engine side and the frame format:
 // src/esp32/include/hy/esp32/wire.hpp (both must agree).
 //
 // The engine generates a firmware (main.cpp) that fills the tables below from the patch's
-// `esp32` or `blackpill` node and calls hylink::run(). Without ARDUINO only the codec is compiled
+// `esp32`, `esp32s3`, `blackpill` or `pico2` node and calls hylink::run(). Without ARDUINO only the codec is compiled
 // (host tests).
 #pragma once
 
@@ -312,6 +313,27 @@ inline bool each_sample(const uint8_t *p, size_t n, F &&f)
     return true;
 }
 
+// RP2: a PIO state machine clocks every bridge ADC reading out as soon as DOUT goes low, with the
+// SCK timing held by the hardware (nothing can keep SCK high past 60 µs), and pushes it into its
+// RX FIFO (joined: 8 deep): the loop only takes the readings. At 2 MHz: SCK high 1 µs, low 1 µs a
+// bit. Here, not under ARDUINO: the host tests run it on a model of the PIO.
+//
+//     .side_set 1                    ; SCK; in pins: DOUT
+//     .wrap_target
+// 0:  set x, 23          side 0      ; 24 bits
+// 1:  wait 0 pin 0       side 0      ; DOUT low: a reading is there
+// 2:  nop                side 1 [1]  ; bits: SCK high (DOUT changes after the rising edge)
+// 3:  in pins, 1         side 0      ;   sampled as SCK falls, MSB first
+// 4:  jmp x-- 2          side 0
+// 5:  mov y, osr         side 0      ; the extra pulses − 1 (0, 1, 2: 25, 26, 27 in all)
+// 6:  nop                side 1 [1]
+// 7:  jmp y-- 6          side 0 [1]
+// 8:  push noblock       side 0      ; a full FIFO drops it (the loop is 8 readings behind)
+//     .wrap
+static const uint16_t bridge_pio_code[] = {0xE037, 0x2020, 0xB142, 0x4001, 0x0042,
+                                           0xA047, 0xB142, 0x0186, 0x8000};
+constexpr uint32_t BRIDGE_PIO_HZ = 2000000;
+
 } // namespace hylink
 
 #ifdef ARDUINO
@@ -320,7 +342,16 @@ inline bool each_sample(const uint8_t *p, size_t n, F &&f)
 #if defined(ARDUINO_ARCH_STM32)
 #define HYLINK_STM32 1
 #include <stm32yyxx_ll_adc.h> // VDDA from the internal reference
+#elif defined(ARDUINO_ARCH_RP2040) // Arduino-Pico: the RP2040 and the RP2350
+#define HYLINK_RP2 1
+#include <hardware/clocks.h>
+#include <hardware/gpio.h>
+#include <hardware/pio.h>
+#include <hardware/pwm.h>
+#include <pico/rand.h>
+#include <pico/time.h>
 #else
+#define HYLINK_ESP32 1
 #include <esp_timer.h>
 #endif
 
@@ -413,6 +444,7 @@ struct Bridge
     uint32_t waiting_ms, complained_ms;
     int64_t sum; // the readings since the last value
     uint16_t n;
+    int8_t sm; // RP2: the PIO state machine clocking it out (4 × PIO + SM); -1: by the CPU
 };
 
 struct Firmware
@@ -492,6 +524,41 @@ inline void pwm_write(uint32_t pin, uint8_t ledc, uint32_t duty)
             pwm_outs[i].timer->setCaptureCompare(pwm_outs[i].channel, duty,
                                                  (TimerCompareFormat_t)pwm_outs[i].bits);
 }
+#elif defined(HYLINK_RP2)
+// PWM on the pin's slice (GPIO n: slice n / 2 mod 8, channel A or B): the SDK's, not analogWrite's
+// (one frequency and range for every pin). The two channels of a slice share its frequency (the
+// engine refuses a config where they would differ).
+static uint16_t pwm_top[48];
+
+inline void pwm_attach(uint32_t pin, uint8_t ledc, uint32_t freq, uint8_t bits)
+{
+    (void)ledc;
+    if (pin >= sizeof pwm_top / sizeof pwm_top[0])
+        return;
+    const uint32_t top = (1u << bits) - 1u;
+    const uint slice = pwm_gpio_to_slice_num(pin);
+    float div = (float)clock_get_hz(clk_sys) / ((float)freq * (float)(top + 1u));
+    if (div < 1.0f)
+        div = 1.0f;
+    if (div > 255.9375f)
+        div = 255.9375f;
+    pwm_top[pin] = (uint16_t)top;
+    pwm_set_clkdiv(slice, div);
+    pwm_set_wrap(slice, (uint16_t)top);
+    pwm_set_gpio_level(pin, 0);
+    gpio_set_function(pin, GPIO_FUNC_PWM);
+    pwm_set_enabled(slice, true);
+}
+
+inline void pwm_write(uint32_t pin, uint8_t ledc, uint32_t duty)
+{
+    (void)ledc;
+    if (pin >= sizeof pwm_top / sizeof pwm_top[0])
+        return;
+    const uint32_t top = pwm_top[pin];
+    // the full count is high all the period (top + 1: not at 16 bits, the level is 16-bit)
+    pwm_set_gpio_level(pin, (uint16_t)(duty >= top && top < 0xFFFFu ? top + 1u : duty));
+}
 #else
 inline void pwm_attach(uint8_t gpio, uint8_t ledc, uint32_t freq, uint8_t bits)
 {
@@ -514,7 +581,7 @@ inline void pwm_write(uint8_t gpio, uint8_t ledc, uint32_t duty)
     ledcWrite(ledc, duty);
 #endif
 }
-#endif // HYLINK_STM32
+#endif // HYLINK_STM32, HYLINK_RP2
 
 /// A servo pulse in microseconds on a 50 Hz, 16-bit channel.
 inline void servo_write(uint32_t gpio, uint8_t ledc, uint32_t us)
@@ -549,6 +616,8 @@ inline bool i2c_read(TwoWire &w, uint8_t addr, uint8_t *p, size_t n)
 {
 #ifdef HYLINK_STM32
     if (w.requestFrom((uint8_t)addr, (uint8_t)n) != n)
+#elif defined(HYLINK_RP2)
+    if (w.requestFrom((uint8_t)addr, (size_t)n) != n)
 #else
     if (w.requestFrom((uint16_t)addr, (uint8_t)n) != n)
 #endif
@@ -794,6 +863,16 @@ inline void steppers_start(Stepper *st, size_t n)
     t->setOverflow(STEP_TICK_US, MICROSEC_FORMAT);
     t->attachInterrupt([] { stepper_tick(nullptr); });
     t->resume();
+#elif defined(HYLINK_RP2)
+    // the SDK's alarm pool: the tick in an interrupt, every STEP_TICK_US from the last start
+    static repeating_timer_t timer;
+    add_repeating_timer_us(
+        -(int64_t)STEP_TICK_US,
+        [](repeating_timer_t *) {
+            stepper_tick(nullptr);
+            return true;
+        },
+        nullptr, &timer);
 #else
     esp_timer_create_args_t args = {};
     args.callback = stepper_tick;
@@ -808,10 +887,10 @@ inline void steppers_start(Stepper *st, size_t n)
 
 /// Clocks a reading out (DOUT low: it is ready): 24 bits, MSB first, then the pulses that pick
 /// the next input. SCK high longer than 60 µs powers the chip down, so nothing may come between.
-inline int32_t bridge_read(Bridge &b)
+inline int32_t bridge_clock_out(Bridge &b)
 {
     uint32_t v = 0;
-#ifdef HYLINK_STM32
+#if defined(HYLINK_STM32) || defined(HYLINK_RP2)
     noInterrupts();
 #else
     static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -825,22 +904,115 @@ inline int32_t bridge_read(Bridge &b)
         digitalWrite(b.sck, LOW);
         delayMicroseconds(1);
     }
-#ifdef HYLINK_STM32
+#if defined(HYLINK_STM32) || defined(HYLINK_RP2)
     interrupts();
 #else
     portEXIT_CRITICAL(&mux);
 #endif
-    if (v & 0x800000u) // two's complement
+    return (int32_t)v;
+}
+
+/// 24 bits of two's complement as an int32.
+inline int32_t bridge_sign(uint32_t v)
+{
+    v &= 0xFFFFFFu;
+    if (v & 0x800000u)
         v |= 0xFF000000u;
     return (int32_t)v;
 }
 
+#ifdef HYLINK_RP2
+inline PIO bridge_pio(const Bridge &b)
+{
+    return pio_get_instance((uint)b.sm / 4u);
+}
+
+/// A free state machine, on a PIO that has the program or room for it: false if none.
+inline bool bridge_pio_start(Bridge &b)
+{
+    static int offsets[NUM_PIOS];
+    static bool init = false;
+    if (!init) {
+        for (uint i = 0; i < NUM_PIOS; ++i)
+            offsets[i] = -1;
+        init = true;
+    }
+    pio_program_t prog = {};
+    prog.instructions = bridge_pio_code;
+    prog.length = sizeof bridge_pio_code / sizeof bridge_pio_code[0];
+    prog.origin = -1;
+    for (uint i = 0; i < NUM_PIOS; ++i) {
+        PIO pio = pio_get_instance(i);
+        const int sm = pio_claim_unused_sm(pio, false);
+        if (sm < 0)
+            continue;
+        if (offsets[i] < 0) {
+            if (!pio_can_add_program(pio, &prog)) {
+                pio_sm_unclaim(pio, (uint)sm);
+                continue;
+            }
+            offsets[i] = (int)pio_add_program(pio, &prog);
+        }
+        const uint off = (uint)offsets[i];
+        pio_sm_config c = pio_get_default_sm_config();
+        sm_config_set_wrap(&c, off, off + prog.length - 1);
+        sm_config_set_sideset(&c, 1, false, false);
+        sm_config_set_sideset_pins(&c, b.sck);
+        sm_config_set_in_pins(&c, b.dout);
+        sm_config_set_in_shift(&c, false, false, 32); // left: MSB first; pushed by the program
+        sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+        sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / (float)BRIDGE_PIO_HZ);
+        pio_sm_set_pins_with_mask(pio, (uint)sm, 0, 1u << b.sck); // SCK low: awake
+        pio_sm_set_consecutive_pindirs(pio, (uint)sm, b.sck, 1, true);
+        pio_sm_set_consecutive_pindirs(pio, (uint)sm, b.dout, 1, false);
+        pio_gpio_init(pio, b.sck);
+        pio_gpio_init(pio, b.dout);
+        gpio_disable_pulls(b.dout); // DOUT is driven by the chip
+        pio_sm_init(pio, (uint)sm, off, &c);
+        // the extra pulses − 1 into OSR, kept there (`mov y, osr` does not empty it): through X,
+        // the TX FIFO being joined to the RX one
+        pio_sm_exec(pio, (uint)sm, pio_encode_set(pio_x, (uint)(b.pulses - 25)));
+        pio_sm_exec(pio, (uint)sm, pio_encode_mov(pio_osr, pio_x));
+        pio_sm_set_enabled(pio, (uint)sm, true);
+        b.sm = (int8_t)(i * 4 + (uint)sm);
+        return true;
+    }
+    return false;
+}
+#endif
+
+/// Whether a reading is there to take.
+inline bool bridge_ready(Bridge &b)
+{
+#ifdef HYLINK_RP2
+    if (b.sm >= 0)
+        return !pio_sm_is_rx_fifo_empty(bridge_pio(b), (uint)b.sm % 4u);
+#endif
+    return digitalRead(b.dout) == LOW;
+}
+
+/// Takes the reading (bridge_ready said it is there).
+inline int32_t bridge_read(Bridge &b)
+{
+#ifdef HYLINK_RP2
+    if (b.sm >= 0)
+        return bridge_sign(pio_sm_get(bridge_pio(b), (uint)b.sm % 4u));
+#endif
+    return bridge_sign((uint32_t)bridge_clock_out(b));
+}
+
 inline void bridge_begin(Bridge &b)
 {
+    b.waiting_ms = millis();
+#ifdef HYLINK_RP2
+    b.sm = -1;
+    if (bridge_pio_start(b))
+        return;
+    // no state machine free: by the CPU, as on the other chips
+#endif
     pinMode(b.dout, INPUT);
     pinMode(b.sck, OUTPUT);
     digitalWrite(b.sck, LOW); // awake
-    b.waiting_ms = millis();
 }
 
 // ------------------------------------------------------------------------------ the loop
@@ -896,6 +1068,30 @@ inline uint32_t random_boot_id()
         h = (h ^ SysTick->VAL ^ micros()) * 16777619u;
     }
     return h;
+}
+#elif defined(HYLINK_RP2)
+inline uint8_t reset_reason()
+{
+    switch (rp2040.getResetReason()) {
+    case RP2040::PWRON_RESET:
+        return 1;
+    case RP2040::RUN_PIN_RESET:
+    case RP2040::DEBUG_RESET:
+        return 2;
+    case RP2040::SOFT_RESET:
+        return 3;
+    case RP2040::WDT_RESET:
+        return 5;
+    case RP2040::BROWNOUT_RESET:
+        return 7;
+    default:
+        return 0;
+    }
+}
+
+inline uint32_t random_boot_id()
+{
+    return get_rand_32();
 }
 #else
 inline uint8_t reset_reason()
@@ -960,6 +1156,18 @@ inline uint32_t touch(uint8_t)
 {
     return 0; // no touch pins
 }
+#elif defined(HYLINK_RP2)
+/// 0..ADC_VREF (3.3 V on the Pico through a filter, not measured).
+inline uint32_t analog(const AnalogIn &a)
+{
+    const uint32_t raw = (uint32_t)analogRead(a.gpio);
+    return a.millivolts ? raw * 3300u / 4095u : raw;
+}
+
+inline uint32_t touch(uint8_t)
+{
+    return 0; // no touch pins
+}
 #else
 inline uint32_t analog(const AnalogIn &a)
 {
@@ -997,8 +1205,11 @@ inline void run_setup(Firmware &fw)
     analogReadResolution(12);
     reset_reason(); // before anything resets the flags
 #endif
+#ifdef HYLINK_RP2
+    analogReadResolution(12);
+#endif
     boot_id = random_boot_id() | 1; // never 0 (0: unknown)
-#ifndef HYLINK_STM32
+#ifdef HYLINK_ESP32
     Serial.setRxBufferSize(1024);
     // ESP-IDF's own log goes to the same UART: a sensor not answering ("I2C transaction
     // failed") would break the frames and take the loop's time
@@ -1087,7 +1298,7 @@ inline void run_loop(Firmware &fw)
     }
     for (size_t i = 0; i < fw.bridges_n; ++i) {
         Bridge &b = fw.bridges[i];
-        if (digitalRead(b.dout) != LOW) { // no reading yet: looked at again on the next pass
+        if (!bridge_ready(b)) { // no reading yet: looked at again on the next pass
             if (now_ms - b.waiting_ms > 1000 &&
                 (b.complained_ms == 0 || now_ms - b.complained_ms > 5000)) {
                 b.complained_ms = now_ms | 1;

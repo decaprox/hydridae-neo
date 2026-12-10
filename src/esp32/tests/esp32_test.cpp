@@ -653,7 +653,7 @@ TEST_CASE("bridge ADC: an HX711-kind chip on DOUT and SCK", "[esp32][hx711]")
 
     const Project p = generate(*c);
     CHECK(p.main_cpp.contains("static hylink::Bridge bridges[] = {"));
-    CHECK(p.main_cpp.contains("{0, 34, 33, 27, 25000, 0, 0, false, false, 0, 0, 0, 0}"));
+    CHECK(p.main_cpp.contains("{0, 34, 33, 27, 25000, 0, 0, false, false, 0, 0, 0, 0, -1}"));
     CHECK(p.main_cpp.contains("case 1: bridges[0].tare_next = true; break; // pressure.tare"));
     CHECK(p.main_cpp.contains("hylink::bridge_begin(bridges[0]); // pressure"));
     CHECK(p.main_cpp.contains("hy_failsafe, bridges, bridges_n};"));
@@ -691,4 +691,231 @@ TEST_CASE("bridge ADC: an HX711-kind chip on DOUT and SCK", "[esp32][hx711]")
     REQUIRE(i2c);
     CHECK(i2c->first != 8);
     CHECK(i2c->second != 9);
+}
+
+// ---------------------------------------------------------------------------- the Pico 2
+
+TEST_CASE("Pico 2: the board, its default, a config's problems", "[esp32][pico2]")
+{
+    const Board *b = board("rpipico2");
+    REQUIRE(b);
+    CHECK(b->family == Family::Rp2);
+    CHECK(board_of_node("pico2") == b);
+    CHECK(b->on_headers());
+    CHECK(b->pin_name(25) == "GP25");
+    CHECK(b->code_pin(25) == "25");
+    CHECK(b->i2c_controller(4, 5) == 1);   // I2C0
+    CHECK(b->i2c_controller(26, 27) == 2); // I2C1
+    CHECK(b->i2c_controller(4, 3) == 0);   // SDA of I2C0, SCL of I2C1
+    CHECK(b->i2c_name(1) == "I2C0");
+    CHECK(!b->pin(23)); // the SMPS mode, on no header
+    CHECK(!b->pin(29));
+    CHECK(b->pin(26)->can(Mode::Adc));
+    CHECK(!b->pin(22)->can(Mode::Adc));
+    CHECK(!b->pin(0)->can(Mode::Touch));
+    CHECK(!b->pin(0)->can(Mode::Dac));
+    CHECK(b->pwm_name(*b->pin(3)) == "PWM slice 1 B");
+    CHECK(b->pwm_name(*b->pin(18)) == "PWM slice 1 A"); // n and n + 16: one slice
+    CHECK(board("blackpill_f411ce")->pwm_name(*board("blackpill_f411ce")->pin(0)) == "TIM2 CH1");
+
+    const Config d = default_config("rpipico2");
+    REQUIRE(problems(d).empty());
+    REQUIRE(d.pins.size() == 1);
+    CHECK(d.pins[0].gpio == 25);
+    CHECK(!d.pins[0].invert);
+    CHECK(upload_of(d) == "picotool");
+    CHECK(link_of(d).empty());
+    CHECK(link_pins(d).empty());
+
+    auto c = parse_config(R"({"board":"rpipico2","pins":[
+        {"gpio":0,"mode":"pwm","freq":1000},
+        {"gpio":16,"mode":"pwm","freq":1000},
+        {"gpio":1,"mode":"servo"},
+        {"gpio":2,"mode":"pwm","freq":10000,"bits":16},
+        {"gpio":6,"mode":"pwm","freq":100000,"bits":10},
+        {"gpio":7,"mode":"touch"},
+        {"gpio":8,"mode":"dac"},
+        {"gpio":9,"mode":"in","pull":"down"}],
+      "buses":[{"kind":"i2c","sda":4,"scl":3},
+               {"kind":"i2c","name":"b","sda":12,"scl":13},
+               {"kind":"i2c","name":"c","sda":20,"scl":21}],
+      "upload":"dfu"})");
+    REQUIRE(c);
+    const auto p = problems(*c);
+    const auto has = [&p](std::string_view s) {
+        return std::ranges::any_of(p, [s](const std::string &x) { return x.contains(s); });
+    };
+    CHECK(has("pwm0 and pwm16 are on one timer channel (PWM slice 0 A)"));
+    CHECK(has("are on one timer (PWM slice 0): one frequency")); // the servo's 50 Hz
+    CHECK(has("pwm2: at 16 bits the PWM is 9..2288 Hz"));
+    CHECK(!has("pwm6")); // 100 kHz at 10 bits: 102 MHz of 150
+    CHECK(has("GP7 cannot be `touch`"));
+    CHECK(has("GP8 cannot be `dac`"));
+    CHECK(has("SDA GP4 and SCL GP3 are not the pins of one I2C controller"));
+    CHECK(has("b and c are both on I2C0"));
+    CHECK(has("the Raspberry Pi Pico 2 has 2 I2C controllers"));
+    CHECK(has("is not flashed by `dfu`"));
+    CHECK(std::ranges::any_of(warnings(*c), [](const std::string &w) {
+        return w.contains("GP9: the internal pull-down") && w.contains("E9");
+    }));
+}
+
+TEST_CASE("Pico 2: the pins of an I2C controller", "[esp32][pico2]")
+{
+    Config c = default_config("rpipico2");
+    CHECK(i2c_pins_for(c, 1) == std::pair{4, 5}); // the usual
+    CHECK(i2c_pins_for(c, 2) == std::pair{2, 3}); // I2C1's first
+    CHECK(!i2c_pins_for(c, 3));
+}
+
+TEST_CASE("Pico 2: the generated project", "[esp32][pico2][firmware]")
+{
+    auto c = parse_config(R"({"board":"rpipico2","pins":[
+        {"gpio":25,"mode":"out","name":"led"},
+        {"gpio":2,"mode":"in","pull":"up"},
+        {"gpio":26,"mode":"adc","units":"volts"},
+        {"gpio":6,"mode":"servo","initial":90}],
+      "buses":[{"kind":"i2c","sda":4,"scl":5,"devices":[{"type":"bh1750"}]},
+               {"kind":"i2c","name":"i2c1","sda":18,"scl":19,"freq":100000},
+               {"kind":"hx711","name":"pressure","chip":"tm7711","dout":14,"sck":15,
+                "pulses":27,"rate":40}]})");
+    REQUIRE(c);
+    REQUIRE(problems(*c).empty());
+    const Project p = generate(*c);
+    CHECK(p.platformio_ini.contains("from a `pico2` node"));
+    CHECK(p.platformio_ini.contains(
+        "platform = https://github.com/maxgerhardt/platform-raspberrypi.git"));
+    CHECK(p.platformio_ini.contains("board = rpipico2"));
+    CHECK(p.platformio_ini.contains("board_build.core = earlephilhower"));
+    CHECK(p.platformio_ini.contains("upload_protocol = picotool"));
+    const std::string &m = p.main_cpp;
+    CHECK(m.contains("from a `pico2` node"));
+    CHECK(m.contains("case 0: digitalWrite(25, v ? HIGH : LOW); break;"));
+    CHECK(m.contains("pinMode(2, INPUT_PULLUP);"));
+    CHECK(!m.contains("analogSetPinAttenuation"));
+    CHECK(m.contains("{2, 26, "));
+    CHECK(m.contains("hylink::pwm_attach(6, 0, 50, 16);"));
+    CHECK(m.contains("Wire.setSDA(4); // i2c"));
+    CHECK(m.contains("Wire.setSCL(5);"));
+    CHECK(m.contains("Wire1.setSDA(18); // i2c1"));
+    CHECK(m.contains("Wire1.setClock(100000);"));
+    CHECK(!m.contains("TwoWire hy_wire"));
+    CHECK(m.contains("{5, 14, 15, 27, 25000, 0, 0, false, false, 0, 0, 0, 0, -1}"));
+}
+
+namespace {
+
+/// A model of one PIO state machine running hylink's bridge program (its instructions only), on
+/// a model of an HX711-kind chip: DOUT low says a reading is there, each SCK rising edge puts the
+/// next bit on DOUT (MSB first), the pulses after the 24th pick the next input, then DOUT is high.
+struct BridgeRun
+{
+    std::vector<std::uint32_t> pushed;
+    int pulses = 0;                      // SCK rising edges a reading
+    int high_max = 0, low_min = 1 << 30; // SCK, in state machine cycles
+};
+
+BridgeRun run_bridge_program(std::uint32_t value, int extra_minus_one, int readings)
+{
+    BridgeRun r;
+    const auto &code = hylink::bridge_pio_code;
+    const int n = static_cast<int>(std::size(code));
+    std::uint32_t x = static_cast<std::uint32_t>(extra_minus_one), y = 0, isr = 0;
+    const std::uint32_t osr = x; // pio_sm_exec(set x, n); pio_sm_exec(mov osr, x)
+    int pc = 0;
+    bool sck = false, dout = false;  // a reading is there
+    int bit = 0, edges = 0, run = 0; // the chip's
+    for (long cycle = 0; cycle < 100000 && static_cast<int>(r.pushed.size()) < readings;) {
+        const std::uint16_t ins = code[pc];
+        const bool side = ins & 0x1000;
+        const int delay = (ins >> 8) & 0xF;
+        // the side-set at the start of the instruction: the chip sees the edge
+        const auto clock = [&](bool level) {
+            if (level == sck) {
+                ++run;
+                return;
+            }
+            if (sck)
+                r.high_max = std::max(r.high_max, run);
+            else if (cycle > 0)
+                r.low_min = std::min(r.low_min, run);
+            sck = level;
+            run = 1;
+            if (!level)
+                return;
+            ++edges;
+            if (bit < 24)
+                dout = (value >> (23 - bit++)) & 1u;
+            else
+                dout = true; // the 25th pulse and after: high until the next conversion
+        };
+        clock(side);
+        int next = pc + 1;
+        bool stall = false;
+        switch (ins >> 13) {
+        case 0: { // jmp
+            const int cond = (ins >> 5) & 7;
+            std::uint32_t &reg = cond == 2 ? x : y;
+            REQUIRE((cond == 2 || cond == 4));
+            if (reg != 0)
+                next = ins & 0x1F;
+            --reg;
+            break;
+        }
+        case 1: // wait 0 pin 0
+            REQUIRE(ins == 0x2020);
+            stall = dout;
+            break;
+        case 2: // in pins, 1
+            REQUIRE(ins == 0x4001);
+            isr = (isr << 1) | (dout ? 1u : 0u);
+            break;
+        case 4: // push noblock
+            REQUIRE(ins == 0x8000);
+            r.pushed.push_back(isr);
+            isr = 0;
+            r.pulses = edges;
+            edges = 0;
+            bit = 0;
+            dout = false; // the next conversion is done at once
+            break;
+        case 5: { // mov
+            const int dst = (ins >> 5) & 7, src = ins & 7;
+            REQUIRE(dst == 2);
+            y = src == 7 ? osr : y; // mov y, osr; mov y, y (nop)
+            break;
+        }
+        case 7: // set x
+            REQUIRE((ins & 0xE0) == 0x20);
+            x = ins & 0x1F;
+            break;
+        default:
+            FAIL("an instruction the model does not know");
+        }
+        ++cycle;
+        if (stall)
+            continue;
+        for (int d = 0; d < delay; ++d, ++cycle)
+            clock(side);
+        pc = next >= n ? 0 : next; // .wrap
+    }
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("Pico 2: the PIO program clocks a bridge ADC's reading out", "[esp32][pico2][hx711]")
+{
+    for (int extra = 0; extra < 3; ++extra) {
+        const BridgeRun r = run_bridge_program(0xA5C30F, extra, 3);
+        REQUIRE(r.pushed.size() == 3);
+        for (std::uint32_t v : r.pushed)
+            CHECK(v == 0xA5C30Fu);
+        CHECK(r.pulses == 25 + extra);
+        // 2 MHz: SCK high 1 µs (60 µs would power the chip down), low at least 1 µs
+        CHECK(r.high_max == 2);
+        CHECK(r.low_min >= 2);
+    }
+    CHECK(run_bridge_program(0x800000, 0, 1).pushed.at(0) == 0x800000u); // the sign: the loop's
+    CHECK(hylink::BRIDGE_PIO_HZ == 2000000u);
 }

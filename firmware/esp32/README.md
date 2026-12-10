@@ -2,9 +2,9 @@
 
 Две прошивки:
 
-- **`hyserial/hylink.h`** — рантайм для узлов `esp32`, `esp32s3` и `blackpill` (ESP32 на
+- **`hyserial/hylink.h`** — рантайм для узлов `esp32`, `esp32s3`, `blackpill` и `pico2` (ESP32 на
   USB-последовательном порту; ESP32-S3 на своём USB или UART0; Black Pill STM32F411 на собственном
-  USB, ветка `ARDUINO_ARCH_STM32`). Прошивку
+  USB, ветка `ARDUINO_ARCH_STM32`; Pico 2 RP2350 на собственном USB, ветка `ARDUINO_ARCH_RP2040`). Прошивку
   генерирует и заливает сам движок из конструктора в редакторе (средняя кнопка по узлу); файл
   встраивается в движок при сборке. Протокол — `src/esp32/include/hy/esp32/wire.hpp`,
   описание — `docs/qt-rewrite/07-python-plugins-devices.md` §4.2. Руками его подключать не нужно.

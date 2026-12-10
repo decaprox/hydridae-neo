@@ -142,18 +142,21 @@ Use use_of(const esp32::Config *c, int gpio)
     return u;
 }
 
-QString caps_text(const esp32::PinCaps &c, std::string_view label)
+QString caps_text(const esp32::Board &b, const esp32::PinCaps &c, std::string_view label)
 {
     QStringList parts;
     parts << q(label);
-    if (c.adc)
+    if (c.adc && b.family == esp32::Family::Rp2) // one ADC: its channel is in the note
+        parts << QStringLiteral("ADC");
+    else if (c.adc)
         parts << QStringLiteral("ADC%1").arg(c.adc);
     if (c.dac)
         parts << QStringLiteral("DAC");
     if (c.touch >= 0)
         parts << QStringLiteral("touch T%1").arg(c.touch);
     if (c.timer > 0)
-        parts << QStringLiteral("PWM TIM%1 CH%2").arg(c.timer).arg(c.channel);
+        parts << (b.family == esp32::Family::Rp2 ? q(b.pwm_name(c))
+                                                 : QStringLiteral("PWM ") + q(b.pwm_name(c)));
     if (!c.note.empty())
         parts << q(c.note);
     return parts.join(QStringLiteral(" · "));
@@ -161,7 +164,7 @@ QString caps_text(const esp32::PinCaps &c, std::string_view label)
 
 std::string_view header_label(const esp32::Board &b, int gpio)
 {
-    for (const auto *side : {&b.left, &b.right, &b.bottom})
+    for (const auto *side : {&b.left, &b.right, &b.bottom, &b.onboard})
         for (const esp32::HeaderPin &h : *side)
             if (h.gpio == gpio)
                 return h.label;
@@ -194,9 +197,10 @@ bool usable(const esp32::Config *c, const esp32::Board *b, int gpio)
            !std::ranges::contains(b->reserved, gpio);
 }
 
+/// A development board on headers (the Black Pill, the Pico 2), not a module's castellated pads.
 bool is_pill(const esp32::Board *b)
 {
-    return b && b->family == esp32::Family::Stm32;
+    return b && b->on_headers();
 }
 
 } // namespace
@@ -223,8 +227,9 @@ void BoardView::set_selected(int gpio)
 BoardView::Geo BoardView::geo() const
 {
     if (is_pill(board_of(cfg_))) {
-        // the Black Pill is 53 × 21 mm (21 × 8.2 pitches of 2.54 mm): drawn wider, so that the
-        // names of the pins clear the parts between the headers; tags go out of the long sides
+        // the Black Pill is 53 × 21 mm (21 × 8.2 pitches of 2.54 mm), the Pico 2 51 × 21 mm:
+        // drawn wider, so that the names of the pins clear the parts between the headers; tags go
+        // out of the long sides
         const float side_tags = 155, bottom_tags = 70;
         const float pitch =
             std::clamp(std::min((static_cast<float>(height()) - 30.0f - bottom_tags) / 24.6f,
@@ -279,6 +284,13 @@ std::vector<BoardView::Pad> BoardView::pads() const
                        QPointF(m.center().x() + g.pitch * (static_cast<double>(i) - (n - 1) / 2),
                                m.bottom() - inset),
                        2});
+    // on the board itself (the Pico's LED): by the top left corner, its tag out to the left above
+    // the header's
+    for (std::size_t i = 0; i < b->onboard.size(); ++i)
+        out.push_back({b->onboard[i],
+                       QPointF(m.left() + inset + g.pitch * (1.6 + static_cast<double>(i)),
+                               m.top() + g.pitch * 0.45),
+                       0});
     return out;
 }
 
@@ -323,7 +335,9 @@ void BoardView::paintEvent(QPaintEvent *)
     const double pt = g.pitch;
     const QColor gold(214, 180, 96);
     const bool pill = is_pill(b);
-    if (pill)
+    if (b->family == esp32::Family::Rp2)
+        paint_pico(p);
+    else if (pill)
         paint_pill(p);
     else {
         // the module's PCB: near black, the antenna's meander on its top end
@@ -437,7 +451,7 @@ void BoardView::paintEvent(QPaintEvent *)
             kind = pill ? QStringLiteral("32 kHz crystal") : QStringLiteral("flash");
         } else if (gpio) {
             kind = q(b->pin_name(h.gpio));
-        } else if (h.label == "EN" || h.label == "R") {
+        } else if (h.label == "EN" || h.label == "R" || h.label == "RUN") {
             kind = QStringLiteral("reset");
         } else if (h.label == "VB") {
             kind = QStringLiteral("battery (RTC)");
@@ -582,6 +596,98 @@ void BoardView::paint_pill(QPainter &p) const
                QStringLiteral("WeAct"));
     p.drawText(mid.adjusted(0, pt * 19.2, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
                QStringLiteral("Black Pill"));
+}
+
+void BoardView::paint_pico(QPainter &p) const
+{
+    const Geo g = geo();
+    const QRectF m = g.board;
+    const double pt = g.pitch;
+
+    // the PCB: Raspberry Pi's green; the headers' outlines, the debug header at the bottom end
+    const QColor pcb(22, 104, 58);
+    p.setPen(QPen(pcb.lighter(150), 1.2));
+    p.setBrush(pcb);
+    p.drawRoundedRect(m, pt * 0.35, pt * 0.35);
+    p.setPen(QPen(QColor(236, 240, 236, 70), 1));
+    p.setBrush(Qt::NoBrush);
+    for (const double x : {m.left() + pt * 0.9, m.right() - pt * 0.9})
+        p.drawRoundedRect(QRectF(x - pt * 0.5, m.top() + pt * 0.95, pt, pt * 20.1), pt * 0.2,
+                          pt * 0.2);
+    const double n = static_cast<double>(board_of(cfg_)->bottom.size());
+    p.drawRoundedRect(
+        QRectF(m.center().x() - pt * (n / 2 + 0.05), m.bottom() - pt * 1.4, pt * (n + 0.1), pt),
+        pt * 0.2, pt * 0.2);
+
+    // micro-USB at the top, over the edge
+    const QRectF usb(m.center().x() - pt * 1.3, m.top() - pt * 0.5, pt * 2.6, pt * 2.0);
+    QLinearGradient metal(usb.topLeft(), usb.bottomRight());
+    metal.setColorAt(0, QColor(226, 229, 233));
+    metal.setColorAt(1, QColor(150, 154, 160));
+    p.setPen(QPen(QColor(120, 124, 130), 1));
+    p.setBrush(metal);
+    p.drawRoundedRect(usb, pt * 0.25, pt * 0.25);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(60, 62, 68));
+    p.drawRoundedRect(usb.adjusted(pt * 0.4, pt * 0.2, -pt * 0.4, -pt * 1.35), pt * 0.1, pt * 0.1);
+
+    QFont f = font();
+    f.setPixelSize(std::max(8, static_cast<int>(pt * 0.40)));
+    p.setFont(f);
+    // BOOTSEL: white, under the connector
+    {
+        const QPointF c(m.center().x() - pt * 1.4, m.top() + pt * 4.0);
+        const QRectF body(c.x() - pt * 0.8, c.y() - pt * 0.65, pt * 1.6, pt * 1.3);
+        p.setPen(QPen(QColor(150, 154, 160), 1));
+        p.setBrush(QColor(200, 203, 208));
+        p.drawRoundedRect(body, pt * 0.12, pt * 0.12);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(245, 245, 245));
+        p.drawEllipse(c, pt * 0.4, pt * 0.4);
+        p.setPen(QColor(236, 240, 236, 220));
+        p.drawText(QRectF(c.x() - pt * 1.5, body.bottom(), pt * 3, pt * 0.7),
+                   Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("BOOTSEL"));
+    }
+    // the flash, then the chip
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(42, 44, 50));
+    p.drawRect(QRectF(m.center().x() + pt * 0.4, m.top() + pt * 3.3, pt * 1.6, pt * 1.3));
+    const double c = pt * 2.6;
+    const QRectF chip(m.center().x() - c / 2, m.top() + pt * 8.2, c, c);
+    p.setPen(QPen(QColor(170, 174, 180), pt * 0.08));
+    for (int k = 0; k < 15; ++k) { // its pads, as a comb on each side
+        const double o = c * (k + 0.5) / 15;
+        p.drawLine(QPointF(chip.left() + o, chip.top() - pt * 0.15),
+                   QPointF(chip.left() + o, chip.top()));
+        p.drawLine(QPointF(chip.left() + o, chip.bottom()),
+                   QPointF(chip.left() + o, chip.bottom() + pt * 0.15));
+        p.drawLine(QPointF(chip.left() - pt * 0.15, chip.top() + o),
+                   QPointF(chip.left(), chip.top() + o));
+        p.drawLine(QPointF(chip.right(), chip.top() + o),
+                   QPointF(chip.right() + pt * 0.15, chip.top() + o));
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(42, 44, 50));
+    p.drawRect(chip);
+    QFont bold = f;
+    bold.setBold(true);
+    bold.setPixelSize(std::max(8, static_cast<int>(pt * 0.42)));
+    p.setFont(bold);
+    p.setPen(QColor(230, 232, 236, 220));
+    p.drawText(chip, Qt::AlignCenter, QStringLiteral("RP2350"));
+
+    bold.setPixelSize(std::max(9, static_cast<int>(pt * 0.5)));
+    p.setFont(bold);
+    p.setPen(QColor(236, 240, 236, 235));
+    const QRectF mid(m.left() + pt * 3.0, m.top(), m.width() - pt * 6.0, m.height());
+    p.drawText(mid.adjusted(0, pt * 12.0, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("Pico 2"));
+    p.setFont(f);
+    p.setPen(QColor(236, 240, 236, 170));
+    p.drawText(mid.adjusted(0, pt * 12.7, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("150 MHz · 4 MB"));
+    p.drawText(mid.adjusted(0, pt * 18.6, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("Raspberry Pi"));
 }
 
 void BoardView::mouseMoveEvent(QMouseEvent *e)
@@ -1051,7 +1157,7 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
     auto *head = new QLabel(q(b->pin_name(selected_)), host);
     head->setObjectName(QStringLiteral("fwpinhead"));
     lay->addWidget(head);
-    auto *sub = new QLabel(caps_text(caps, header_label(*b, selected_)), host);
+    auto *sub = new QLabel(caps_text(*b, caps, header_label(*b, selected_)), host);
     sub->setObjectName(QStringLiteral("fwweak"));
     sub->setWordWrap(true);
     lay->addWidget(sub);
@@ -1306,9 +1412,11 @@ void FirmwareDesigner::add_upload(QVBoxLayout *lay)
     lay->addWidget(caption(host, QStringLiteral("FLASHING")));
     auto *box = new QComboBox(host);
     for (const std::string_view u : b->uploads)
-        box->addItem(u == "dfu"      ? QStringLiteral("USB DFU (hold BOOT0, press NRST)")
-                     : u == "stlink" ? QStringLiteral("ST-Link on the SWD pins")
-                                     : q(u),
+        box->addItem(u == "dfu"         ? QStringLiteral("USB DFU (hold BOOT0, press NRST)")
+                     : u == "stlink"    ? QStringLiteral("ST-Link on the SWD pins")
+                     : u == "picotool"  ? QStringLiteral("USB boot loader (picotool)")
+                     : u == "cmsis-dap" ? QStringLiteral("Debug Probe on the SWD header")
+                                        : q(u),
                      q(u));
     box->setCurrentIndex(std::max(0, box->findData(q(esp32::upload_of(cfg_)))));
     connect(box, &QComboBox::activated, this, [this, box](int i) {

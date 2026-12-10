@@ -256,6 +256,65 @@ private Q_SLOTS:
         QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{2});
     }
 
+    void a_pico_2_is_drawn_with_its_pins_and_led()
+    {
+        auto w = std::make_unique<MainWindow>(Settings{}, false);
+        w->resize(1400, 860);
+        w->show();
+        w->attach(std::make_unique<LoopbackTransport>(hub, engine, 1, protocol::Role::Editor),
+                  "loop");
+        w->poll();
+        w->session()->req(protocol::req::New{});
+        w->poll();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->editor()->add_object("pico2 /dev/ttyACM0", {80, 80}));
+        w->poll();
+        const editor::Rect r = node_rect(w->session()->snapshot.nodes[0], w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->firmware_designer() && w->firmware_designer()->isVisible());
+        FirmwareDesigner *d = w->firmware_designer();
+        QCOMPARE(d->config().board, std::string("rpipico2"));
+        QCOMPARE(d->config().pins.size(), std::size_t{1}); // the LED
+        // the 26 header GPIOs, and the LED on the board itself
+        for (const int g : {0, 1, 15, 16, 22, 25, 26, 27, 28})
+            QVERIFY2(d->board()->pad_of(g), qPrintable(QString::number(g)));
+        QVERIFY(!d->board()->pad_of(23));
+        QVERIFY(!d->board()->pad_of(29));
+        // a click on the LED's pad picks GP25; one on GP26 picks it
+        QTest::mouseClick(d->board(), Qt::LeftButton, {},
+                          (*d->board()->pad_of(25) + QPointF(-8, 0)).toPoint());
+        QTRY_COMPARE(d->board()->selected(), 25);
+        QTest::mouseClick(d->board(), Qt::LeftButton, {},
+                          (*d->board()->pad_of(26) + QPointF(8, 0)).toPoint());
+        QTRY_COMPARE(d->board()->selected(), 26);
+        d->edit([](esp32::Config &c) {
+            esp32::PinConfig p;
+            p.gpio = 26;
+            p.mode = esp32::Mode::Adc;
+            p.name = "pot";
+            c.pins.push_back(p);
+            esp32::BusConfig bus;
+            bus.kind = "hx711";
+            bus.name = "pressure";
+            bus.chip = "tm7711";
+            bus.dout = 14;
+            bus.sck = 15;
+            c.buses.push_back(bus);
+        });
+        d->select_pin(26);
+        QApplication::processEvents();
+        QTest::qWait(50);
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
+            w->grab().save(dir + QStringLiteral("/firmware-designer-pico2.png"));
+        QVERIFY(esp32::problems(d->config()).empty());
+        d->close_back(true);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{2}); // led, tare
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(),
+                 std::size_t{2}); // pot, pressure.value
+    }
+
     void a_black_pill_is_drawn_with_its_pins_and_buses()
     {
         auto w = std::make_unique<MainWindow>(Settings{}, false);

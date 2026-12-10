@@ -1,9 +1,10 @@
 // The boards a firmware made in the patch can be built for: the ESP32-WROOM-32 module (the `esp32`
-// node), the ESP32-S3-WROOM-1 module (`esp32s3`) and the WeAct Black Pill, STM32F411CE
-// (`blackpill`). What each pin can do and
-// where its pad is (for the firmware designer's picture). Qt-free.
+// node), the ESP32-S3-WROOM-1 module (`esp32s3`), the WeAct Black Pill, STM32F411CE (`blackpill`)
+// and the Raspberry Pi Pico 2, RP2350 (`pico2`). What each pin can do and where its pad is (for
+// the firmware designer's picture). Qt-free.
 //
-// A pin is an int: the ESP32's GPIO number; on an STM32 16 × port + bit (PA0 0, PB0 16, PC13 45).
+// A pin is an int: the ESP32's and the RP2350's GPIO number; on an STM32 16 × port + bit (PA0 0,
+// PB0 16, PC13 45).
 #pragma once
 
 #include <cstdint>
@@ -43,7 +44,8 @@ struct PinCaps
     bool strapping = false; // sampled at reset: a level forced on it can stop the boot
     std::string_view note;  // a word for the designer: "input only", "boot button"…
     // The timer its PWM is on: -1 any (the ESP32's LEDC), 0 none, n: TIMn (STM32: the core's first
-    // in its pin map) with the channel. The channels of one timer share its frequency.
+    // in its pin map) with the channel; the RP2350: slice n − 1, channel 1 (A) or 2 (B). The
+    // channels of one timer share its frequency.
     int timer = -1, channel = 0;
     bool caution = false; // the note is a warning when the pin is used (not a strapping pin)
 
@@ -60,9 +62,10 @@ struct HeaderPin
 enum class Family : std::uint8_t {
     Esp32, // Arduino-ESP32: the link on UART0 through the board's USB serial chip
     Stm32, // STM32duino: the link on the chip's own USB (CDC)
+    Rp2,   // Arduino-Pico (earlephilhower): the link on the chip's own USB (CDC)
 };
 
-/// An I2C controller and the pins it can have (STM32: fixed by the alternate functions; the ESP32
+/// An I2C controller and the pins it can have (STM32, RP2350: fixed by the pin functions; the ESP32
 /// routes any pin, it has none of these).
 struct I2cPins
 {
@@ -88,6 +91,7 @@ struct Board
     std::span<const PinCaps> pins;
     std::span<const HeaderPin> left, right;    // the module's sides, top to bottom (antenna up)
     std::span<const HeaderPin> bottom;         // its bottom edge, left to right
+    std::span<const HeaderPin> onboard;        // wired on the board, on no header (the Pico's LED)
     int sda = 21, scl = 22;                    // the usual I2C pins
     std::span<const int> reserved;             // the link to the engine and the flash
     std::span<const int> link;                 // of those, the link (the designer says so)
@@ -98,15 +102,21 @@ struct Board
     int pwm_channels = 16;                     // ESP32: LEDC channels; STM32: by timers (PinCaps)
     std::span<const std::string_view> uploads; // how it is flashed, the default first; empty: one
     std::span<const Link> links; // the ways of the link, the default first; empty: `link` only
-    std::string_view name;       // short, for people: "ESP32", "ESP32-S3", "Black Pill"
+    std::string_view name;       // short, for people: "ESP32", "ESP32-S3", "Black Pill", "Pico 2"
     std::string_view maker;      // the designer's lines on the module: "Espressif · Wi-Fi · BT"
     std::string_view specs;      // "240 MHz · 4 MB flash"
     std::string_view doc;        // the node's
     bool touch_rises = false;    // a touch raises the reading (the S3), not lowers it
 
     const PinCaps *pin(int gpio) const noexcept;
-    /// For people: "GPIO 23", "PA0".
+    /// For people: "GPIO 23", "PA0", "GP25".
     std::string pin_name(int gpio) const;
+    /// The PWM timer and channel of a pin for people: "TIM2 CH1", "PWM slice 3 B"; empty: none.
+    std::string pwm_name(const PinCaps &caps) const;
+    /// The timer alone: "TIM2", "PWM slice 3".
+    std::string timer_name(int timer) const;
+    /// On headers (a development board drawn as one), not a module with castellated pads.
+    bool on_headers() const noexcept { return family != Family::Esp32; }
     /// In the generated C++: "23", "PA0".
     std::string code_pin(int gpio) const;
     /// In a port's default name: "23", "pa0".
@@ -114,16 +124,18 @@ struct Board
     /// The I2C controller of an SDA/SCL pair: 0 when the pair is not one (the ESP32: always 1).
     int i2c_controller(int sda, int scl) const noexcept;
     /// A controller (1-based, as i2c_controller gives it) for people: the STM32's "I2C1"…, the
-    /// ESP32's "I2C0", "I2C1" (Espressif counts from 0).
+    /// ESP32's and the RP2350's "I2C0", "I2C1" (they count from 0).
     std::string i2c_name(int controller) const;
 };
 
 /// The boards there are: the ESP32-WROOM-32 module (PlatformIO's generic `esp32dev`), whatever
-/// board carries it; the WeAct Black Pill with an STM32F411CE (`blackpill_f411ce`).
+/// board carries it; the ESP32-S3-WROOM-1 (`esp32-s3-devkitc-1`); the WeAct Black Pill with an
+/// STM32F411CE (`blackpill_f411ce`); the Raspberry Pi Pico 2 (`rpipico2`).
 std::span<const Board> boards() noexcept;
 const Board *board(std::string_view id) noexcept;
 const Board &default_board() noexcept;
-/// The board a node type is built for by default ("esp32", "blackpill"); null for another type.
+/// The board a node type is built for by default ("esp32", "blackpill", "pico2"); null for another
+/// type.
 const Board *board_of_node(std::string_view node) noexcept;
 /// Whether a node type is one of these (its firmware is made in the designer).
 bool is_firmware_node(std::string_view node) noexcept;

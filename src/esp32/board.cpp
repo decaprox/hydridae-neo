@@ -303,7 +303,83 @@ const std::array<I2cPins, 3> blackpill_i2c{{
 // dfu: the ROM's boot loader over USB (BOOT0 held at reset); stlink: an ST-Link on SWD
 constexpr std::array<std::string_view, 2> blackpill_uploads{"dfu", "stlink"};
 
-const std::array<Board, 3> all_boards{{
+// Raspberry Pi Pico 2 (RP2350A): the RP2350 datasheet's GPIO function table and the Pico 2
+// datasheet's pinout. GPIO 0–22 and 26–28 are on the headers; 23 (the SMPS mode), 24 (VBUS
+// sense) and 29 (VSYS / 3) are wired on the board, 25 is the LED. Any pin has a pull-up and a
+// pull-down; ADC0–2 on 26–28. PWM: GPIO n is on slice n / 2 mod 8, channel A (even) or B (odd);
+// the two channels of a slice share its frequency, and GPIO n and n + 16 are one channel. USB is
+// on pins of its own: no GPIO is taken by the link.
+constexpr PinCaps GP(int gpio, int adc, std::string_view note)
+{
+    PinCaps c{gpio, true, true, true, adc, false, -1, false, note};
+    c.timer = (gpio / 2) % 8 + 1;
+    c.channel = gpio % 2 + 1;
+    return c;
+}
+
+constexpr std::array<PinCaps, 27> pico2_pins{{
+    GP(0, 0, "UART0 TX"),
+    GP(1, 0, "UART0 RX"),
+    GP(2, 0, ""),
+    GP(3, 0, ""),
+    GP(4, 0, "I2C0 SDA by default"),
+    GP(5, 0, "I2C0 SCL by default"),
+    GP(6, 0, ""),
+    GP(7, 0, ""),
+    GP(8, 0, ""),
+    GP(9, 0, ""),
+    GP(10, 0, ""),
+    GP(11, 0, ""),
+    GP(12, 0, ""),
+    GP(13, 0, ""),
+    GP(14, 0, ""),
+    GP(15, 0, ""),
+    GP(16, 0, ""),
+    GP(17, 0, ""),
+    GP(18, 0, ""),
+    GP(19, 0, ""),
+    GP(20, 0, ""),
+    GP(21, 0, ""),
+    GP(22, 0, ""),
+    GP(25, 0, "the LED (lit high)"),
+    GP(26, 1, "ADC0"),
+    GP(27, 1, "ADC1"),
+    GP(28, 1, "ADC2"),
+}};
+
+// The two 20-pin headers with the USB connector up, component side seen (pins 1–20 down the left,
+// 40–21 down the right); the debug header at the bottom end.
+constexpr std::array<HeaderPin, 20> pico_left{{
+    {0, "GP0"},   {1, "GP1"},   {-1, "GND"},  {2, "GP2"},  {3, "GP3"},   {4, "GP4"},   {5, "GP5"},
+    {-1, "GND"},  {6, "GP6"},   {7, "GP7"},   {8, "GP8"},  {9, "GP9"},   {-1, "GND"},  {10, "GP10"},
+    {11, "GP11"}, {12, "GP12"}, {13, "GP13"}, {-1, "GND"}, {14, "GP14"}, {15, "GP15"},
+}};
+constexpr std::array<HeaderPin, 20> pico_right{{
+    {-1, "VBUS"}, {-1, "VSYS"}, {-1, "GND"},  {-1, "3V3_EN"}, {-1, "3V3"},
+    {-1, "VREF"}, {28, "GP28"}, {-1, "AGND"}, {27, "GP27"},   {26, "GP26"},
+    {-1, "RUN"},  {22, "GP22"}, {-1, "GND"},  {21, "GP21"},   {20, "GP20"},
+    {19, "GP19"}, {18, "GP18"}, {-1, "GND"},  {17, "GP17"},   {16, "GP16"},
+}};
+constexpr std::array<HeaderPin, 3> pico_swd{{
+    {-1, "SWCLK"},
+    {-1, "GND"},
+    {-1, "SWDIO"},
+}};
+constexpr std::array<HeaderPin, 1> pico_onboard{{{25, "LED"}}};
+// I2C (function 3): GPIO n is on I2C(n / 2 mod 2), SDA when even
+constexpr std::array<int, 7> pico_i2c0_sda{0, 4, 8, 12, 16, 20, 28};
+constexpr std::array<int, 6> pico_i2c0_scl{1, 5, 9, 13, 17, 21};
+constexpr std::array<int, 7> pico_i2c1_sda{2, 6, 10, 14, 18, 22, 26};
+constexpr std::array<int, 6> pico_i2c1_scl{3, 7, 11, 15, 19, 27};
+const std::array<I2cPins, 2> pico2_i2c{{
+    {1, pico_i2c0_sda, pico_i2c0_scl},
+    {2, pico_i2c1_sda, pico_i2c1_scl},
+}};
+// picotool: the ROM's boot loader over USB (the firmware's own 1200-baud reset into it, or
+// BOOTSEL held at plug-in); cmsis-dap: a Debug Probe on the SWD header
+constexpr std::array<std::string_view, 2> pico2_uploads{"picotool", "cmsis-dap"};
+
+const std::array<Board, 4> all_boards{{
     Board{.id = "esp32dev",
           .title = "ESP32-WROOM-32",
           .node = "esp32",
@@ -312,6 +388,7 @@ const std::array<Board, 3> all_boards{{
           .left = module_left,
           .right = module_right,
           .bottom = module_bottom,
+          .onboard = {},
           .sda = 21,
           .scl = 22,
           .reserved = esp32_reserved,
@@ -339,6 +416,7 @@ const std::array<Board, 3> all_boards{{
           .left = s3_left,
           .right = s3_right,
           .bottom = s3_bottom,
+          .onboard = {},
           .sda = 8,
           .scl = 9,
           .reserved = s3_reserved,
@@ -366,6 +444,7 @@ const std::array<Board, 3> all_boards{{
           .left = pill_left,
           .right = pill_right,
           .bottom = pill_swd,
+          .onboard = {},
           .sda = PB(7),
           .scl = PB(6),
           .reserved = blackpill_reserved,
@@ -385,6 +464,35 @@ const std::array<Board, 3> all_boards{{
                  "sensors; stepper drivers) and flashes the board through PlatformIO (DFU: BOOT0 "
                  "held at reset, or an ST-Link). Inlets are the board's outputs, outlets its "
                  "inputs and sensor readings.",
+          .touch_rises = false},
+    Board{.id = "rpipico2",
+          .title = "Raspberry Pi Pico 2",
+          .node = "pico2",
+          .family = Family::Rp2,
+          .pins = pico2_pins,
+          .left = pico_left,
+          .right = pico_right,
+          .bottom = pico_swd,
+          .onboard = pico_onboard,
+          .sda = 4,
+          .scl = 5,
+          .reserved = {},
+          .link = {},
+          .led = 25,
+          .led_low = false,
+          .i2c_buses = 2,
+          .i2c = pico2_i2c,
+          .pwm_channels = 0,
+          .uploads = pico2_uploads,
+          .links = {},
+          .name = "Pico 2",
+          .maker = "Raspberry Pi",
+          .specs = "150 MHz · 4 MB flash",
+          .doc = "A Raspberry Pi Pico 2 (RP2350) on its USB port with a firmware made here: a "
+                 "middle click opens the firmware designer (pins as inputs, outputs, ADC, PWM, "
+                 "servo; I2C sensors; stepper drivers; bridge ADCs read by the PIO) and flashes "
+                 "the board through PlatformIO (picotool over USB, or a Debug Probe). Inlets are "
+                 "the board's outputs, outlets its inputs and sensor readings.",
           .touch_rises = false},
 }};
 
@@ -448,7 +556,25 @@ std::string Board::pin_name(int gpio) const
 {
     if (family == Family::Stm32)
         return std::format("P{}{}", static_cast<char>('A' + gpio / 16), gpio % 16);
+    if (family == Family::Rp2)
+        return std::format("GP{}", gpio);
     return std::format("GPIO {}", gpio);
+}
+
+std::string Board::timer_name(int timer) const
+{
+    if (family == Family::Rp2)
+        return std::format("PWM slice {}", timer - 1);
+    return std::format("TIM{}", timer);
+}
+
+std::string Board::pwm_name(const PinCaps &caps) const
+{
+    if (caps.timer <= 0)
+        return {};
+    if (family == Family::Rp2)
+        return std::format("{} {}", timer_name(caps.timer), caps.channel == 1 ? 'A' : 'B');
+    return std::format("{} CH{}", timer_name(caps.timer), caps.channel);
 }
 
 std::string Board::code_pin(int gpio) const

@@ -1,9 +1,9 @@
-// The firmware designer of an `esp32`, `esp32s3` or `blackpill` node (a middle click on it, or the
-// inspector's button): over the main window like the large code editor. On the left the board,
-// drawn, with each pad's port as a coloured tag; a click picks a pin. On the right what the picked
-// pin does (input, output, ADC, PWM, DAC, touch, servo and their settings) and the I2C buses with
-// their sensors. Below: what is wrong with the firmware, and PlatformIO's progress and output when
-// it builds or flashes.
+// The firmware designer of an `esp32`, `esp32s3`, `blackpill` or `pico2` node (a middle click on
+// it, or the inspector's button): over the main window like the large code editor. On the left the
+// board, drawn, with each pad's port as a coloured tag; a click picks a pin. On the right what the
+// picked pin does (input, output, ADC, PWM, DAC, touch, servo and their settings) and the I2C buses
+// with their sensors. Below: what is wrong with the firmware, and PlatformIO's progress and output
+// when it builds or flashes.
 //
 // Edits stay here until they are applied: Esc, a click outside or "Done" apply them (the node is
 // made again with the new ports); Build and Flash apply first. "Revert" goes back to the node's.
@@ -80,6 +80,7 @@ private:
     std::vector<Pad> pads() const;
     int gpio_at(QPointF p) const;
     void paint_pill(QPainter &p) const; // the Black Pill's board, under its pads
+    void paint_pico(QPainter &p) const; // the Pico 2's board, under its pads
     const esp32::Config *cfg_ = nullptr;
     editor::Look look_ = editor::Look::dark();
     int selected_ = -1, hover_ = -1;

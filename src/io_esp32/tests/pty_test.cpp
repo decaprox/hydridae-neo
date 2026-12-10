@@ -212,6 +212,24 @@ TEST_CASE("esp32s3: the same node on an ESP32-S3", "[esp32][s3]")
     REQUIRE(h.engine.ports(t)->outlets[0].name == "pad");
 }
 
+TEST_CASE("pico2: the same node on a Pico 2", "[esp32][pico2]")
+{
+    testing::Harness h(registry());
+    NodeDef plain("pico2"); // no config: the LED on GP25
+    const NodeId d = h.engine.add_node(plain);
+    REQUIRE(h.engine.ports(d)->inlets.size() == 1);
+    CHECK(h.engine.ports(d)->inlets[0].name == "led");
+
+    NodeDef adc("pico2");
+    adc.attrs["code"] = Value::string(
+        R"({"board":"rpipico2","pins":[{"gpio":26,"mode":"adc"}],
+            "buses":[{"kind":"hx711","name":"scale","dout":14,"sck":15}]})");
+    const NodeId a = h.engine.add_node(adc);
+    REQUIRE(h.engine.ports(a)->outlets[0].name == "adc26");
+    CHECK(h.engine.ports(a)->outlets[1].name == "scale.value");
+    CHECK(h.engine.ports(a)->inlets[0].name == "scale.tare");
+}
+
 TEST_CASE("esp32: hello, values both ways through a pty pair", "[esp32]")
 {
     HY_REQUIRE_PROGRAM(socat, "socat");

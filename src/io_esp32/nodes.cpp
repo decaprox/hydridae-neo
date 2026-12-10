@@ -1,5 +1,6 @@
-// `esp32 <port>`, `esp32s3 <port>`, `blackpill <port>`: an ESP32, an ESP32-S3 or a Black Pill
-// (STM32F411, on its own USB) on a serial port running a firmware generated from the node's hidden
+// `esp32 <port>`, `esp32s3 <port>`, `blackpill <port>`, `pico2 <port>`: an ESP32, an ESP32-S3, a
+// Black Pill (STM32F411, on its own USB) or a Pico 2 (RP2350, on its own USB) on a serial port
+// running a firmware generated from the node's hidden
 // `code` attribute (a JSON config, hy/esp32/config.hpp). They are one node; the board of the
 // config decides the rest. Inlets are the outputs of the board (out, pwm, dac, servo), outlets its
 // inputs (in, adc, touch, sensor fields), in config order.
@@ -164,7 +165,8 @@ private:
             return;
         }
         // DTR/RTS low: on a DevKit they drive EN and GPIO0 (the auto-reset circuit). On the chip's
-        // own USB (STM32duino's CDC) DTR high says a terminal is there: the board writes then.
+        // own USB (STM32duino's, Arduino-Pico's CDC) DTR high says a terminal is there: the board
+        // writes then.
         port_->setDataTerminalReady(native_usb_);
         port_->setRequestToSend(false);
         deframer_ = {};
@@ -345,9 +347,16 @@ private:
         const std::string upload = esp32::upload_of(config);
         if (flash) {
             args << "-t" << "upload";
-            if (!path_.empty() && upload.empty()) // DFU and ST-Link find the board themselves
+            // DFU, ST-Link and a Debug Probe find the board themselves; picotool gets the port to
+            // reset the board into its boot loader through (1200 baud)
+            if (!path_.empty() && (upload.empty() || upload == "picotool"))
                 args << "--upload-port" << QString::fromStdString(path_);
-            if (upload == "dfu")
+            if (upload == "picotool")
+                log("picotool: the board is reset into its boot loader through the port; if it is "
+                    "not running a firmware with USB, hold BOOTSEL while plugging it in");
+            else if (upload == "cmsis-dap")
+                log("Debug Probe: on the SWD header at the board's end (SWCLK, GND, SWDIO)");
+            else if (upload == "dfu")
                 log("DFU: the board must be in its boot loader: hold BOOT0, press and release "
                     "NRST, release BOOT0 (then it is 0483:df11 on USB, not the serial port)");
             else if (upload == "stlink")
@@ -493,7 +502,7 @@ public:
         q_ = std::make_shared<Queue>();
         const esp32::Board *b = esp32::board(cfg_.board);
         ctx.spawn(std::make_unique<Esp32Task>(port_, cfg_.baud,
-                                              b && b->family == esp32::Family::Stm32, q_));
+                                              b && b->family != esp32::Family::Esp32, q_));
     }
 
     void on_input(Ctx &ctx, std::size_t inlet, Value v) override

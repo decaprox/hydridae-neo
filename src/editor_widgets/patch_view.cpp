@@ -764,7 +764,7 @@ void PatchView::mousePressEvent(QMouseEvent *e)
         close_note_editor(true);
     setFocus();
     middle_.reset();
-    // the middle button on code, a subpatch or an esp32/blackpill opens it, on a plot it resets the
+    // the middle button on code, a subpatch or a board (esp32…) opens it, on a plot it resets the
     // zoom (a click; a drag pans the canvas)
     if (e->button() == Qt::MiddleButton)
         if (const auto i = hit_node(ed_->nodes(), ed_->view, v2(e->position()));

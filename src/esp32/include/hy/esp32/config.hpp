@@ -1,7 +1,8 @@
-// The firmware of an `esp32` or `blackpill` node: the board, what each pin does and the buses with
-// their sensors. It lives in the patch as JSON (the node's hidden `code` attribute) and decides
-// both the firmware that is built and the node's ports. Qt-free. (On an STM32 a pin is 16 × port +
-// bit: board.hpp; "upload" is how it is flashed, "dfu" or "stlink", absent: the board's first.)
+// The firmware of an `esp32`, `esp32s3`, `blackpill` or `pico2` node: the board, what each pin does
+// and the buses with their sensors. It lives in the patch as JSON (the node's hidden `code`
+// attribute) and decides both the firmware that is built and the node's ports. Qt-free. (On an
+// STM32 a pin is 16 × port + bit: board.hpp; "upload" is how it is flashed, "dfu" or "stlink",
+// "picotool" or "cmsis-dap", absent: the board's first.)
 //
 // {"board":"esp32dev","baud":921600,"failsafe":2000,
 //  "pins":[{"gpio":2,"mode":"out","name":"led"},
@@ -70,7 +71,7 @@ struct BusConfig
     int sda = 21, scl = 22;
     int freq = 400000;
     int controller = -1; // ESP32: its I2C controller, 0 (Wire) or 1 (Wire1); -1: the next free
-                         // one in config order. (An STM32's comes from its pins.)
+                         // one in config order. (An STM32's and an RP2350's come from its pins.)
     std::vector<DeviceConfig> devices;
     // stepper
     int step = -1, dir = -1;
