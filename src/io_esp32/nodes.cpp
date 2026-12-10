@@ -502,14 +502,16 @@ public:
             return;
         const esp32::Channel &ch = channels_[inlets_[inlet]];
         auto x = v.as_f64();
-        if (ch.stepper == esp32::StepperPort::Zero)
+        const bool event =
+            ch.stepper == esp32::StepperPort::Zero || ch.bridge == esp32::BridgePort::Tare;
+        if (event)
             x = 1; // a bang, whatever it carries
         if (!x) {
             ctx.error(std::format("{}: a number expected", ch.name));
             return;
         }
         const std::uint32_t raw = esp32::to_wire(cfg_, ch, *x);
-        if (ch.stepper != esp32::StepperPort::Zero) // an event, not a state to send again
+        if (!event) // an event is not a state to send again
             last_[ch.id] = raw;
         if (board_ == BoardState::Ready)
             push({{ch.id, raw}});
@@ -752,6 +754,8 @@ PortType port_type(const esp32::Channel &ch, const Config &c)
 {
     using esp32::Mode;
     using SP = esp32::StepperPort;
+    if (ch.bridge != esp32::BridgePort::None)
+        return ch.bridge == esp32::BridgePort::Tare ? PortType::Any : PortType::Float;
     switch (ch.stepper) {
     case SP::None:
         break;
@@ -803,6 +807,18 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
             break;
         }
         return {};
+    }
+    if (ch.bridge != esp32::BridgePort::None) {
+        const auto &b = c.buses[static_cast<std::size_t>(ch.bus)];
+        if (ch.bridge == esp32::BridgePort::Tare)
+            return "bridge ADC: anything: the next reading becomes 0";
+        const esp32::BridgeChip *chip = esp32::bridge_chip(b.chip);
+        return std::format(
+            "{} (DOUT {}, SCK {}): {}, (count − {}) × {}{}, {} Hz", chip ? chip->title : b.chip,
+            pn(b.dout), pn(b.sck),
+            chip ? chip->inputs[static_cast<std::size_t>(std::clamp(b.pulses - 25, 0, 2))]
+                 : std::string_view("?"),
+            b.offset, b.scale, b.unit.empty() ? "" : " " + b.unit, b.rate_hz);
     }
     if (ch.pin < 0) {
         const auto &d =

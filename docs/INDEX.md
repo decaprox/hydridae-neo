@@ -143,7 +143,7 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 332-342 · 1.6k · 15. Тесты редактора
 343-349 · 1.2k · 16. Улучшения относительно Rust
 
-### qt-rewrite/07-python-plugins-devices.md · 231 lines · 44.9k chars · ≈16.0k tok
+### qt-rewrite/07-python-plugins-devices.md · 233 lines · 46.3k chars · ≈16.5k tok
 Python, плагины (C ABI), устройства, камеры и CV
 7-68 · 9.5k · 1. Python (`hy::python`, цель `HY_WITH_PYTHON`)
   9-21 · 3.5k · 1.1. Встраивание
@@ -154,15 +154,15 @@ Python, плагины (C ABI), устройства, камеры и CV
   65-68 · 0.3k · 1.6. Тесты
 69-95 · 4.4k · 2. Плагины (`hy::plugin_api`, цель `HY_WITH_PLUGINS`)
 96-104 · 1.1k · 3. Общие правила узлов устройств (ADR-0006)
-105-168 · 20.1k · 4. Устройства
+105-170 · 21.4k · 4. Устройства
   124-138 · 1.1k · 4.1. `ow18b` (OWON OW18B / OW18E / B35T+ / B41T+)
-  139-168 · 13.7k · 4.2. `esp32`, `esp32s3`, `blackpill` — плата с прошивкой из патча (X-40)
-169-182 · 2.0k · 5. sigrok / DSLogic (`hy::io_sigrok`)
-183-213 · 5.4k · 6. Камеры, `video`, обработка изображений (`hy::cv`)
-  185-192 · 1.1k · 6.1. Источник кадров `FrameSource`
-  193-206 · 2.9k · 6.2. `Image` и обработка
-  207-213 · 1.3k · 6.3. Виджет `video`
-214-231 · 2.1k · 7. Тестирование без железа (обязательно)
+  139-170 · 15.0k · 4.2. `esp32`, `esp32s3`, `blackpill` — плата с прошивкой из патча (X-40)
+171-184 · 2.0k · 5. sigrok / DSLogic (`hy::io_sigrok`)
+185-215 · 5.4k · 6. Камеры, `video`, обработка изображений (`hy::cv`)
+  187-194 · 1.1k · 6.1. Источник кадров `FrameSource`
+  195-208 · 2.9k · 6.2. `Image` и обработка
+  209-215 · 1.3k · 6.3. Виджет `video`
+216-233 · 2.1k · 7. Тестирование без железа (обязательно)
 
 ### qt-rewrite/08-testing-conformance.md · 169 lines · 14.8k chars · ≈5.3k tok
 Тесты, оракул, золотые трассы, санитайзеры, критерии приёмки (DoD)
@@ -317,4 +317,4 @@ OWON OW18B (BLE мультиметр)
 3370-3741 · ui: bar@3374 button@3386 chart@3404 display@3422 gauge@3434 histogram@3446 knob@3458 led@3477 logic@3489 menu@3501 message@3520 note@3540 number@3548 plot@3567 radio@3579 scope@3598 slider@3610 table@3629 textedit@3641 textlog@3659 toggle@3671 valve@3691 video@3712 xy@3730
 3742-3860 · wave: wave.concat@3746 wave.dt@3765 wave.info@3784 wave.samples@3806 wave.slice@3824 wave.times@3844
 
-total: 28 files · 500.5k chars · ≈179k tok
+total: 28 files · 501.9k chars · ≈179k tok

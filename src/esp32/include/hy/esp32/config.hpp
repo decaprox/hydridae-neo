@@ -9,9 +9,12 @@
 //  "buses":[{"kind":"i2c","name":"i2c","sda":21,"scl":22,"freq":400000,
 //            "devices":[{"type":"bh1750","name":"light","addr":35,"rate":2}]},
 //           {"kind":"stepper","name":"x","step":25,"dir":26,"en":27,"home":34,
-//            "home_pull":"none","home_low":true,"speed":1000,"accel":2000,"rate":20}]}
+//            "home_pull":"none","home_low":true,"speed":1000,"accel":2000,"rate":20},
+//           {"kind":"hx711","name":"pressure","chip":"tm7711","dout":32,"sck":33,"pulses":25,
+//            "rate":10,"offset":-180000,"scale":0.0001,"unit":"kPa"}]}
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -55,8 +58,10 @@ struct DeviceConfig
     friend bool operator==(const DeviceConfig &, const DeviceConfig &) = default;
 };
 
-/// A group of pins working together: an I2C bus with its sensors (kind "i2c") or a stepper
-/// motor driver with STEP/DIR inputs (kind "stepper": A4988, DRV8825, TMC2208…).
+/// A group of pins working together: an I2C bus with its sensors (kind "i2c"), a stepper
+/// motor driver with STEP/DIR inputs (kind "stepper": A4988, DRV8825, TMC2208…), or a 24-bit
+/// bridge ADC on DOUT and SCK (kind "hx711": HX711, HX710A/B, TM7711: load cells, pressure
+/// sensors such as the MPS20N0040D).
 struct BusConfig
 {
     std::string kind = "i2c";
@@ -79,6 +84,13 @@ struct BusConfig
     double accel = 2000;       // steps/s²; 0: none (full speed at once)
     double rate_hz = 20;       // position reports while it moves
     bool enabled = true;       // at boot
+    // hx711 (rate_hz: how often it is read, the chip's own rate at most)
+    int dout = -1, sck = -1;
+    std::string chip = "hx711"; // a BridgeChip id
+    int pulses = 25;            // SCK pulses a reading: 25, 26, 27 (the next input: BridgeChip)
+    double offset = 0;          // the value is (count − offset) × scale
+    double scale = 1;
+    std::string unit; // what the value is in, for people ("kPa", "g"); empty: counts
     friend bool operator==(const BusConfig &, const BusConfig &) = default;
 };
 
@@ -112,6 +124,20 @@ struct SensorType
 std::span<const SensorType> sensor_types() noexcept;
 const SensorType *sensor_type(std::string_view id) noexcept;
 
+/// A 24-bit bridge ADC of the HX711 kind: one data line clocked out by SCK; the pulses after the
+/// 24 bits pick what the next reading is of.
+struct BridgeChip
+{
+    std::string_view id, title;
+    std::array<std::string_view, 3> inputs; // after 25, 26, 27 pulses
+    double max_hz;                          // its fastest data rate
+};
+std::span<const BridgeChip> bridge_chips() noexcept;
+const BridgeChip *bridge_chip(std::string_view id) noexcept;
+
+/// The pins a bus takes (-1s left out).
+std::vector<int> bus_pins(const BusConfig &b);
+
 /// A new firmware for a board (Board::id): the on-board LED as an output.
 Config default_config(std::string_view board = "esp32dev");
 std::expected<Config, std::string> parse_config(std::string_view json);
@@ -135,6 +161,13 @@ enum class StepperPort : std::uint8_t {
     Home,     // outlet: 0/1, the home switch (only with a HOME pin)
 };
 
+/// The ports of a bridge ADC (hx711).
+enum class BridgePort : std::uint8_t {
+    None,
+    Value, // outlet: (count − offset) × scale, each reading
+    Tare,  // inlet: any value: the next reading becomes 0
+};
+
 /// One value on the wire between the engine and the board; also one port of the node.
 struct Channel
 {
@@ -145,9 +178,11 @@ struct Channel
     int pin = -1;                          // index into Config::pins, or -1
     int bus = -1, device = -1, field = -1; // a sensor field (bus also for a stepper)
     StepperPort stepper = StepperPort::None;
+    BridgePort bridge = BridgePort::None;
 };
 /// Every channel in wire order: the pins in config order, then the buses in config order (an
-/// I2C bus: each sensor's fields; a stepper: target, speed, enable, zero, position, home).
+/// I2C bus: each sensor's fields; a stepper: target, speed, enable, zero, position, home; a
+/// bridge ADC: value, tare).
 std::vector<Channel> channels(const Config &c);
 /// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
 std::string port_name(const Config &c, const PinConfig &p);

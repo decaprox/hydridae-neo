@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include <QTimer>
@@ -100,9 +101,11 @@ public:
     /// Changes the config as the side panel does (tests, and the panel itself).
     void edit(const std::function<void(esp32::Config &)> &change, bool rebuild = true);
     void select_pin(int gpio);
-    /// An STM32: a new I2C bus on that controller (1, 2, 3), on the first of its pins that are
-    /// free. False when a bus is on it already or its pins are taken.
+    /// A new I2C bus on that controller (1-based: an STM32's I2C1…, an ESP32's I2C0 is 1), on
+    /// free pins. False when a bus is on it already or no pins are free.
     bool add_i2c_bus(int controller);
+    /// A new bridge ADC (BridgeChip id) with OUT and SCK on two free pins. False: none free.
+    bool add_bridge(std::string_view chip);
     /// The changed config to the node (nothing when it did not change). False if it has problems.
     bool apply();
     void build(bool flash);
@@ -132,7 +135,8 @@ private:
     void add_pin_editor(QVBoxLayout *lay);
     void add_buses(QVBoxLayout *lay);
     void add_steppers(QVBoxLayout *lay);
-    void add_upload(QVBoxLayout *lay); // the link and the flashing, where a board has choices
+    void add_bridges(QVBoxLayout *lay); // HX711-kind ADCs: load cells, pressure sensors
+    void add_upload(QVBoxLayout *lay);  // the link and the flashing, where a board has choices
     esp32::PinConfig *selected_pin();
 
     editor::Editor *ed_ = nullptr;

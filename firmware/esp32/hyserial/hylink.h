@@ -396,6 +396,21 @@ struct Stepper
     volatile bool off_when_stopped;
 };
 
+/// A 24-bit bridge ADC of the HX711 kind (HX711, HX710A/B, TM7711) on DOUT and SCK.
+struct Bridge
+{
+    uint8_t ch_value;
+    uint8_t dout, sck;
+    uint8_t pulses; // 25, 26, 27: what the next reading is of
+    uint32_t period_us;
+    // state
+    uint32_t next_us;
+    int32_t tare;
+    bool tare_next; // the next reading becomes 0
+    bool primed;    // a reading was made: the chip is on `pulses`'s input
+    uint32_t waiting_ms, complained_ms;
+};
+
 struct Firmware
 {
     uint32_t baud, hash;
@@ -414,6 +429,8 @@ struct Firmware
     void (*set)(uint8_t ch, uint32_t v); // a SET sample
     uint32_t failsafe_ms;                // 0: none
     void (*failsafe)();                  // outputs to their safe values, steppers stopped
+    Bridge *bridges;
+    size_t bridges_n;
 };
 
 // ------------------------------------------------------------------------------ outputs
@@ -783,6 +800,45 @@ inline void steppers_start(Stepper *st, size_t n)
 #endif
 }
 
+// ------------------------------------------------------------------------------ bridge ADCs
+
+/// Clocks a reading out (DOUT low: it is ready): 24 bits, MSB first, then the pulses that pick
+/// the next input. SCK high longer than 60 µs powers the chip down, so nothing may come between.
+inline int32_t bridge_read(Bridge &b)
+{
+    uint32_t v = 0;
+#ifdef HYLINK_STM32
+    noInterrupts();
+#else
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    portENTER_CRITICAL(&mux);
+#endif
+    for (uint8_t i = 0; i < b.pulses; ++i) {
+        digitalWrite(b.sck, HIGH);
+        delayMicroseconds(1);
+        if (i < 24)
+            v = (v << 1) | (digitalRead(b.dout) ? 1u : 0u);
+        digitalWrite(b.sck, LOW);
+        delayMicroseconds(1);
+    }
+#ifdef HYLINK_STM32
+    interrupts();
+#else
+    portEXIT_CRITICAL(&mux);
+#endif
+    if (v & 0x800000u) // two's complement
+        v |= 0xFF000000u;
+    return (int32_t)v;
+}
+
+inline void bridge_begin(Bridge &b)
+{
+    pinMode(b.dout, INPUT);
+    pinMode(b.sck, OUTPUT);
+    digitalWrite(b.sck, LOW); // awake
+    b.waiting_ms = millis();
+}
+
 // ------------------------------------------------------------------------------ the loop
 
 inline void serial_write(const uint8_t *p, size_t n)
@@ -1019,6 +1075,36 @@ inline void run_loop(Firmware &fw)
         s.sent = p;
         s.sent_any = true;
         v.sample(s.ch_position, (uint32_t)p);
+    }
+    for (size_t i = 0; i < fw.bridges_n; ++i) {
+        Bridge &b = fw.bridges[i];
+        if ((int32_t)(now_us - b.next_us) < 0)
+            continue;
+        if (digitalRead(b.dout) != LOW) { // not ready: soon again
+            b.next_us = now_us + 1000;
+            if (now_ms - b.waiting_ms > 1000 &&
+                (b.complained_ms == 0 || now_ms - b.complained_ms > 5000)) {
+                b.complained_ms = now_ms | 1;
+                char msg[56];
+                snprintf(msg, sizeof msg, "bridge ADC (DOUT %u, SCK %u): no reading", b.dout,
+                         b.sck);
+                text(msg);
+            }
+            continue;
+        }
+        const int32_t x = bridge_read(b);
+        b.waiting_ms = now_ms;
+        b.next_us = now_us + b.period_us;
+        if (!b.primed) { // the first one is of the chip's input at power-up
+            b.primed = true;
+            b.next_us = now_us;
+            continue;
+        }
+        if (b.tare_next) {
+            b.tare_next = false;
+            b.tare = x;
+        }
+        v.sample(b.ch_value, (uint32_t)(x - b.tare));
     }
     v.flush();
     Frame f(T_FLOATS, serial_write);

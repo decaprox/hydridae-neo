@@ -250,7 +250,7 @@ TEST_CASE("the failsafe: config, safe values, the generated function (X-45)", "[
     CHECK(body.contains("hy_set(0, 0u); // heater")); // its safe value
     CHECK(body.contains("hy_set(1, 128u);"));         // no safe value: the initial one
     CHECK(body.contains("hylink::stepper_halt(steppers[0]); // x"));
-    CHECK(m.contains("hy_setup, hy_set, 3000u, hy_failsafe};"));
+    CHECK(m.contains("hy_setup, hy_set, 3000u, hy_failsafe, bridges, bridges_n};"));
     c->failsafe_ms = 200;
     CHECK(!problems(*c).empty());
     c->failsafe_ms = 0; // off
@@ -623,4 +623,72 @@ TEST_CASE("ESP32 / S3: a bus's I2C controller, Wire or Wire1", "[esp32][s3][i2c]
     REQUIRE(next);
     CHECK(next->first != 8);
     CHECK(next->first != 0); // not a strapping pin
+}
+
+TEST_CASE("bridge ADC: an HX711-kind chip on DOUT and SCK", "[esp32][hx711]")
+{
+    auto c = parse_config(R"({"board":"esp32dev","buses":[{"kind":"hx711","name":"pressure",
+        "chip":"tm7711","dout":34,"sck":33,"pulses":27,"rate":40,"offset":100,"scale":0.5,
+        "unit":"kPa"}]})");
+    REQUIRE(c);
+    CHECK(problems(*c).empty());
+    const BusConfig &b = c->buses[0];
+    CHECK(b.dout == 34);
+    CHECK(b.sck == 33);
+    CHECK(b.pulses == 27);
+    CHECK(bus_pins(b) == std::vector<int>{34, 33});
+    REQUIRE(parse_config(to_json(*c)) == c);
+
+    const auto ch = channels(*c);
+    REQUIRE(ch.size() == 2);
+    CHECK(ch[0].name == "pressure.value");
+    CHECK(!ch[0].output);
+    CHECK(ch[0].bridge == BridgePort::Value);
+    CHECK(ch[1].name == "pressure.tare");
+    CHECK(ch[1].output);
+    // the signed 24-bit count less the offset, scaled
+    CHECK(from_wire(*c, ch[0], 300) == 100.0);
+    CHECK(from_wire(*c, ch[0], static_cast<std::uint32_t>(-100)) == -100.0);
+    CHECK(to_wire(*c, ch[1], 0) == 1);
+
+    const Project p = generate(*c);
+    CHECK(p.main_cpp.contains("static hylink::Bridge bridges[] = {"));
+    CHECK(p.main_cpp.contains("{0, 34, 33, 27, 25000, 0, 0, false, false, 0, 0}"));
+    CHECK(p.main_cpp.contains("case 1: bridges[0].tare_next = true; break; // pressure.tare"));
+    CHECK(p.main_cpp.contains("hylink::bridge_begin(bridges[0]); // pressure"));
+    CHECK(p.main_cpp.contains("hy_failsafe, bridges, bridges_n};"));
+    CHECK(generate(default_config()).main_cpp.contains("static hylink::Bridge bridges[1];"));
+
+    const auto has = [&c](std::string_view s) {
+        return std::ranges::any_of(problems(*c),
+                                   [s](const std::string &x) { return x.contains(s); });
+    };
+    c->buses[0].sck = 34; // input only, and twice
+    CHECK(has("GPIO 34 is used twice"));
+    c->buses[0].dout = 35;
+    CHECK(has("pressure SCK: GPIO 34 is input only"));
+    c->buses[0].sck = 33;
+    c->buses[0].pulses = 28;
+    CHECK(has("28 pulses: 25, 26 or 27"));
+    c->buses[0].pulses = 25;
+    c->buses[0].rate_hz = 80; // the TM7711 makes 40 at most
+    CHECK(has("rate 80 Hz is out of (0, 40]"));
+    c->buses[0].chip = "hx711";
+    CHECK(problems(*c).empty());
+    c->buses[0].chip = "ads1232";
+    CHECK(has("unknown chip `ads1232`"));
+    c->buses[0].chip = "hx711";
+    c->buses[0].scale = 0;
+    CHECK(has("a scale other than 0"));
+    // its pins are not given to a new I2C bus
+    Config s3 = default_config("esp32-s3-devkitc-1");
+    BusConfig hx;
+    hx.kind = "hx711";
+    hx.dout = 8;
+    hx.sck = 9;
+    s3.buses.push_back(hx);
+    const auto i2c = i2c_pins_for(s3, 1);
+    REQUIRE(i2c);
+    CHECK(i2c->first != 8);
+    CHECK(i2c->second != 9);
 }

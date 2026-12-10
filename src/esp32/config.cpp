@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include <nlohmann/json.hpp>
 
@@ -39,6 +40,13 @@ const std::array<SensorType, 4> all_sensors{{
      mpu6050_units},
     {"bmp180", "BMP180 temperature, pressure, raw pressure", 0x77, bmp180_addrs, bmp180_fields,
      bmp180_units},
+}};
+
+const std::array<BridgeChip, 4> all_bridges{{
+    {"hx711", "HX711", {"A, gain 128", "B, gain 32", "A, gain 64"}, 80},
+    {"hx710a", "HX710A", {"differential, 10 Hz", "temperature", "differential, 40 Hz"}, 40},
+    {"hx710b", "HX710B", {"differential, 10 Hz", "DVDD − AVDD", "differential, 40 Hz"}, 40},
+    {"tm7711", "TM7711", {"differential, 10 Hz", "temperature, 40 Hz", "differential, 40 Hz"}, 40},
 }};
 
 std::string_view pull_name(Pull p)
@@ -213,6 +221,18 @@ std::expected<Config, std::string> parse_config(std::string_view text)
                     c.buses.push_back(std::move(bus));
                     continue;
                 }
+                if (bus.kind == "hx711") {
+                    bus.dout = get_or<int>(b, "dout", -1);
+                    bus.sck = get_or<int>(b, "sck", -1);
+                    bus.chip = get_or<std::string>(b, "chip", "hx711");
+                    bus.pulses = get_or<int>(b, "pulses", 25);
+                    bus.rate_hz = get_or<double>(b, "rate", 10);
+                    bus.offset = get_or<double>(b, "offset", 0);
+                    bus.scale = get_or<double>(b, "scale", 1);
+                    bus.unit = get_or<std::string>(b, "unit", "");
+                    c.buses.push_back(std::move(bus));
+                    continue;
+                }
                 bus.sda = get_or<int>(b, "sda", brd ? brd->sda : 21);
                 bus.scl = get_or<int>(b, "scl", brd ? brd->scl : 22);
                 bus.freq = get_or<int>(b, "freq", 400000);
@@ -268,6 +288,15 @@ std::string to_json(const Config &c)
                 sj["home_low"] = b.home_low;
             }
             j["buses"].push_back(std::move(sj));
+            continue;
+        }
+        if (b.kind == "hx711") {
+            json hj = {{"kind", b.kind},    {"name", b.name},     {"chip", b.chip},
+                       {"dout", b.dout},    {"sck", b.sck},       {"pulses", b.pulses},
+                       {"rate", b.rate_hz}, {"offset", b.offset}, {"scale", b.scale}};
+            if (!b.unit.empty())
+                hj["unit"] = b.unit;
+            j["buses"].push_back(std::move(hj));
             continue;
         }
         json bj = {{"kind", b.kind}, {"name", b.name}, {"sda", b.sda},
@@ -381,6 +410,8 @@ std::vector<std::string> problems(const Config &c)
     const std::vector<int> bus_controllers = i2c_controllers(c);
     if (std::ranges::count(c.buses, std::string("stepper"), &BusConfig::kind) > 8)
         out.push_back("at most eight steppers");
+    if (std::ranges::count(c.buses, std::string("hx711"), &BusConfig::kind) > 8)
+        out.push_back("at most eight bridge ADCs");
     for (const BusConfig &bus : c.buses) {
         if (bus.kind == "stepper") {
             const auto out_pin = [&](int gpio, const char *what) {
@@ -414,6 +445,28 @@ std::vector<std::string> problems(const Config &c)
             if (!(bus.rate_hz > 0 && bus.rate_hz <= 1000))
                 out.push_back(
                     std::format("{}: rate {} Hz is out of (0, 1000]", bus.name, bus.rate_hz));
+            continue;
+        }
+        if (bus.kind == "hx711") {
+            if (bus.dout < 0)
+                out.push_back(bus.name + " DOUT: no pin");
+            else if (take(bus.dout, bus.name + " DOUT") && !b->pin(bus.dout)->input)
+                out.push_back(
+                    std::format("{} DOUT: {} cannot be an input", bus.name, pn(bus.dout)));
+            if (bus.sck < 0)
+                out.push_back(bus.name + " SCK: no pin");
+            else if (take(bus.sck, bus.name + " SCK") && !b->pin(bus.sck)->output)
+                out.push_back(std::format("{} SCK: {} is input only", bus.name, pn(bus.sck)));
+            const BridgeChip *chip = bridge_chip(bus.chip);
+            if (!chip)
+                out.push_back(bus.name + ": unknown chip `" + bus.chip + "`");
+            if (bus.pulses < 25 || bus.pulses > 27)
+                out.push_back(std::format("{}: {} pulses: 25, 26 or 27", bus.name, bus.pulses));
+            if (!(bus.rate_hz > 0 && bus.rate_hz <= (chip ? chip->max_hz : 80)))
+                out.push_back(std::format("{}: rate {} Hz is out of (0, {}]", bus.name, bus.rate_hz,
+                                          chip ? chip->max_hz : 80));
+            if (!std::isfinite(bus.offset) || !std::isfinite(bus.scale) || bus.scale == 0)
+                out.push_back(bus.name + ": the offset and a scale other than 0 must be numbers");
             continue;
         }
         if (bus.kind != "i2c") {
@@ -507,11 +560,8 @@ std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
     for (std::size_t i = 0; i < c.buses.size(); ++i) {
         if (static_cast<int>(i) == except_bus)
             continue;
-        const BusConfig &bus = c.buses[i];
-        if (bus.kind == "stepper")
-            used.insert({bus.step, bus.dir, bus.en, bus.home});
-        else
-            used.insert({bus.sda, bus.scl});
+        for (const int g : bus_pins(c.buses[i]))
+            used.insert(g);
     }
     if (b->i2c.empty()) { // any two pins: the usual ones, then two free ones in a row
         const auto free = [&](int g) {
@@ -607,6 +657,30 @@ std::string upload_of(const Config &c)
     return b && !b->uploads.empty() ? std::string(b->uploads.front()) : std::string();
 }
 
+std::span<const BridgeChip> bridge_chips() noexcept
+{
+    return all_bridges;
+}
+
+const BridgeChip *bridge_chip(std::string_view id) noexcept
+{
+    const auto it = std::ranges::find(all_bridges, id, &BridgeChip::id);
+    return it == all_bridges.end() ? nullptr : &*it;
+}
+
+std::vector<int> bus_pins(const BusConfig &b)
+{
+    std::vector<int> out;
+    if (b.kind == "stepper")
+        out = {b.step, b.dir, b.en, b.home};
+    else if (b.kind == "hx711")
+        out = {b.dout, b.sck};
+    else
+        out = {b.sda, b.scl};
+    std::erase_if(out, [](int g) { return g < 0; });
+    return out;
+}
+
 std::vector<Channel> channels(const Config &c)
 {
     std::vector<Channel> out;
@@ -643,6 +717,19 @@ std::vector<Channel> channels(const Config &c)
             add(StepperPort::Position, "position", false);
             if (bus.home >= 0)
                 add(StepperPort::Home, "home", false);
+            continue;
+        }
+        if (bus.kind == "hx711") {
+            for (const auto &[bp, port, output] : {std::tuple{BridgePort::Value, "value", false},
+                                                   {BridgePort::Tare, "tare", true}}) {
+                Channel ch;
+                ch.id = id++;
+                ch.output = output;
+                ch.name = bus.name + "." + port;
+                ch.bus = static_cast<int>(bi);
+                ch.bridge = bp;
+                out.push_back(std::move(ch));
+            }
             continue;
         }
         if (bus.kind != "i2c")
@@ -698,6 +785,8 @@ std::uint32_t to_wire(const Config &c, const Channel &ch, double v)
     default:
         break;
     }
+    if (ch.bridge == BridgePort::Tare)
+        return 1;
     if (ch.pin < 0)
         return 0;
     const PinConfig &p = c.pins[static_cast<std::size_t>(ch.pin)];
@@ -723,6 +812,10 @@ double from_wire(const Config &c, const Channel &ch, std::uint32_t raw)
 {
     if (ch.stepper == StepperPort::Position)
         return static_cast<std::int32_t>(raw);
+    if (ch.bridge == BridgePort::Value) { // the signed count, less the board's tare
+        const BusConfig &b = c.buses[static_cast<std::size_t>(ch.bus)];
+        return (static_cast<std::int32_t>(raw) - b.offset) * b.scale;
+    }
     if (ch.pin < 0)
         return raw;
     const PinConfig &p = c.pins[static_cast<std::size_t>(ch.pin)];

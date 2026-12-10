@@ -6,6 +6,8 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QtTest/QtTest>
 
 #include "hy/editor_core/geometry.hpp"
@@ -195,6 +197,30 @@ private Q_SLOTS:
         QCOMPARE(d->config().buses[1].controller, 1);
         QCOMPARE(d->config().buses[1].name, std::string("i2c1"));
         QVERIFY(esp32::problems(d->config()).empty());
+        // a TM7711 pressure module: "+ bridge ADC" asks the chip; its card has OUT and SCK
+        QTRY_VERIFY(button(QStringLiteral("+ bridge ADC")) != nullptr);
+        QMenu *chips = button(QStringLiteral("+ bridge ADC"))->menu();
+        QVERIFY(chips);
+        QAction *tm = nullptr;
+        for (QAction *a : chips->actions())
+            if (a->text() == QStringLiteral("TM7711"))
+                tm = a;
+        QVERIFY(tm);
+        tm->trigger();
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.size(), std::size_t{3});
+        QCOMPARE(d->config().buses[2].kind, std::string("hx711"));
+        QCOMPARE(d->config().buses[2].chip, std::string("tm7711"));
+        QCOMPARE(d->config().buses[2].name, std::string("pressure"));
+        QVERIFY(d->config().buses[2].dout >= 0 && d->config().buses[2].sck >= 0);
+        QComboBox *input = nullptr;
+        QTRY_VERIFY((input = d->findChild<QComboBox *>(QStringLiteral("bridge_input"))) != nullptr);
+        QCOMPARE(input->itemText(1), QStringLiteral("temperature, 40 Hz"));
+        input->setCurrentIndex(2);
+        Q_EMIT input->activated(2);
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses[2].pulses, 27);
+        QVERIFY(esp32::problems(d->config()).empty());
         d->select_pin(4);
         // the link to UART0: GPIO 19 is free to pick, 43 is the link
         QComboBox *link = nullptr;
@@ -213,11 +239,21 @@ private Q_SLOTS:
         QTest::qWait(50);
         if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty())
             w->grab().save(dir + QStringLiteral("/firmware-designer-esp32s3.png"));
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            // the bridge ADC's card, at the bottom of the side
+            d->select_pin(d->config().buses[2].dout);
+            QApplication::processEvents();
+            for (QScrollArea *a : d->findChildren<QScrollArea *>())
+                a->verticalScrollBar()->setValue(a->verticalScrollBar()->maximum());
+            QApplication::processEvents();
+            w->grab().save(dir + QStringLiteral("/firmware-designer-bridge.png"));
+        }
         QVERIFY(esp32::problems(d->config()).empty());
         d->close_back(true);
         w->poll();
-        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{1});  // led
-        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{1}); // touch4
+        // led, pressure.tare; touch4, pressure.value
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.inlets.size(), std::size_t{2});
+        QCOMPARE(w->session()->snapshot.nodes[0].ports.outlets.size(), std::size_t{2});
     }
 
     void a_black_pill_is_drawn_with_its_pins_and_buses()

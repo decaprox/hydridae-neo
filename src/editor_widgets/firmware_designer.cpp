@@ -131,6 +131,9 @@ Use use_of(const esp32::Config *c, int gpio)
             is(b.dir, "DIR");
             is(b.en, "EN");
             is(b.home, "HOME");
+        } else if (b.kind == "hx711") {
+            is(b.dout, "DOUT");
+            is(b.sck, "SCK");
         } else {
             is(b.sda, "SDA");
             is(b.scl, "SCL");
@@ -1021,6 +1024,7 @@ void FirmwareDesigner::rebuild_side()
     add_pin_editor(lay);
     add_buses(lay);
     add_steppers(lay);
+    add_bridges(lay);
     add_upload(lay);
     lay->addStretch(1);
     delete side_->takeWidget();
@@ -1057,6 +1061,7 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
         auto *l = new QLabel(QStringLiteral("%1 of the %2 “%3” (below).")
                                  .arg(u.role,
                                       u.bus->kind == "stepper" ? QStringLiteral("stepper")
+                                      : u.bus->kind == "hx711" ? QStringLiteral("bridge ADC")
                                                                : QStringLiteral("I2C bus"),
                                       q(u.bus->name)),
                              host);
@@ -1930,6 +1935,242 @@ void FirmwareDesigner::add_steppers(QVBoxLayout *lay)
         cl->addWidget(o);
         lay->addWidget(card);
     }
+}
+
+void FirmwareDesigner::add_bridges(QVBoxLayout *lay)
+{
+    QWidget *host = side_;
+    const esp32::Board *b = esp32::board(cfg_.board);
+    if (!b)
+        return;
+    auto *capr = new QHBoxLayout;
+    capr->addWidget(caption(host, QStringLiteral("BRIDGE ADCS")));
+    capr->addStretch(1);
+    auto *add = new QPushButton(QStringLiteral("+ bridge ADC"), host);
+    add->setFixedHeight(24);
+    add->setFocusPolicy(Qt::NoFocus);
+    const auto count =
+        std::ranges::count(cfg_.buses, std::string("hx711"), &esp32::BusConfig::kind);
+    add->setEnabled(count < 8);
+    // the chip: what the extra pulses pick depends on it
+    auto *menu = new QMenu(add);
+    for (const esp32::BridgeChip &chip : esp32::bridge_chips()) {
+        QAction *a = menu->addAction(q(chip.title));
+        connect(a, &QAction::triggered, this, [this, id = chip.id] { add_bridge(id); });
+    }
+    add->setMenu(menu);
+    capr->addWidget(add);
+    lay->addLayout(capr);
+    if (count == 0) {
+        auto *l = new QLabel(
+            QStringLiteral("A 24-bit ADC of a bridge sensor on two pins, OUT (DOUT) and SCK: "
+                           "HX711 load cells, HX710B or TM7711 pressure modules (MPS20N0040D)."),
+            host);
+        l->setObjectName(QStringLiteral("fwweak"));
+        l->setWordWrap(true);
+        lay->addWidget(l);
+    }
+
+    std::vector<int> outs, ins;
+    for (const esp32::PinCaps &c : b->pins) {
+        if (!usable(&cfg_, b, c.gpio))
+            continue;
+        if (c.output)
+            outs.push_back(c.gpio);
+        if (c.input)
+            ins.push_back(c.gpio);
+    }
+
+    for (std::size_t bi = 0; bi < cfg_.buses.size(); ++bi) {
+        const esp32::BusConfig &bus = cfg_.buses[bi];
+        if (bus.kind != "hx711")
+            continue;
+        auto *card = new QFrame(host);
+        card->setObjectName(QStringLiteral("buscard"));
+        auto *cl = new QVBoxLayout(card);
+        cl->setContentsMargins(10, 8, 10, 8);
+        cl->setSpacing(6);
+        const auto with_bus = [this, bi](auto fn, bool rebuild = false) {
+            return [this, bi, fn, rebuild](auto v) {
+                edit(
+                    [&](esp32::Config &c) {
+                        if (bi < c.buses.size())
+                            fn(c.buses[bi], v);
+                    },
+                    rebuild);
+            };
+        };
+
+        auto *row = new QHBoxLayout;
+        auto *dot = new QLabel(card);
+        dot->setFixedSize(10, 10);
+        dot->setStyleSheet(
+            QStringLiteral("background: %1; border-radius: 5px;").arg(bus_color(look_).name()));
+        row->addWidget(dot);
+        auto *name = new QLineEdit(q(bus.name), card);
+        connect(name, &QLineEdit::textEdited, this,
+                with_bus([](esp32::BusConfig &b2, const QString &t) {
+                    b2.name = t.trimmed().replace(QLatin1Char(' '), QLatin1Char('_')).toStdString();
+                }));
+        row->addWidget(name, 1);
+        auto *rm = new QPushButton(QStringLiteral("×"), card);
+        rm->setObjectName(QStringLiteral("fwremove"));
+        rm->setFixedSize(24, 24);
+        rm->setToolTip(QStringLiteral("Remove the bridge ADC"));
+        connect(rm, &QPushButton::clicked, this, [this, bi] {
+            edit([bi](esp32::Config &c) {
+                if (bi < c.buses.size())
+                    c.buses.erase(c.buses.begin() + static_cast<std::ptrdiff_t>(bi));
+            });
+        });
+        row->addWidget(rm);
+        cl->addLayout(row);
+
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(6);
+        grid->setVerticalSpacing(4);
+        const auto pin_box = [&](const std::vector<int> &pins, int value, auto setter) {
+            auto *box = new QComboBox(card);
+            for (const int g : pins)
+                box->addItem(q(b->pin_name(g)), g);
+            box->setCurrentIndex(std::max(0, box->findData(value)));
+            connect(box, &QComboBox::activated, this, [this, box, bi, setter](int i) {
+                const int g = box->itemData(i).toInt();
+                edit([&](esp32::Config &c) {
+                    if (bi < c.buses.size())
+                        setter(c.buses[bi], g);
+                });
+            });
+            return box;
+        };
+        auto *dl = new QLabel(QStringLiteral("DOUT"), card);
+        dl->setToolTip(QStringLiteral("OUT on most modules"));
+        grid->addWidget(dl, 0, 0);
+        grid->addWidget(pin_box(ins, bus.dout, [](esp32::BusConfig &b2, int g) { b2.dout = g; }), 0,
+                        1);
+        grid->addWidget(new QLabel(QStringLiteral("SCK"), card), 0, 2);
+        grid->addWidget(pin_box(outs, bus.sck, [](esp32::BusConfig &b2, int g) { b2.sck = g; }), 0,
+                        3);
+
+        auto *chipbox = new QComboBox(card);
+        chipbox->setObjectName(QStringLiteral("bridge_chip"));
+        for (const esp32::BridgeChip &chip : esp32::bridge_chips())
+            chipbox->addItem(q(chip.title), q(chip.id));
+        chipbox->setCurrentIndex(std::max(0, chipbox->findData(q(bus.chip))));
+        connect(chipbox, &QComboBox::activated, this, [this, chipbox, bi](int i) {
+            const std::string id = chipbox->itemData(i).toString().toStdString();
+            edit([&](esp32::Config &c) {
+                if (bi >= c.buses.size())
+                    return;
+                c.buses[bi].chip = id;
+                if (const esp32::BridgeChip *ch = esp32::bridge_chip(id))
+                    c.buses[bi].rate_hz = std::min(c.buses[bi].rate_hz, ch->max_hz);
+            });
+        });
+        grid->addWidget(new QLabel(QStringLiteral("chip"), card), 1, 0);
+        grid->addWidget(chipbox, 1, 1);
+        // what the reading is of: the pulses after the 24 bits
+        auto *input = new QComboBox(card);
+        input->setObjectName(QStringLiteral("bridge_input"));
+        if (const esp32::BridgeChip *chip = esp32::bridge_chip(bus.chip))
+            for (int k = 0; k < 3; ++k)
+                input->addItem(q(chip->inputs[static_cast<std::size_t>(k)]), 25 + k);
+        input->setCurrentIndex(std::max(0, input->findData(bus.pulses)));
+        input->setToolTip(QStringLiteral("What the chip measures: SCK pulses after the 24 bits "
+                                         "(25, 26, 27)"));
+        connect(input, &QComboBox::activated, this, [this, input, bi](int i) {
+            const int p = input->itemData(i).toInt();
+            edit([&](esp32::Config &c) {
+                if (bi < c.buses.size())
+                    c.buses[bi].pulses = p;
+            });
+        });
+        grid->addWidget(new QLabel(QStringLiteral("input"), card), 1, 2);
+        grid->addWidget(input, 1, 3);
+
+        const auto spin = [&](double lo, double hi, int dec, const QString &suffix, double v,
+                              auto setter) {
+            auto *sp = new QDoubleSpinBox(card);
+            sp->setRange(lo, hi);
+            sp->setDecimals(dec);
+            sp->setSuffix(suffix);
+            sp->setValue(v);
+            connect(sp, &QDoubleSpinBox::valueChanged, this, with_bus(setter));
+            return sp;
+        };
+        const esp32::BridgeChip *chip = esp32::bridge_chip(bus.chip);
+        grid->addWidget(new QLabel(QStringLiteral("rate"), card), 2, 0);
+        grid->addWidget(spin(0.1, chip ? chip->max_hz : 80, 1, QStringLiteral(" Hz"), bus.rate_hz,
+                             [](esp32::BusConfig &b2, double v) { b2.rate_hz = v; }),
+                        2, 1);
+        grid->addWidget(new QLabel(QStringLiteral("unit"), card), 2, 2);
+        auto *unit = new QLineEdit(q(bus.unit), card);
+        unit->setPlaceholderText(QStringLiteral("counts"));
+        connect(unit, &QLineEdit::textEdited, this,
+                with_bus([](esp32::BusConfig &b2, const QString &t) {
+                    b2.unit = t.trimmed().toStdString();
+                }));
+        grid->addWidget(unit, 2, 3);
+        grid->addWidget(new QLabel(QStringLiteral("offset"), card), 3, 0);
+        auto *off = spin(-16777216, 16777216, 0, QString(), bus.offset,
+                         [](esp32::BusConfig &b2, double v) { b2.offset = v; });
+        off->setToolTip(QStringLiteral("The count at zero (the value is (count − offset) × "
+                                       "scale); the tare inlet zeroes it while running"));
+        grid->addWidget(off, 3, 1);
+        grid->addWidget(new QLabel(QStringLiteral("scale"), card), 3, 2);
+        auto *sc = spin(-1e6, 1e6, 8, QString(), bus.scale,
+                        [](esp32::BusConfig &b2, double v) { b2.scale = v; });
+        sc->setToolTip(QStringLiteral("Units per count"));
+        grid->addWidget(sc, 3, 3);
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(3, 1);
+        cl->addLayout(grid);
+
+        QStringList ins_t, outs_t;
+        for (const esp32::Channel &ch : esp32::channels(cfg_))
+            if (ch.bus == static_cast<int>(bi) && ch.bridge != esp32::BridgePort::None)
+                (ch.output ? ins_t : outs_t) << q(ch.name);
+        auto *o = new QLabel(
+            QStringLiteral("← %1\n→ %2")
+                .arg(ins_t.join(QStringLiteral(", ")), outs_t.join(QStringLiteral(", "))),
+            card);
+        o->setObjectName(QStringLiteral("fwweak"));
+        o->setWordWrap(true);
+        cl->addWidget(o);
+        lay->addWidget(card);
+    }
+}
+
+bool FirmwareDesigner::add_bridge(std::string_view chip)
+{
+    const esp32::Board *b = esp32::board(cfg_.board);
+    if (!b || !esp32::bridge_chip(chip) ||
+        std::ranges::count(cfg_.buses, std::string("hx711"), &esp32::BusConfig::kind) >= 8)
+        return false;
+    // OUT on a free input, SCK on a free output: neither a strapping pin
+    std::vector<int> free;
+    for (const esp32::PinCaps &pc : b->pins) {
+        const Use u = use_of(&cfg_, pc.gpio);
+        if (pc.input && pc.output && !pc.strapping && !pc.caution && !u.pin && !u.bus &&
+            usable(&cfg_, b, pc.gpio))
+            free.push_back(pc.gpio);
+    }
+    if (free.size() < 2)
+        return false;
+    edit([&](esp32::Config &c) {
+        esp32::BusConfig bus;
+        bus.kind = "hx711";
+        bus.chip = std::string(chip);
+        const auto n = std::ranges::count(c.buses, std::string("hx711"), &esp32::BusConfig::kind);
+        bus.name = chip == "hx711" ? "load" : "pressure";
+        if (n > 0)
+            bus.name += std::to_string(n);
+        bus.dout = free[0];
+        bus.sck = free[1];
+        bus.rate_hz = 10;
+        c.buses.push_back(bus);
+    });
+    return true;
 }
 
 // ---------------------------------------------------------------------------- the overlay
