@@ -194,6 +194,43 @@ private Q_SLOTS:
         QVERIFY(pal->search_field()->text().isEmpty());
         QVERIFY(pal->visible_types().size() > 10);
         QTRY_VERIFY(w->view()->hasFocus());
+        // Ctrl+F: back in the search, its text selected
+        pal->search_field()->setText("metro");
+        QTest::keyClick(pal->search_field(), Qt::Key_Escape);
+        QTRY_VERIFY(w->view()->hasFocus());
+        pal->search_field()->setText("lin");
+        QTest::keyClick(w->view(), Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(pal->search_field()->hasFocus());
+        QCOMPARE(pal->search_field()->selectedText(), QString("lin"));
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{2}); // no float box came
+    }
+
+    void the_question_mark_shows_the_shortcuts()
+    {
+        auto w = window();
+        w->activateWindow();
+        w->view()->setFocus();
+        QTRY_VERIFY(w->view()->hasFocus());
+        QString title;
+        QTimer t;
+        t.setInterval(10);
+        QObject::connect(&t, &QTimer::timeout, [&] {
+            if (QWidget *m = QApplication::activeModalWidget()) {
+                title = m->windowTitle();
+                m->close();
+            }
+        });
+        t.start();
+        QTest::keyClick(w->view(), Qt::Key_Question);
+        QTRY_VERIFY(!title.isEmpty());
+        QCOMPARE(title, QString("Keyboard shortcuts"));
+        // as a US keyboard gives it: Shift+/
+        title.clear();
+        w->activateWindow();
+        w->view()->setFocus();
+        QTRY_VERIFY(w->view()->hasFocus());
+        QTest::keyClick(w->view(), Qt::Key_Question, Qt::ShiftModifier);
+        QTRY_VERIFY(!title.isEmpty());
     }
 
     void the_palette_collapses_a_category()
@@ -443,8 +480,10 @@ private Q_SLOTS:
         // Esc puts back what was there; nothing is sent
         f->setFocus();
         f->setText("500");
+        w->activateWindow();
         QTest::keyClick(f, Qt::Key_Escape);
         QCOMPARE(f->text(), QString("100"));
+        QTRY_VERIFY(w->view()->hasFocus()); // and the keys are the canvas's again
         w->poll();
         QCOMPARE(QString::fromStdString(node().text), QString("metro 100"));
         // Enter applies: the box is rewritten

@@ -448,10 +448,12 @@ void stop_worker()
 
 void register_nodes(Registry &registry)
 {
-    NodeDoc doc("py", "python",
-                "Python code; the first argument names it (`name` in the code). Inlets = parameters "
-                "of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), emit(), post(), schedule(ms, token), "
-                "state. @out N outlets, @async runs on the Python worker thread.");
+    NodeDoc doc(
+        "py", "python",
+        "Python code; the first argument names it (`name` in the code). Inlets = parameters "
+        "of `def fire(...)`, the return value goes to outlet 0. Also: setup(), on_timer(token), "
+        "emit(), post(), schedule(ms, token), "
+        "state. @out N outlets, @async runs on the Python worker thread.");
     doc.args = "[name] [args…] [@out N] [@async]";
     registry.add(std::move(doc), create_inline_node);
 }

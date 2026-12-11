@@ -99,9 +99,9 @@ protected:
             commit();
             return;
         }
-        if (e->key() == Qt::Key_Escape) {
+        if (e->key() == Qt::Key_Escape) { // back to what was there, and on to the canvas
             setText(shown_);
-            selectAll();
+            e->ignore();
             return;
         }
         QLineEdit::keyPressEvent(e);
@@ -869,6 +869,16 @@ void InspectorView::apply_arg(NodeId id, std::size_t index, const QString &text)
         return;
     if (const auto t = text_with_arg(*n, ed_->session().doc_for(n->ty), index, text.toStdString()))
         ed_->set_text(id, *t);
+}
+
+void InspectorView::keyPressEvent(QKeyEvent *e)
+{
+    // Esc in any field (that does not keep it for itself): the keys go back to the canvas
+    if (e->key() == Qt::Key_Escape) {
+        Q_EMIT left();
+        return;
+    }
+    QWidget::keyPressEvent(e);
 }
 
 bool InspectorView::eventFilter(QObject *o, QEvent *e)

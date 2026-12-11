@@ -93,6 +93,10 @@ public:
     /// Alt+X: the command line at the bottom, every menu command by name.
     CommandLine *command_line() noexcept { return command_line_; }
     void open_command_line();
+    /// Ctrl+F: the palette (shown, unfolded) with the focus in its search field.
+    void focus_palette_search();
+    /// The keys back to the canvas: the patch or the panel, whichever is in front.
+    void focus_canvas();
     /// Stores the values now under a name (an existing one is replaced) and makes it active.
     void store_preset_named(const QString &name);
     void delete_preset(const QString &name);

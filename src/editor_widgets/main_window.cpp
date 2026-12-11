@@ -111,6 +111,18 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
     auto *alt_x = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_X), this);
     alt_x->setContext(Qt::WindowShortcut);
     connect(alt_x, &QShortcut::activated, this, [this] { open_command_line(); });
+    // Ctrl+F: the search of the palette; `?`: the keyboard shortcuts (a field that is typed in
+    // keeps its `?`)
+    auto *ctrl_f = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_F), this);
+    ctrl_f->setContext(Qt::WindowShortcut);
+    connect(ctrl_f, &QShortcut::activated, this, [this] { focus_palette_search(); });
+    // with Shift or without, as the layout gives it (xkb finds both: an ambiguity of the shortcut
+    // with itself)
+    auto *help = new QShortcut(this);
+    help->setKeys({QKeySequence(Qt::Key_Question), QKeySequence(Qt::SHIFT | Qt::Key_Question)});
+    help->setContext(Qt::WindowShortcut);
+    for (auto sig : {&QShortcut::activated, &QShortcut::activatedAmbiguously})
+        connect(help, sig, this, [this] { trigger(QStringLiteral("help.shortcuts")); });
     esc_ = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     esc_->setEnabled(false);
     connect(esc_, &QShortcut::activated, this, [this] { set_present(false); });
@@ -162,9 +174,7 @@ MainWindow::MainWindow(Settings settings, bool persist, QWidget *parent)
                         QWidget *f = QApplication::focusWidget();
                         if (f && is_text_input(f))
                             return; // a field took it meanwhile
-                        if (QWidget *v = stack_ ? stack_->currentWidget() : nullptr;
-                            v && (v == view_ || v == panel_view_))
-                            v->setFocus(Qt::OtherFocusReason);
+                        focus_canvas();
                     },
                     Qt::QueuedConnection);
                 return;
@@ -488,6 +498,7 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     lsp_->set_remote(session_.get()); // completion by the engine's own server when it has one
     inspector_->set_lsp(lsp_);
     connect(inspector_, &InspectorView::expand_code, this, [this] { open_code_overlay(); });
+    connect(inspector_, &InspectorView::left, this, [this] { focus_canvas(); });
     connect(inspector_, &InspectorView::open_firmware, this,
             [this](NodeId id) { open_firmware(id); });
     inspector_->set_panel_mode(mode_ == ModePill::Mode::Panel);
@@ -963,10 +974,7 @@ void MainWindow::build_windows()
     palette_window_->set_content(palette_);
     connect(palette_, &PaletteView::chosen, this,
             [this](const QString &t) { add_from_palette(t); });
-    connect(palette_, &PaletteView::left, this, [this] {
-        if (view_)
-            view_->setFocus();
-    });
+    connect(palette_, &PaletteView::left, this, [this] { focus_canvas(); });
     // a query widens the window to 240 px for the hits; it narrows again when the query is cleared
     connect(palette_, &PaletteView::searching, this, [this, px](bool on) {
         const QRect r = palette_window_->normal_rect();
@@ -1233,6 +1241,29 @@ void MainWindow::build_menus()
         actions_[id] = a;
         connect(a, &QAction::triggered, this, [this, id] { trigger(id); });
     }
+}
+
+void MainWindow::focus_canvas()
+{
+    if (QWidget *v = stack_ ? stack_->currentWidget() : nullptr;
+        v && (v == view_ || v == panel_view_))
+        v->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::focus_palette_search()
+{
+    if (!palette_ || !palette_window_ || !palette_window_->available())
+        return; // the panel mode, or locked: no palette
+    if (palette_window_->collapsed())
+        palette_window_->set_collapsed(false);
+    if (!palette_window_->shown() || !palette_window_->isVisible()) {
+        show_window(palette_window_, true);
+        update_menus();
+    } else {
+        shell_->raise_window(palette_window_);
+    }
+    palette_->search_field()->setFocus(Qt::ShortcutFocusReason);
+    palette_->search_field()->selectAll();
 }
 
 void MainWindow::open_command_line()

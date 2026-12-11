@@ -91,8 +91,11 @@ Q_SIGNALS:
     void expand_code();
     /// "Firmware…" of an `esp32` node.
     void open_firmware(NodeId id);
+    /// Esc: the focus goes back to the canvas.
+    void left();
 
 protected:
+    void keyPressEvent(QKeyEvent *e) override;
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
