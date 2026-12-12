@@ -486,7 +486,14 @@ struct Sensor
     uint8_t oss; // BMP180: its oversampling
     // not answering: tried again once a second, not at its rate (each try is I2C time)
     uint32_t tried_ms;
+    // readings failed in a row: a few are a glitch on the bus (a servo's current, a long
+    // wire), tried again at the rate; more, and the sensor is taken as gone
+    uint8_t fails;
+    uint16_t failed; // since the last complaint
 };
+
+/// Readings in a row that may fail before the sensor is tried only once a second.
+constexpr uint8_t SENSOR_FAILS_MAX = 8;
 
 constexpr uint8_t NO_PIN = 0xFF;
 constexpr uint32_t STEP_TICK_US = 50;
@@ -1684,17 +1691,31 @@ inline void run_loop(Firmware &fw)
             s.next_us = (int32_t)(due - now_us) > 0 ? due : now_us;
         }
         if (n == 0) {
-            s.ok = false;
             s.phase = 0;
-            s.tried_ms = now_ms | 1; // a reading failed: the next try in a second
+            if (s.failed < 0xFFFF)
+                ++s.failed;
+            if (s.ok && ++s.fails < SENSOR_FAILS_MAX) {
+                // a glitch: the reading again at the rate
+            } else {
+                s.ok = false;
+                s.fails = 0;
+                s.tried_ms = now_ms | 1; // not answering: the next try in a second
+            }
             if (now_ms - s.complained_ms > 5000 || s.complained_ms == 0) {
                 s.complained_ms = now_ms | 1;
-                char msg[48];
-                snprintf(msg, sizeof msg, "sensor at 0x%02X on bus %u: no answer", s.addr, s.bus);
+                char msg[64];
+                if (s.ok)
+                    snprintf(msg, sizeof msg, "sensor at 0x%02X on bus %u: %u readings failed",
+                             s.addr, s.bus, (unsigned)s.failed);
+                else
+                    snprintf(msg, sizeof msg, "sensor at 0x%02X on bus %u: no answer", s.addr,
+                             s.bus);
                 text(msg);
+                s.failed = 0;
             }
             continue;
         }
+        s.fails = 0;
         for (int k = 0; k < n; ++k)
             f.fsample((uint8_t)(s.ch + k), out[k]);
     }
