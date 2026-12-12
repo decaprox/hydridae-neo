@@ -1,5 +1,6 @@
 // The editor controller against a real Hub through a loopback (the same engine the editor talks to
 // over the network): selection, commands and what the menu allows.
+#include <algorithm>
 #include <filesystem>
 
 #include "catch_amalgamated.hpp"
@@ -170,6 +171,32 @@ TEST_CASE("copy, paste, cut and duplicate select what they made", "[editor]")
     r.step();
     REQUIRE(r.s.snapshot.node(a) == nullptr);
     REQUIRE(r.s.clipboard.has_value());
+}
+
+TEST_CASE("paste takes the system clipboard when the UI gives one", "[editor]")
+{
+    World w;
+    Rig r(w, 1, Role::Editor);
+    const NodeId a = r.add("float 1", 0, 0);
+    r.ed.selection = {a};
+    REQUIRE(r.ed.copy());
+    r.step();
+    REQUIRE(r.s.clipboard_serial == 1);
+    // a fragment copied elsewhere (another window, another engine)
+    Graph g;
+    const NodeId m = g.add_node(NodeDef("metro", {Value::from(250)}));
+    const std::string other = *fragment_json(g, std::vector{m});
+    r.ed.clipboard_text = [&] { return std::optional<std::string>(other); };
+    REQUIRE(r.ed.paste());
+    r.step();
+    REQUIRE(r.s.snapshot.nodes.size() == 2);
+    REQUIRE(std::ranges::any_of(r.s.snapshot.nodes,
+                                [](const auto &n) { return n.text == "metro 250"; }));
+    // nothing usable there: the session's own fragment
+    r.ed.clipboard_text = [] { return std::optional<std::string>(); };
+    REQUIRE(r.ed.paste());
+    r.step();
+    REQUIRE(r.s.snapshot.nodes.size() == 3);
 }
 
 TEST_CASE("encapsulating, entering and leaving a subpatch", "[editor]")

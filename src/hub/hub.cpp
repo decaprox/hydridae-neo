@@ -1102,20 +1102,7 @@ std::expected<std::string, std::string> Hub::copy(const Engine &e, const std::ve
     const Graph *src = scoped_graph(e);
     if (!src)
         return std::unexpected("the open subpatch is gone");
-    Patch frag;
-    for (const NodeId id : *ids)
-        if (const NodeDef *d = src->node(id))
-            if (auto ok = frag.graph.insert_node(*d); !ok)
-                return std::unexpected(ok.error().message());
-    for (const Connection &c : src->connections()) {
-        if (std::ranges::contains(*ids, c.from.node) && std::ranges::contains(*ids, c.to.node))
-            if (auto ok = frag.graph.insert_connection(c); !ok)
-                return std::unexpected(ok.error().message());
-    }
-    auto text = frag.to_json_string();
-    if (!text)
-        return std::unexpected(text.error().message);
-    return *text;
+    return fragment_json(*src, *ids);
 }
 
 std::expected<Response, std::string> Hub::undo_redo(Engine &e, bool undo)

@@ -556,8 +556,10 @@ void Session::on_reply(ReqId id, Response result, Clock::time_point now)
     } else if (auto *f = std::get_if<res::Fragment>(&result)) {
         if (pending.kind == Pending::Kind::Duplicate)
             request(req::Paste{std::move(f->json), {20.0f, 20.0f}}, Pending{Pending::Kind::Select});
-        else
+        else {
             clipboard = std::move(f->json);
+            ++clipboard_serial;
+        }
     } else if (auto *fs = std::get_if<res::Files>(&result)) {
         listings.insert_or_assign(fs->dir, fs->entries);
         files = std::pair{std::move(fs->dir), std::move(fs->entries)};

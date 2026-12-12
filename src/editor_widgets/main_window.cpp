@@ -5,6 +5,7 @@
 #include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/firmware_designer.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
+#include "hy/editor_widgets/reference_window.hpp"
 
 #include <cmath>
 #include <functional>
@@ -467,6 +468,9 @@ void MainWindow::attach(std::unique_ptr<client::Transport> transport, const std:
     transport_ = std::move(transport);
     session_ = std::make_unique<client::Session>(*transport_, addr);
     editor_ = std::make_unique<Editor>(*session_);
+    editor_->clipboard_text = system_clipboard_patch; // a fragment copied in another window
+    seen_clipboard_ = 0;
+    reference_wanted_.reset();
     view_ = new PatchView(*editor_, stack_);
     connect(view_, &PatchView::entering_subpatch, this, [this] { picture_parent(); });
     connect(view_, &PatchView::firmware_requested, this, [this](NodeId id) { open_firmware(id); });
@@ -951,6 +955,8 @@ void MainWindow::apply_theme()
         firmware_->set_look(look);
     if (view_)
         view_->set_theme(t);
+    for (ReferenceWindow *w : findChildren<ReferenceWindow *>(Qt::FindDirectChildrenOnly))
+        w->set_theme(t);
     if (panel_view_)
         panel_view_->set_look(look);
     if (widgets_)
@@ -1611,6 +1617,16 @@ void MainWindow::trigger(const QString &id)
     if (!editor_)
         return;
     Editor &e = *editor_;
+    if (id == QStringLiteral("file.open_reference")) {
+        if (!session_->supports_panel_batch()) {
+            session_->note("open for reference: this engine cannot send patch files", true);
+            return;
+        }
+        const QString path = ask_path(false);
+        if (!path.isEmpty())
+            open_reference_file(path);
+        return;
+    }
     if (id == QStringLiteral("file.new")) {
         if (session_->can_edit()) // in run mode too, as Open
             session_->req(protocol::req::New{});
@@ -1835,6 +1851,33 @@ void MainWindow::place_banner()
     banner_->move((shell_->width() - w) / 2, 46);
 }
 
+void MainWindow::open_reference_file(const QString &path)
+{
+    if (!session_ || !session_->supports_panel_batch())
+        return;
+    reference_wanted_ = path.toStdString();
+    session_->patch_texts.erase(*reference_wanted_); // a preview's copy may be old
+    session_->ask_patch(*reference_wanted_);
+    reference_asked_.start();
+}
+
+void MainWindow::open_reference(const std::string &path, const std::string &json)
+{
+    auto patch = Patch::from_json_str(json);
+    if (!patch) {
+        session_->note("open for reference: " + path + ": " + patch.error().message, true);
+        return;
+    }
+    client::NodeHints hints; // ports and widgets as the engine has them in the patch it runs
+    hints.learn(session_->snapshot);
+    for (const std::string_view k : widget_order())
+        hints.widget_kinds.emplace(k);
+    auto *w = new ReferenceWindow(std::move(*patch), QString::fromStdString(path),
+                                  session_->node_types, std::move(hints), theme(), this);
+    w->show();
+    session_->note("open for reference: " + path);
+}
+
 void MainWindow::poll()
 {
     if (!session_)
@@ -1855,6 +1898,20 @@ void MainWindow::poll()
     }
     if (reconnecting_ && session_->welcomed && !session_->reconnecting)
         reconnected();
+    put_on_system_clipboard(*session_, seen_clipboard_);
+    if (reference_wanted_) { // File → Open for reference: the text has come, or never will
+        const auto it = session_->patch_texts.find(*reference_wanted_);
+        if (it != session_->patch_texts.end()) {
+            const std::string path = *std::exchange(reference_wanted_, std::nullopt);
+            const std::string json = it->second;
+            session_->patch_texts.erase(path); // the next open reads the file again
+            open_reference(path, json);
+        } else if (reference_asked_.elapsed() > 10000) {
+            session_->note(
+                "open for reference: no answer from the engine for " + *reference_wanted_, true);
+            reference_wanted_.reset();
+        }
+    }
     update_presets();
     if (!was && session_->welcomed) {
         settings_.remember(session_->addr);

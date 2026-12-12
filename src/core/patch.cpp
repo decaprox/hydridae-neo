@@ -1,5 +1,6 @@
 #include "hy/core/patch.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -733,6 +734,23 @@ std::expected<std::string, PatchError> Patch::to_json_string() const
     root.end();
     o.s += '\n';
     return std::move(o.s);
+}
+
+std::expected<std::string, std::string> fragment_json(const Graph &g, std::span<const NodeId> ids)
+{
+    Patch frag;
+    for (const NodeId id : ids)
+        if (const NodeDef *d = g.node(id))
+            if (auto ok = frag.graph.insert_node(*d); !ok)
+                return std::unexpected(ok.error().message());
+    for (const Connection &c : g.connections())
+        if (std::ranges::contains(ids, c.from.node) && std::ranges::contains(ids, c.to.node))
+            if (auto ok = frag.graph.insert_connection(c); !ok)
+                return std::unexpected(ok.error().message());
+    auto text = frag.to_json_string();
+    if (!text)
+        return std::unexpected(text.error().message);
+    return std::move(*text);
 }
 
 } // namespace hy

@@ -169,8 +169,10 @@ public:
     std::optional<std::vector<NodeId>> select;
     /// A note the user created on the panel: the panel opens it for writing (consumed there).
     std::optional<NodeId> new_note;
-    /// Text the UI should put on the clipboard.
+    /// Text the UI should put on the clipboard: the last fragment copied; `clipboard_serial` grows
+    /// with each, so the UI puts each one on the system clipboard once.
     std::optional<std::string> clipboard;
+    std::uint64_t clipboard_serial = 0;
     /// Widget states from the engine.
     std::map<NodeId, Value> ui_states;
     bool viewers_control = false;

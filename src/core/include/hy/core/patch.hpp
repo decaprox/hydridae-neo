@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,5 +81,10 @@ struct Patch
 
     friend bool operator==(const Patch &, const Patch &) = default;
 };
+
+/// What Copy puts on the clipboard (04 §5): a patch of the nodes `ids` of `g` and the connections
+/// between them, as its file text. The engine's `Copy` and a patch open for reference make it
+/// alike. An id that is not in `g` is skipped.
+std::expected<std::string, std::string> fragment_json(const Graph &g, std::span<const NodeId> ids);
 
 } // namespace hy

@@ -40,6 +40,7 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
     case Menu::File:
         return {item("file.new", "New", "Ctrl+N", edit),
                 item("file.open", "Open…", "Ctrl+O", edit),
+                item("file.open_reference", "Open for reference…", "Ctrl+Shift+O", true),
                 item("file.save", "Save", "Ctrl+S", edit),
                 item("file.save_as", "Save as…", "Ctrl+Shift+S", edit),
                 sep(),
@@ -105,6 +106,7 @@ std::string command_name(std::string_view id)
 std::vector<std::pair<std::string, std::string>> shortcut_list(std::string_view lock_key)
 {
     return {{"Ctrl+O", "Open"},
+            {"Ctrl+Shift+O", "Open a patch for reference (read-only, to copy from)"},
             {"Ctrl+S", "Save"},
             {"Ctrl+Shift+S", "Save as"},
             {"Ctrl+Z", "Undo"},

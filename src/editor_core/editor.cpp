@@ -325,9 +325,14 @@ bool Editor::cut()
 
 bool Editor::paste()
 {
-    if (!free() || !s_->clipboard)
+    if (!free())
         return false;
-    s_->request(req::Paste{*s_->clipboard, {20.0f, 20.0f}},
+    std::optional<std::string> text = clipboard_text ? clipboard_text() : std::nullopt;
+    if (!text)
+        text = s_->clipboard;
+    if (!text)
+        return false;
+    s_->request(req::Paste{std::move(*text), {20.0f, 20.0f}},
                 client::Pending{client::Pending::Kind::Select});
     return true;
 }

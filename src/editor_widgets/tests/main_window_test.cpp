@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -40,6 +41,7 @@
 #include "hy/editor_widgets/plot_view.hpp"
 #include "hy/editor_widgets/presets_popup.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
+#include "hy/editor_widgets/reference_window.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
 #include "loopback.hpp"
@@ -3986,6 +3988,47 @@ private Q_SLOTS:
         QVERIFY(line->isVisible());
         QTest::keyClick(line->edit(), Qt::Key_G, Qt::ControlModifier);
         QVERIFY(!line->isVisible());
+    }
+
+    void a_patch_opens_for_reference_and_pastes_through_the_system_clipboard()
+    {
+        auto w = window();
+        const QString path = QStringLiteral(HY_SOURCE_DIR "/examples/hello.hyp");
+        w->open_reference_file(path);
+        ReferenceWindow *ref = nullptr;
+        for (int i = 0; i < 50 && !ref; ++i) {
+            w->poll();
+            const auto found = w->findChildren<ReferenceWindow *>();
+            ref = found.isEmpty() ? nullptr : found.first();
+        }
+        QVERIFY(ref != nullptr);
+        QVERIFY(ref->isWindow());
+        QVERIFY(ref->windowTitle().contains(QStringLiteral("for reference")));
+        client::Session &rs = ref->session();
+        QVERIFY(!rs.can_edit());
+        QVERIFY(!rs.snapshot.nodes.empty());
+        // nothing runs there and nothing changes there
+        ref->editor().select_all();
+        QVERIFY(!ref->editor().delete_selection());
+        // copy all of it: onto the system clipboard
+        QGuiApplication::clipboard()->clear();
+        QVERIFY(ref->editor().copy());
+        ref->poll();
+        QVERIFY(system_clipboard_patch().has_value());
+        // and Paste in the main window takes it
+        const std::size_t before = w->session()->snapshot.nodes.size();
+        w->trigger(QStringLiteral("edit.paste"));
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), before + rs.snapshot.nodes.size());
+        // a copy in the main window goes there too
+        w->editor()->select_all();
+        QVERIFY(w->editor()->copy());
+        w->poll();
+        const auto text = system_clipboard_patch();
+        QVERIFY(text.has_value());
+        QCOMPARE(Patch::from_json_str(*text)->graph.nodes().size(),
+                 w->session()->snapshot.nodes.size());
+        ref->close();
     }
 };
 

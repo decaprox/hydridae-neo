@@ -133,6 +133,9 @@ public:
     /// `hy-editor --panel` detaches the panel; with `present` this window shows only the panel,
     /// full screen (`--present`).
     void open_panel(bool present = false);
+    /// File → Open for reference, once the dialog has given the file (a path of the engine's
+    /// machine): asks the engine for its text, and a ReferenceWindow shows it when it comes.
+    void open_reference_file(const QString &path);
     WidgetsList *widgets_list() noexcept { return widgets_; }
     FloatingWindow *widgets_window() noexcept { return widgets_window_; }
     DevicesWindow *devices_window() noexcept { return devices_.get(); }
@@ -292,6 +295,12 @@ private:
     std::size_t types_seen_ = 0;
     std::uint64_t seen_revision_ = ~std::uint64_t{0};
     std::uint64_t seen_structure_ = ~std::uint64_t{0};
+    /// The fragment the session copied last that is on the system clipboard (its serial).
+    std::uint64_t seen_clipboard_ = 0;
+    /// File → Open for reference: the file asked of the engine, until its text comes.
+    std::optional<std::string> reference_wanted_;
+    QElapsedTimer reference_asked_;
+    void open_reference(const std::string &path, const std::string &json);
 };
 
 } // namespace hy::editor_widgets

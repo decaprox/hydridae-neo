@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cmath>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -36,6 +37,9 @@ public:
     /// The form of a connection edited by hand (X-20): where its horizontal run lies between the
     /// two ends, 0..1. Local to this editor (the patch file has no place for it).
     std::map<std::pair<PortRef, PortRef>, float> bends;
+    /// What Paste pastes: the system clipboard, as the UI reads it (a fragment copied in another
+    /// window or editor). Unset or nullopt: the last fragment this session copied.
+    std::function<std::optional<std::string>()> clipboard_text;
 
     // ------------------------------------------------------------ state
     /// To call after the session was polled: forgets what no longer exists and takes what the
