@@ -3885,7 +3885,7 @@ private Q_SLOTS:
         QCOMPARE(copied.readAll(), QByteArray("\0\1\xff", 3));
     }
 
-    // X-48: the file chosen for a `csv` node is read at once and its box keeps the path
+    // X-48: the file chosen for a `csv.read` node is read at once and its box keeps the path
     void a_csv_node_takes_the_chosen_file()
     {
         QTemporaryDir there;
@@ -3893,7 +3893,7 @@ private Q_SLOTS:
         const QString path = there.path() + "/t.csv";
         std::ofstream(path.toStdString(), std::ios::binary) << "a,b\n1,2\n3,4\n";
         auto w = window();
-        w->editor()->add_object("csv @as dict", {40, 40});
+        w->editor()->add_object("csv.read @as dict", {40, 40});
         w->poll();
         const protocol::NodeView n = w->session()->snapshot.nodes[0];
         set_csv_file(*w->session(), n, path);
@@ -3904,7 +3904,7 @@ private Q_SLOTS:
         QTRY_VERIFY(read());
         const protocol::NodeView &after = w->session()->snapshot.nodes[0];
         QCOMPARE(after.id, n.id); // not made again
-        QVERIFY2(QString::fromStdString(after.text).startsWith("csv \"" + path + "\""),
+        QVERIFY2(QString::fromStdString(after.text).startsWith("csv.read \"" + path + "\""),
                  after.text.c_str());
         QVERIFY(QString::fromStdString(after.text).contains("@as dict"));
         QVERIFY(!after.error);
@@ -3927,6 +3927,32 @@ private Q_SLOTS:
             return w->session()->snapshot.nodes[0].status == std::optional<std::string>("3 × 2");
         };
         QTRY_VERIFY(three());
+    }
+
+    void a_csv_write_node_takes_the_chosen_file_and_writes_there()
+    {
+        QTemporaryDir there;
+        QVERIFY(there.isValid());
+        const QString path = there.path() + "/log.csv";
+        auto w = window();
+        w->editor()->add_object("csv.write @header t,v", {40, 40});
+        w->poll();
+        const protocol::NodeView n = w->session()->snapshot.nodes[0];
+        set_csv_file(*w->session(), n, path);
+        w->poll();
+        QTRY_VERIFY((w->poll(), QString::fromStdString(w->session()->snapshot.nodes[0].text)
+                                    .startsWith("csv.write \"" + path + "\"")));
+        QCOMPARE(w->session()->snapshot.nodes[0].id, n.id); // not made again
+        w->session()->req(protocol::req::SendValue{
+            PortRef{n.id, 0}, Value::list({Value::from(1), Value::from(2.5)})});
+        w->poll();
+        std::ifstream in(path.toStdString(), std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        QCOMPARE(QString::fromStdString(text), QStringLiteral("t,v\n1,2.5\n"));
+        // the inspector: the file's button beside the path, no "read again"
+        w->inspector()->refresh();
+        QVERIFY(w->inspector()->choose_file_button() != nullptr);
+        QVERIFY(w->inspector()->read_again_button()->isHidden());
     }
 
     // Alt+X: the command line at the bottom runs a menu command by name (owner, 2026-12-08)

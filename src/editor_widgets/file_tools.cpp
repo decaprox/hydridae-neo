@@ -161,7 +161,8 @@ std::optional<FilePlace> choose_file(QWidget *parent, client::Session &s, const 
     dlg.set_kind(question.kind, question.ext);
     if (!question.title.isEmpty())
         dlg.set_title(question.title);
-    dlg.allow_local(question.start_local);
+    if (!question.engine_only)
+        dlg.allow_local(question.start_local);
     prepare_dialog(dlg); // the last folder of the side it starts on, the recent ones
     if (question.saving && !question.name.isEmpty())
         dlg.name_edit()->setText(question.name);
@@ -297,6 +298,20 @@ void choose_csv_file(QWidget *parent, client::Session &s, const editor::Look &lo
         path = dest;
     }
     set_csv_file(s, n, path);
+}
+
+void choose_csv_write_file(QWidget *parent, client::Session &s, const editor::Look &look,
+                           const protocol::NodeView &n)
+{
+    FileQuestion question;
+    question.saving = true;
+    question.engine_only = true;
+    question.title = QStringLiteral("CSV file %1 appends to").arg(q(n.text));
+    if (const auto box = parse_box(n.text); box && !box->args.empty())
+        question.name = name_of(q(to_string(box->args[0])));
+    const auto chosen = choose_file(parent, s, look, question);
+    if (chosen)
+        set_csv_file(s, n, chosen->path);
 }
 
 // ------------------------------------------------------------------------------- copying

@@ -590,8 +590,8 @@ void InspectorView::build()
             QWidget *w = field_for(grid, a.text, a.hint, a.options, offered(std::to_string(i)),
                                    [this, id, i](const QString &t) { apply_arg(id, i, t); });
             gl->addWidget(cap, row, 0);
-            if (n->ty == "csv" && i == 0) // its file, on either machine, beside the path (X-48)
-                gl->addWidget(with_file_buttons(grid, w, id, edit), row, 1);
+            if ((n->ty == "csv.read" || n->ty == "csv.write") && i == 0) // its file (X-48)
+                gl->addWidget(with_file_buttons(grid, w, id, edit, n->ty == "csv.write"), row, 1);
             else
                 gl->addWidget(w, row, 1);
             ++row;
@@ -760,7 +760,8 @@ void InspectorView::build()
     lay->addStretch();
 }
 
-QWidget *InspectorView::with_file_buttons(QWidget *parent, QWidget *field, NodeId id, bool edit)
+QWidget *InspectorView::with_file_buttons(QWidget *parent, QWidget *field, NodeId id, bool edit,
+                                          bool writes)
 {
     auto *row = new QWidget(parent);
     auto *rl = new QHBoxLayout(row);
@@ -774,17 +775,25 @@ QWidget *InspectorView::with_file_buttons(QWidget *parent, QWidget *field, NodeI
         "beside the patch)"));
     read_again_ = new QPushButton(QStringLiteral("↻"), row);
     read_again_->setToolTip(QStringLiteral("Read the file again"));
+    if (writes) { // csv.write: a name on the engine's machine; nothing to read again
+        choose_file_->setToolTip(QStringLiteral(
+            "Choose the file to append to, on the engine's machine (a new name makes it)"));
+        read_again_->hide();
+    }
     for (auto *b : {choose_file_, read_again_}) {
         b->setFixedHeight(24);
         b->setEnabled(edit);
         rl->addWidget(b);
     }
-    connect(choose_file_, &QPushButton::clicked, this, [this, id] {
+    connect(choose_file_, &QPushButton::clicked, this, [this, id, writes] {
         const NodeView *now = ed_->session().snapshot.node(id);
         if (!now)
             return;
         const NodeView shown = *now; // the snapshot may change while the dialog is open
-        choose_csv_file(this, ed_->session(), look_, shown);
+        if (writes)
+            choose_csv_write_file(this, ed_->session(), look_, shown);
+        else
+            choose_csv_file(this, ed_->session(), look_, shown);
         refresh();
     });
     connect(read_again_, &QPushButton::clicked, this, [this, id] {

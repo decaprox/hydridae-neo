@@ -1,6 +1,6 @@
 // The editor's file tools (X-48): a file of the engine's machine or of this one, chosen in the
 // file dialog; reading and writing the engine's files through the session; copying between the
-// two machines; the `csv` node's file and a chart's data on either side.
+// two machines; the `csv.read` node's file and a chart's data on either side.
 #pragma once
 
 #include <cstdint>
@@ -40,7 +40,8 @@ struct FileQuestion
     QString kind = QStringLiteral("CSV (*.csv)");
     QString ext = QStringLiteral(".csv");
     bool start_local = false;
-    QString name; // the name offered when saving
+    QString name;             // the name offered when saving
+    bool engine_only = false; // only the engine's machine (a file the engine writes)
 };
 
 class FileDialog;
@@ -87,13 +88,17 @@ std::expected<void, QString> write_local_file(const QString &path,
 /// patch, else the engine's root (absolute when the engine has said where it is).
 QString engine_upload_dir(const client::Session &s);
 
-/// The `csv` node's file (the inspector's … beside the path): chosen on either machine; a file of
+/// The `csv.read` node's file (the inspector's … beside the path): chosen on either machine; a file of
 /// this one is copied to the engine's first (beside the patch). The node reads it at once and its
-/// box keeps the path. The `csv` node reads the file of the engine's machine at `path` and its box
+/// box keeps the path. The `csv.read` node reads the file of the engine's machine at `path` and its box
 /// keeps it.
 void set_csv_file(client::Session &s, const protocol::NodeView &n, const QString &path);
 void choose_csv_file(QWidget *parent, client::Session &s, const editor::Look &look,
                      const protocol::NodeView &n);
+/// The `csv.write` node's file: a name on the engine's machine (it writes there; a file that is
+/// there is appended to, not replaced).
+void choose_csv_write_file(QWidget *parent, client::Session &s, const editor::Look &look,
+                           const protocol::NodeView &n);
 
 /// Copying files between this machine and the engine's: this one on the left, the engine's on
 /// the right, each a folder with its files; the arrows copy the selected files into the folder

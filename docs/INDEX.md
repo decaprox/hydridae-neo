@@ -104,23 +104,23 @@ Value, Symbol, граф, формат патча .hyp (побайтно), тек
 280-288 · 1.3k · 10. Безопасность
 289-297 · 1.2k · 11. Тесты
 
-### qt-rewrite/05-nodes.md · 235 lines · 29.6k chars · ≈10.6k tok
+### qt-rewrite/05-nodes.md · 236 lines · 30.8k chars · ≈11.0k tok
 Стандартные узлы: карта Rust→C++, нормативные подробности, expr, состояние виджетов
 10-21 · 1.1k · 1. Правила для всех узлов
 22-43 · 1.6k · 2. Карта: файл Rust → файл C++ → узлы (136 типов, 14 категорий)
 44-53 · 0.7k · 3. Общие хелперы (`signal.rs`)
-54-159 · 16.4k · 4. Нормативные подробности
-  56-67 · 1.5k · 4.1. `io`, `time`, `store`
-  68-73 · 0.6k · 4.2. `math`
-  74-91 · 2.8k · 4.3. `dsp`
-  92-109 · 2.6k · 4.4. `flow`
-  110-123 · 2.5k · 4.5. `bus`, `control`
-  124-128 · 0.4k · 4.6. `bin`
-  129-151 · 3.5k · 4.7. `array`
-  152-159 · 2.5k · 4.8. `gen`, `list`, `wave` (C++, владелец, 2026-12-04; в Rust их нет)
-160-188 · 3.9k · 5. Виджеты: состояние (`ui_state`) и ввод (`on_ui`)
-189-228 · 4.1k · 6. `expr` и `formula`
-229-235 · 1.2k · 7. Справка и тесты
+54-160 · 17.6k · 4. Нормативные подробности
+  56-68 · 2.6k · 4.1. `io`, `time`, `store`
+  69-74 · 0.6k · 4.2. `math`
+  75-92 · 2.8k · 4.3. `dsp`
+  93-110 · 2.6k · 4.4. `flow`
+  111-124 · 2.5k · 4.5. `bus`, `control`
+  125-129 · 0.4k · 4.6. `bin`
+  130-152 · 3.5k · 4.7. `array`
+  153-160 · 2.5k · 4.8. `gen`, `list`, `wave` (C++, владелец, 2026-12-04; в Rust их нет)
+161-189 · 3.9k · 5. Виджеты: состояние (`ui_state`) и ввод (`on_ui`)
+190-229 · 4.1k · 6. `expr` и `formula`
+230-236 · 1.2k · 7. Справка и тесты
 
 ### qt-rewrite/06-editor.md · 350 lines · 84.8k chars · ≈30.3k tok
 Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
@@ -180,7 +180,7 @@ Python, плагины (C ABI), устройства, камеры и CV
 145-153 · 0.6k · 9. Определение «готово» (DoD) для любого этапа
 154-169 · 1.0k · 10. Матрица паритета с Rust (из `TASKS.md`)
 
-### qt-rewrite/09-roadmap.md · 206 lines · 31.8k chars · ≈11.3k tok
+### qt-rewrite/09-roadmap.md · 206 lines · 31.8k chars · ≈11.4k tok
 Этапы M0–M11 с критериями выхода, реестр отличий от Rust, риски, открытые вопросы, оценка
 5-14 · 1.7k · 1. Стратегия
 15-84 · 7.7k · 2. Этапы
@@ -295,7 +295,7 @@ DreamSourceLab DSLogic Plus (логический анализатор)
 ### devices/ow18b.md · 30 lines · 1.6k chars · ≈0.6k tok
 OWON OW18B (BLE мультиметр)
 
-### nodes.md · 3879 lines · 90.6k chars · ≈32.4k tok
+### nodes.md · 3891 lines · 91.5k chars · ≈32.7k tok
 Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
 (entry ends at the next entry's start − 1)
 7-26 · Categories
@@ -305,16 +305,16 @@ OWON OW18B (BLE мультиметр)
 1375-1587 · dict: dict@1379 dict.from@1400 dict.get@1419 dict.has@1439 dict.keys@1458 dict.len@1476 dict.merge@1494 dict.pairs@1513 dict.remove@1531 dict.set@1550 dict.values@1570
 1588-1961 · flow: case@1592 change@1611 counter@1629 for@1649 gate@1671 get@1692 iter@1712 join@1732 pack@1751 pack.bin@1770 receive@1778 route@1798 select@1817 send@1838 trigger@1853 unpack@1874 unpack.bin@1893 uzi@1901 value@1922 while@1942
 1962-2061 · gen: gen.phase@1966 gen.sin@1985 gen.square@2004 gen.tri@2024 gen.waveform@2043
-2062-2133 · io: bang@2066 csv@2086 loadbang@2104 print@2122
-2134-2346 · list: list.append@2138 list.concat@2157 list.find@2176 list.get@2195 list.len@2214 list.prepend@2232 list.range@2251 list.reverse@2271 list.set@2289 list.slice@2309 list.sort@2329
-2347-2944 · math: !=@2351 %@2370 &&@2389 *@2408 +@2427 -@2446 /@2465 <@2484 <=@2503 ==@2522 >@2541 >=@2560 clip@2579 deriv@2599 ema@2617 expr@2636 formula@2654 integ@2672 line@2690 max@2709 mean@2728 median@2747 min@2766 minmax@2785 pid@2805 pow@2827 random@2846 rms@2866 scale@2885 std@2907 ||@2926
-2945-3022 · midi: midi.ports@2949 midiin@2968 midiout@2987 midiparse@2999
-3023-3163 · net: http.request@3027 http.server@3046 mdns.advertise@3066 mdns.browse@3074 mqtt.pub@3087 mqtt.sub@3106 osc.recv@3120 osc.send@3132 ws.client@3145
-3164-3242 · python: lab.ema@3168 lab.sine@3187 lab.stats@3206 py@3225
-3243-3288 · store: float@3247 int@3268
-3289-3344 · structure: clone@3293 inlet@3301 outlet@3319 p@3337
-3345-3388 · time: delay@3349 metro@3370
-3389-3760 · ui: bar@3393 button@3405 chart@3423 display@3441 gauge@3453 histogram@3465 knob@3477 led@3496 logic@3508 menu@3520 message@3539 note@3559 number@3567 plot@3586 radio@3598 scope@3617 slider@3629 table@3648 textedit@3660 textlog@3678 toggle@3690 valve@3710 video@3731 xy@3749
-3761-3879 · wave: wave.concat@3765 wave.dt@3784 wave.info@3803 wave.samples@3825 wave.slice@3843 wave.times@3863
+2062-2145 · io: bang@2066 csv.read@2086 csv.write@2104 loadbang@2116 print@2134
+2146-2358 · list: list.append@2150 list.concat@2169 list.find@2188 list.get@2207 list.len@2226 list.prepend@2244 list.range@2263 list.reverse@2283 list.set@2301 list.slice@2321 list.sort@2341
+2359-2956 · math: !=@2363 %@2382 &&@2401 *@2420 +@2439 -@2458 /@2477 <@2496 <=@2515 ==@2534 >@2553 >=@2572 clip@2591 deriv@2611 ema@2629 expr@2648 formula@2666 integ@2684 line@2702 max@2721 mean@2740 median@2759 min@2778 minmax@2797 pid@2817 pow@2839 random@2858 rms@2878 scale@2897 std@2919 ||@2938
+2957-3034 · midi: midi.ports@2961 midiin@2980 midiout@2999 midiparse@3011
+3035-3175 · net: http.request@3039 http.server@3058 mdns.advertise@3078 mdns.browse@3086 mqtt.pub@3099 mqtt.sub@3118 osc.recv@3132 osc.send@3144 ws.client@3157
+3176-3254 · python: lab.ema@3180 lab.sine@3199 lab.stats@3218 py@3237
+3255-3300 · store: float@3259 int@3280
+3301-3356 · structure: clone@3305 inlet@3313 outlet@3331 p@3349
+3357-3400 · time: delay@3361 metro@3382
+3401-3772 · ui: bar@3405 button@3417 chart@3435 display@3453 gauge@3465 histogram@3477 knob@3489 led@3508 logic@3520 menu@3532 message@3551 note@3571 number@3579 plot@3598 radio@3610 scope@3629 slider@3641 table@3660 textedit@3672 textlog@3690 toggle@3702 valve@3722 video@3743 xy@3761
+3773-3891 · wave: wave.concat@3777 wave.dt@3796 wave.info@3815 wave.samples@3837 wave.slice@3855 wave.times@3875
 
-total: 28 files · 511.4k chars · ≈183k tok
+total: 28 files · 513.4k chars · ≈183k tok

@@ -1,0 +1,43 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "csv.write help",
+    "description": "Appends rows to a CSV file. A list is a row (an array in it gives its values); a dict is a row in the columns of @header (else of the first dict's keys); a list of lists, a list of dicts or a dict of columns (what csv.read gives @as rows, records or dict) is many rows. A new or empty file gets the header first. Each message is on the disk at once. `open path` writes to another file, `clear` empties it, `close` lets it go. Nothing already in a file is lost unless `clear`. @sep , ; or tab; @header names, comma-separated. A relative path is from the engine's folder.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "csv.write",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "float",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        40.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        1,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

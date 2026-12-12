@@ -76,7 +76,7 @@ public:
     QLineEdit *new_attr_name() const noexcept { return new_attr_name_; }
     QLineEdit *new_attr_value() const noexcept { return new_attr_value_; }
     QPushButton *later_button() const noexcept { return later_; }
-    /// The buttons beside the path of a `csv` node: choose its file on either machine, read it
+    /// The buttons beside the path of a `csv.read` node: choose its file on either machine, read it
     /// again (X-48).
     QPushButton *choose_file_button() const noexcept { return choose_file_; }
     QPushButton *read_again_button() const noexcept { return read_again_; }
@@ -112,8 +112,9 @@ private:
     void apply_arg(NodeId id, std::size_t index, const QString &text);
     std::vector<ParamChoices> choices_of(const std::string &type) const;
     void add_attr();
-    /// A field with the file buttons of a `csv` node after it: choose, read again (X-48).
-    QWidget *with_file_buttons(QWidget *parent, QWidget *field, NodeId id, bool edit);
+    /// A field with the file buttons of a `csv.read` node after it: choose, read again (X-48).
+    QWidget *with_file_buttons(QWidget *parent, QWidget *field, NodeId id, bool edit,
+                               bool writes = false);
 
     editor::Editor *ed_;
     editor::Look look_ = editor::Look::dark();
