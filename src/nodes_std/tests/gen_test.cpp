@@ -177,3 +177,41 @@ TEST_CASE("waveform objects", "[wave]")
     const auto got_times = ot.take();
     REQUIRE(*got_times.at(0).get_if<Array>()->get_f64(3) == 1.5);
 }
+
+TEST_CASE("gen: a new frequency in the box does not stop it; @autostart turned on starts it",
+          "[gen]")
+{
+    Harness hh = h();
+    const NodeId g = hh.add("gen.phase 1 @rate 4");
+    auto o = hh.probe(g, 0);
+    hh.bang(g);
+    hh.advance_ms(600); // 0, 0.25, 0.5 at 0, 250, 500 ms
+    REQUIRE(nums(o.take()) == std::vector<double>{0, 0.25, 0.5});
+    REQUIRE(hh.engine.set_args(g, {I(2)}).has_value());
+    hh.advance_ms(500); // on from the same phase, now half a period a sample: 750, 1000 ms
+    REQUIRE(nums(o.take()) == std::vector<double>{0.75, 0.25});
+    hh.send(g, 0, Value::symbol("stop"));
+    REQUIRE(hh.engine.set_args(g, {I(1)}).has_value()); // stopped stays stopped
+    hh.advance_ms(500);
+    REQUIRE(o.take().empty());
+
+    const NodeId s = hh.add("gen.sin 1 @rate 4");
+    auto os = hh.probe(s, 0);
+    REQUIRE(hh.engine.set_attr(s, "autostart", Value::from(true)).has_value());
+    hh.advance_ms(300);
+    REQUIRE(nums(os.take()).size() == 2); // at once, and 250 ms later
+}
+
+TEST_CASE("gen.waveform keeps its table through a recreation", "[gen]")
+{
+    Harness hh = h();
+    const NodeId g = hh.add("gen.waveform @rate 4");
+    auto o = hh.probe(g, 0);
+    hh.send(g, 1, Value::list({F(1), F(2), F(3)}));
+    hh.bang(g);
+    hh.advance_ms(300); // 1, 2
+    REQUIRE(nums(o.take()) == std::vector<double>{1, 2});
+    REQUIRE(hh.engine.set_args(g, {}).has_value());
+    hh.advance_ms(500); // 3, then from the start
+    REQUIRE(nums(o.take()) == std::vector<double>{3, 1});
+}

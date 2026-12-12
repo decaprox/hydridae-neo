@@ -157,8 +157,37 @@ TEST_CASE("metro: @autostart changes in place", "[nodes][time]")
 {
     Harness hh = h();
     const NodeId m = hh.add("metro 10");
+    const auto out = hh.probe(m, 0);
+    hh.advance_ms(20);
     REQUIRE(hh.engine.set_attr(m, "autostart", Value::from(true)).has_value());
+    hh.advance_ms(25); // turned on: it starts at once, not at the next load
+    REQUIRE(out.times_ms() == Times{20.0, 30.0, 40.0});
+    out.take();
     REQUIRE(hh.engine.set_attr(m, "autostart", Value::from(false)).has_value());
+    hh.advance_ms(20); // turned off: it keeps running, as a started metro does
+    REQUIRE(out.times_ms() == Times{50.0, 60.0});
+}
+
+TEST_CASE("metro: a new interval in the box does not stop it", "[nodes][time]")
+{
+    Harness hh = h();
+    const NodeId m = hh.add("metro 100");
+    const auto out = hh.probe(m, 0);
+    hh.bang(m);
+    hh.advance_ms(230); // ticks at 0, 100, 200
+    out.take();
+    REQUIRE(hh.engine.set_args(m, {I(50)}).has_value());
+    hh.advance_ms(100); // the next a new period after the last tick: 250, then 300
+    REQUIRE(out.times_ms() == Times{250.0, 300.0});
+    out.take();
+    REQUIRE(hh.engine.set_args(m, {I(10)}).has_value()); // past due: a tick now, then on
+    hh.advance_ms(15);
+    REQUIRE(out.times_ms() == Times{330.0, 340.0});
+    hh.send(m, 0, Value::symbol("stop"));
+    out.take();
+    REQUIRE(hh.engine.set_args(m, {I(20)}).has_value()); // stopped stays stopped
+    hh.advance_ms(100);
+    REQUIRE(out.values().empty());
 }
 
 TEST_CASE("delay restarts and stops", "[nodes][time]")

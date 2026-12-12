@@ -65,8 +65,50 @@ public:
 
     void on_start(Ctx &ctx) override
     {
-        if (s_.autostart)
+        if (resume_) // recreated while it ran (a new frequency): it goes on
+            resume(ctx, *resume_);
+        else if (s_.autostart)
             start(ctx);
+        resume_.reset();
+    }
+
+    /// What a recreation (a new frequency in the box) must not lose: whether it runs and when it
+    /// last sent, the phase, the place in the table and the table itself.
+    std::optional<Value> save_state() override
+    {
+        std::vector<Value> table;
+        table.reserve(table_.size());
+        for (const double x : table_)
+            table.push_back(Value::from(x));
+        return Value::list({Value::from(timer_ ? static_cast<std::int64_t>(tick_.ns) : -1),
+                            Value::from(p_), Value::from(static_cast<std::int64_t>(k_)),
+                            Value::from(have_last_ ? static_cast<std::int64_t>(last_.ns) : -1),
+                            Value::list(std::move(table))});
+    }
+    void load_state(Ctx &, Value state) override
+    {
+        const auto *l = state.get_if<ListPtr>();
+        if (!l || (*l)->size() != 5)
+            return;
+        const std::vector<Value> &v = **l;
+        const auto i64 = [](const Value &x) {
+            const auto *i = x.get_if<std::int64_t>();
+            return i ? *i : -1;
+        };
+        if (const auto t = i64(v[0]); t >= 0)
+            resume_ = Time{static_cast<std::uint64_t>(t)};
+        if (const auto p = v[1].as_f64())
+            p_ = wrap(*p);
+        if (const auto t = i64(v[3]); t >= 0) {
+            last_ = Time{static_cast<std::uint64_t>(t)};
+            have_last_ = true;
+        }
+        if (const auto *t = v[4].get_if<ListPtr>()) {
+            table_.clear();
+            for (const Value &x : **t)
+                table_.push_back(x.as_f64().value_or(0.0));
+        }
+        k_ = static_cast<std::size_t>(std::max<std::int64_t>(i64(v[2]), 0));
     }
 
     void on_input(Ctx &ctx, std::size_t inlet, Value value) override
@@ -114,13 +156,14 @@ public:
     void on_timer(Ctx &ctx, std::uint64_t) override
     {
         emit_block(ctx);
+        tick_ = next_;
         next_ = next_ + period();
         while (next_ <= ctx.now()) // fell behind: the missed samples are skipped
             next_ = next_ + period();
         timer_ = ctx.schedule_at(next_, 0);
     }
 
-    bool on_attr(Ctx &, std::string_view name, const Value &v) override
+    bool on_attr(Ctx &ctx, std::string_view name, const Value &v) override
     {
         const auto x = v.as_f64();
         if (name == "rate" && x) {
@@ -138,6 +181,8 @@ public:
             s_.block = static_cast<std::size_t>(std::clamp(*x, 0.0, 1e6));
         } else if (name == "autostart") {
             s_.autostart = v.is_truthy();
+            if (s_.autostart && !timer_ && s_.rate > 0) // turned on: it starts now, as on load
+                start(ctx);
         } else if (name == "loop") {
             s_.loop = v.is_truthy();
         } else {
@@ -160,7 +205,22 @@ private:
         stop(ctx);
         last_ = ctx.now();
         emit_block(ctx);
-        next_ = ctx.now() + period();
+        tick_ = ctx.now();
+        next_ = tick_ + period();
+        timer_ = ctx.schedule_at(next_, 0);
+    }
+    /// Goes on from the sample sent at `last`: the next one a period (the new one) after it, or
+    /// now if that is already past. Without a clock (@rate 0) there is nothing to go on with.
+    void resume(Ctx &ctx, Time last)
+    {
+        if (s_.rate <= 0)
+            return;
+        if (last + period() <= ctx.now()) {
+            start(ctx);
+            return;
+        }
+        tick_ = last;
+        next_ = last + period();
         timer_ = ctx.schedule_at(next_, 0);
     }
     void stop(Ctx &ctx)
@@ -251,9 +311,10 @@ private:
     double p_;
     std::vector<double> table_;
     std::size_t k_ = 0;
-    Time next_, last_;
+    Time next_, last_, tick_;
     bool have_last_ = false;
     std::optional<TimerId> timer_;
+    std::optional<Time> resume_;
 };
 
 Settings settings_of(std::span<const Value> args, const Attrs &attrs)

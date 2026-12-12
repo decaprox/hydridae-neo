@@ -50,8 +50,25 @@ public:
 
     void on_start(Ctx &ctx) override
     {
-        if (autostart_)
+        if (resume_) // recreated while it ran (a new interval): it goes on
+            resume(ctx, *resume_);
+        else if (autostart_)
             start(ctx);
+        resume_.reset();
+    }
+
+    /// Whether it runs and when it last ticked, so that a recreation (a new interval in the box)
+    /// does not stop it.
+    std::optional<Value> save_state() override
+    {
+        if (!timer_)
+            return std::nullopt;
+        return Value::from(static_cast<std::int64_t>(tick_.ns));
+    }
+    void load_state(Ctx &, Value state) override
+    {
+        if (const auto *t = state.get_if<std::int64_t>(); t && *t >= 0)
+            resume_ = Time{static_cast<std::uint64_t>(*t)};
     }
 
     void on_input(Ctx &ctx, std::size_t inlet, Value value) override
@@ -75,6 +92,7 @@ public:
     void on_timer(Ctx &ctx, std::uint64_t) override
     {
         ctx.emit(0, Value::bang());
+        tick_ = next_;
         // The next tick is relative to the previous *logical* tick: no drift. If we fell behind by
         // more than a period, the missed ticks are skipped.
         next_ = next_ + period_;
@@ -83,10 +101,12 @@ public:
         timer_ = ctx.schedule_at(next_, 0);
     }
 
-    bool on_attr(Ctx &, std::string_view name, const Value &value) override
+    bool on_attr(Ctx &ctx, std::string_view name, const Value &value) override
     {
         if (name == "autostart") {
             autostart_ = value.is_truthy();
+            if (autostart_ && !timer_) // turned on: it starts now, as it would on load
+                start(ctx);
             return true;
         }
         return false;
@@ -97,7 +117,20 @@ private:
     {
         stop(ctx);
         ctx.emit(0, Value::bang());
-        next_ = ctx.now() + period_;
+        tick_ = ctx.now();
+        next_ = tick_ + period_;
+        timer_ = ctx.schedule_at(next_, 0);
+    }
+    /// Goes on from the tick at `last`: the next one a period (the new one) after it, or now if
+    /// that is already past.
+    void resume(Ctx &ctx, Time last)
+    {
+        if (last + period_ <= ctx.now()) {
+            start(ctx);
+            return;
+        }
+        tick_ = last;
+        next_ = last + period_;
         timer_ = ctx.schedule_at(next_, 0);
     }
     void stop(Ctx &ctx)
@@ -110,8 +143,9 @@ private:
 
     nanoseconds period_;
     bool autostart_;
-    Time next_;
+    Time next_, tick_;
     std::optional<TimerId> timer_;
+    std::optional<Time> resume_;
 };
 
 class Delay final : public Node
