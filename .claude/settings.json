@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(cmake --preset *)",
+      "Bash(cmake --build *)",
+      "Bash(ctest *)",
+      "Bash(make build)",
+      "Bash(make test)",
+      "Bash(make check)",
+      "Bash(make core-only)",
+      "Bash(make fmt)",
+      "Bash(make fmt-check)",
+      "Bash(make docs)",
+      "Bash(make docs-index)",
+      "Bash(make docs-index-check)",
+      "Bash(build/dev/bin/hyd check *)",
+      "Bash(build/dev/bin/hyd trace *)",
+      "Bash(build/dev/bin/hyd list-nodes *)"
+    ]
+  }
+}
