@@ -21,8 +21,8 @@ struct Rgba
 
 enum class Theme { Dark, Light };
 
-// The three widths of a line (M13-00 §4.12.1): the role of a line is told by its width. Screen
-// pixels, whatever the zoom is.
+// The three widths of a line (editor-style §4.12.1): the role of a line is told by its width.
+// Screen pixels, whatever the zoom is.
 inline constexpr float line_thin = 1.0f;   // grid, dimension and guide lines, hairlines, fields
 inline constexpr float line_normal = 1.4f; // wires, chart series, ports, icons, hops
 inline constexpr float line_heavy = 2.2f;  // outlines of nodes and widgets, axes, rules

@@ -1,7 +1,7 @@
-// The drawing language of the editor (M13-00 §4.12): the primitives every view paints with. Three
-// widths of line (`editor::line_thin/normal/heavy`, screen pixels), dimension lines instead of
-// selection frames, trays and tables instead of boxes, hatching around the panel sheet, hops where
-// wires cross. No dashes, no shadows.
+// The drawing language of the editor (editor-style §4.12): the primitives every view paints with.
+// Three widths of line (`editor::line_thin/normal/heavy`, screen pixels), dimension lines instead
+// of selection frames, trays and tables instead of boxes, hatching around the panel sheet, hops
+// where wires cross. No dashes, no shadows.
 #pragma once
 
 #include <vector>

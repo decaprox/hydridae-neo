@@ -88,10 +88,10 @@ std::expected<void, QString> write_local_file(const QString &path,
 /// patch, else the engine's root (absolute when the engine has said where it is).
 QString engine_upload_dir(const client::Session &s);
 
-/// The `csv.read` node's file (the inspector's … beside the path): chosen on either machine; a file of
-/// this one is copied to the engine's first (beside the patch). The node reads it at once and its
-/// box keeps the path. The `csv.read` node reads the file of the engine's machine at `path` and its box
-/// keeps it.
+/// The `csv.read` node's file (the inspector's … beside the path): chosen on either machine; a file
+/// of this one is copied to the engine's first (beside the patch). The node reads it at once and
+/// its box keeps the path. The `csv.read` node reads the file of the engine's machine at `path` and
+/// its box keeps it.
 void set_csv_file(client::Session &s, const protocol::NodeView &n, const QString &path);
 void choose_csv_file(QWidget *parent, client::Session &s, const editor::Look &look,
                      const protocol::NodeView &n);

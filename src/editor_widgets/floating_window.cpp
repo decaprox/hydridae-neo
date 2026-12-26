@@ -301,7 +301,7 @@ void FloatingWindow::paintEvent(QPaintEvent *)
     QPainter p(this);
     const int th = title_height();
     // a window is a table: a heavy rule on top and at the bottom, a hairline under the title, no
-    // sides and no shadow (M13-00 §4.12.2)
+    // sides and no shadow (editor-style §4.12.2)
     p.fillRect(rect(), qc(look_.panel));
     draw_table_rules(p, rect(), look_);
     if (!folded()) {

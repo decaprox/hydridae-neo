@@ -1,0 +1,142 @@
+id	patch	until_ms	script	category	notes
+examples/abstraction	examples/abstraction.hyp	3000	-	-	ok
+examples/analysis	examples/analysis.hyp	3000	-	-	ok
+examples/camera	examples/camera.hyp	3000	-	-	excluded: real-time frame source (gst-launch)
+examples/esp32	examples/esp32.hyp	3000	-	-	excluded: environment-dependent (mdns.advertise mdns.browse osc.recv osc.send)
+examples/hello	examples/hello.hyp	3000	-	-	ok
+examples/language	examples/language.hyp	3000	-	-	ok
+examples/logic	examples/logic.hyp	3000	-	-	excluded: environment-dependent (sigrok.capture)
+examples/multimeter	examples/multimeter.hyp	3000	-	-	excluded: environment-dependent (ow18b)
+examples/panel	examples/panel.hyp	3000	-	-	ok
+examples/python	examples/python.hyp	3000	-	-	needs-python
+help/-	examples/help/-.hyp	1000	tests/golden/help/-.script	math	ok
+help/__	examples/help/__.hyp	1000	tests/golden/help/__.script	math	ok
+help/array.deriv	examples/help/array.deriv.hyp	1000	tests/golden/help/array.deriv.script	array	ok
+help/array.fft	examples/help/array.fft.hyp	1000	tests/golden/help/array.fft.script	array	ok
+help/array.from	examples/help/array.from.hyp	1000	tests/golden/help/array.from.script	array	ok
+help/array.get	examples/help/array.get.hyp	1000	tests/golden/help/array.get.script	array	ok
+help/array.integ	examples/help/array.integ.hyp	1000	tests/golden/help/array.integ.script	array	ok
+help/array.len	examples/help/array.len.hyp	1000	tests/golden/help/array.len.script	array	ok
+help/array.peaks	examples/help/array.peaks.hyp	1000	tests/golden/help/array.peaks.script	array	ok
+help/array.resample	examples/help/array.resample.hyp	1000	tests/golden/help/array.resample.script	array	ok
+help/array.slice	examples/help/array.slice.hyp	1000	tests/golden/help/array.slice.script	array	ok
+help/array.stats	examples/help/array.stats.hyp	1000	tests/golden/help/array.stats.script	array	ok
+help/array.tolist	examples/help/array.tolist.hyp	1000	tests/golden/help/array.tolist.script	array	ok
+help/bang	examples/help/bang.hyp	1000	tests/golden/help/bang.script	io	ok
+help/bar	examples/help/bar.hyp	1000	tests/golden/help/bar.script	ui	ok
+help/ble.scan	examples/help/ble.scan.hyp	1000	-	device	excluded: environment-dependent (ble.scan)
+help/button	examples/help/button.hyp	1000	tests/golden/help/button.script	ui	ok
+help/camera	examples/help/camera.hyp	1000	-	cv	excluded: real-time frame source (gst-launch)
+help/case	examples/help/case.hyp	1000	tests/golden/help/case.script	flow	ok
+help/change	examples/help/change.hyp	1000	tests/golden/help/change.script	flow	ok
+help/chart	tests/golden/help/chart.hyp	1000	tests/golden/help/chart.script	ui	ok
+help/clip	examples/help/clip.hyp	1000	tests/golden/help/clip.script	math	ok
+help/collect	examples/help/collect.hyp	1000	tests/golden/help/collect.script	array	ok
+help/counter	examples/help/counter.hyp	1000	tests/golden/help/counter.script	flow	ok
+help/cv.blur	examples/help/cv.blur.hyp	1000	-	cv	excluded: environment-dependent (cv.blur)
+help/cv.crop	examples/help/cv.crop.hyp	1000	-	cv	excluded: environment-dependent (cv.crop)
+help/cv.diff	examples/help/cv.diff.hyp	1000	-	cv	excluded: environment-dependent (cv.diff)
+help/cv.draw	examples/help/cv.draw.hyp	1000	-	cv	excluded: environment-dependent (cv.draw)
+help/cv.edges	examples/help/cv.edges.hyp	1000	-	cv	excluded: environment-dependent (cv.edges)
+help/cv.gray	examples/help/cv.gray.hyp	1000	-	cv	excluded: environment-dependent (cv.gray)
+help/cv.resize	examples/help/cv.resize.hyp	1000	-	cv	excluded: environment-dependent (cv.resize)
+help/cv.stats	examples/help/cv.stats.hyp	1000	-	cv	excluded: environment-dependent (cv.stats)
+help/cv.threshold	examples/help/cv.threshold.hyp	1000	-	cv	excluded: environment-dependent (cv.threshold)
+help/delay	examples/help/delay.hyp	1000	tests/golden/help/delay.script	time	ok
+help/deriv	examples/help/deriv.hyp	1000	tests/golden/help/deriv.script	math	ok
+help/display	examples/help/display.hyp	1000	tests/golden/help/display.script	ui	ok
+help/ema	examples/help/ema.hyp	1000	tests/golden/help/ema.script	math	ok
+help/expr	examples/help/expr.hyp	1000	tests/golden/help/expr.script	math	ok
+help/float	examples/help/float.hyp	1000	tests/golden/help/float.script	store	ok
+help/for	examples/help/for.hyp	1000	tests/golden/help/for.script	flow	ok
+help/formula	examples/help/formula.hyp	1000	tests/golden/help/formula.script	math	ok
+help/gate	examples/help/gate.hyp	1000	tests/golden/help/gate.script	flow	ok
+help/gauge	examples/help/gauge.hyp	1000	tests/golden/help/gauge.script	ui	ok
+help/get	examples/help/get.hyp	1000	tests/golden/help/get.script	flow	ok
+help/gpio.in	examples/help/gpio.in.hyp	1000	-	device	excluded: environment-dependent (gpio.in)
+help/gpio.lines	examples/help/gpio.lines.hyp	1000	-	device	excluded: environment-dependent (gpio.lines)
+help/gpio.out	examples/help/gpio.out.hyp	1000	-	device	excluded: environment-dependent (gpio.out)
+help/histogram	examples/help/histogram.hyp	1000	tests/golden/help/histogram.script	ui	ok
+help/http.request	examples/help/http.request.hyp	1000	-	net	excluded: environment-dependent (http.request)
+help/http.server	examples/help/http.server.hyp	1000	-	net	excluded: environment-dependent (http.server)
+help/image.record	examples/help/image.record.hyp	1000	-	cv	excluded: environment-dependent (image.record)
+help/image.save	examples/help/image.save.hyp	1000	-	cv	excluded: environment-dependent (image.save)
+help/inlet	examples/help/inlet.hyp	1000	tests/golden/help/inlet.script	structure	ok
+help/int	examples/help/int.hyp	1000	tests/golden/help/int.script	store	ok
+help/integ	examples/help/integ.hyp	1000	tests/golden/help/integ.script	math	ok
+help/iter	examples/help/iter.hyp	1000	tests/golden/help/iter.script	flow	ok
+help/join	examples/help/join.hyp	1000	tests/golden/help/join.script	flow	ok
+help/knob	examples/help/knob.hyp	1000	tests/golden/help/knob.script	ui	ok
+help/lab.ema	examples/help/lab.ema.hyp	1000	tests/golden/help/lab.ema.script	python	needs-python
+help/lab.sine	examples/help/lab.sine.hyp	1000	tests/golden/help/lab.sine.script	python	needs-python
+help/lab.stats	examples/help/lab.stats.hyp	1000	tests/golden/help/lab.stats.script	python	needs-python
+help/led	examples/help/led.hyp	1000	tests/golden/help/led.script	ui	ok
+help/line	examples/help/line.hyp	1000	tests/golden/help/line.script	math	ok
+help/loadbang	examples/help/loadbang.hyp	1000	tests/golden/help/loadbang.script	io	ok
+help/logic	examples/help/logic.hyp	1000	tests/golden/help/logic.script	ui	ok
+help/max	examples/help/max.hyp	1000	tests/golden/help/max.script	math	ok
+help/mdns.advertise	examples/help/mdns.advertise.hyp	1000	-	net	excluded: environment-dependent (mdns.advertise)
+help/mdns.browse	examples/help/mdns.browse.hyp	1000	-	net	excluded: environment-dependent (mdns.browse)
+help/mean	examples/help/mean.hyp	1000	tests/golden/help/mean.script	math	ok
+help/median	examples/help/median.hyp	1000	tests/golden/help/median.script	math	ok
+help/menu	examples/help/menu.hyp	1000	tests/golden/help/menu.script	ui	ok
+help/metro	examples/help/metro.hyp	1000	tests/golden/help/metro.script	time	ok
+help/midi.ports	examples/help/midi.ports.hyp	1000	-	midi	excluded: environment-dependent (midi.ports)
+help/midiin	examples/help/midiin.hyp	1000	-	midi	excluded: environment-dependent (midiin)
+help/midiout	examples/help/midiout.hyp	1000	-	midi	excluded: environment-dependent (midiout)
+help/midiparse	examples/help/midiparse.hyp	1000	-	midi	excluded: environment-dependent (midiparse)
+help/min	examples/help/min.hyp	1000	tests/golden/help/min.script	math	ok
+help/minmax	examples/help/minmax.hyp	1000	tests/golden/help/minmax.script	math	ok
+help/mqtt.pub	examples/help/mqtt.pub.hyp	1000	-	net	excluded: environment-dependent (mqtt.pub)
+help/mqtt.sub	examples/help/mqtt.sub.hyp	1000	-	net	excluded: environment-dependent (mqtt.sub)
+help/number	examples/help/number.hyp	1000	tests/golden/help/number.script	ui	ok
+help/op_and_and	examples/help/op_and_and.hyp	1000	tests/golden/help/op_and_and.script	math	ok
+help/op_eq_eq	examples/help/op_eq_eq.hyp	1000	tests/golden/help/op_eq_eq.script	math	ok
+help/op_gt	examples/help/op_gt.hyp	1000	tests/golden/help/op_gt.script	math	ok
+help/op_gt_eq	examples/help/op_gt_eq.hyp	1000	tests/golden/help/op_gt_eq.script	math	ok
+help/op_lt	examples/help/op_lt.hyp	1000	tests/golden/help/op_lt.script	math	ok
+help/op_lt_eq	examples/help/op_lt_eq.hyp	1000	tests/golden/help/op_lt_eq.script	math	ok
+help/op_mod	examples/help/op_mod.hyp	1000	tests/golden/help/op_mod.script	math	ok
+help/op_not_eq	examples/help/op_not_eq.hyp	1000	tests/golden/help/op_not_eq.script	math	ok
+help/op_or_or	examples/help/op_or_or.hyp	1000	tests/golden/help/op_or_or.script	math	ok
+help/op_plus	examples/help/op_plus.hyp	1000	tests/golden/help/op_plus.script	math	ok
+help/op_times	examples/help/op_times.hyp	1000	tests/golden/help/op_times.script	math	ok
+help/osc.recv	examples/help/osc.recv.hyp	1000	-	osc	excluded: environment-dependent (osc.recv)
+help/osc.send	examples/help/osc.send.hyp	1000	-	osc	excluded: environment-dependent (osc.send)
+help/outlet	examples/help/outlet.hyp	1000	tests/golden/help/outlet.script	structure	ok
+help/ow18b	examples/help/ow18b.hyp	1000	-	device	excluded: environment-dependent (ow18b)
+help/p	examples/help/p.hyp	1000	-	structure	ok
+help/pack	examples/help/pack.hyp	1000	tests/golden/help/pack.script	flow	ok
+help/pid	examples/help/pid.hyp	1000	tests/golden/help/pid.script	math	ok
+help/plot	examples/help/plot.hyp	1000	tests/golden/help/plot.script	ui	ok
+help/pow	examples/help/pow.hyp	1000	tests/golden/help/pow.script	math	ok
+help/print	examples/help/print.hyp	1000	tests/golden/help/print.script	io	ok
+help/py	examples/help/py.hyp	1000	tests/golden/help/py.script	python	needs-python
+help/radio	examples/help/radio.hyp	1000	tests/golden/help/radio.script	ui	ok
+help/random	examples/help/random.hyp	1000	tests/golden/help/random.script	math	ok
+help/receive	examples/help/receive.hyp	1000	tests/golden/help/receive.script	flow	ok
+help/ring	examples/help/ring.hyp	1000	tests/golden/help/ring.script	array	ok
+help/rms	examples/help/rms.hyp	1000	tests/golden/help/rms.script	math	ok
+help/route	examples/help/route.hyp	1000	tests/golden/help/route.script	flow	ok
+help/scale	examples/help/scale.hyp	1000	tests/golden/help/scale.script	math	ok
+help/select	examples/help/select.hyp	1000	tests/golden/help/select.script	flow	ok
+help/send	examples/help/send.hyp	1000	tests/golden/help/send.script	flow	ok
+help/serial	examples/help/serial.hyp	1000	-	device	excluded: environment-dependent (serial)
+help/serial.ports	examples/help/serial.ports.hyp	1000	-	device	excluded: environment-dependent (serial.ports)
+help/sigrok.capture	examples/help/sigrok.capture.hyp	1000	-	device	excluded: environment-dependent (sigrok.capture)
+help/sigrok.scan	examples/help/sigrok.scan.hyp	1000	-	device	excluded: environment-dependent (sigrok.scan)
+help/slider	examples/help/slider.hyp	1000	tests/golden/help/slider.script	ui	ok
+help/std	examples/help/std.hyp	1000	tests/golden/help/std.script	math	ok
+help/table	examples/help/table.hyp	1000	tests/golden/help/table.script	ui	ok
+help/textedit	examples/help/textedit.hyp	1000	tests/golden/help/textedit.script	ui	ok
+help/textlog	examples/help/textlog.hyp	1000	tests/golden/help/textlog.script	ui	ok
+help/toggle	examples/help/toggle.hyp	1000	tests/golden/help/toggle.script	ui	ok
+help/trigger	examples/help/trigger.hyp	1000	tests/golden/help/trigger.script	flow	ok
+help/unpack	examples/help/unpack.hyp	1000	tests/golden/help/unpack.script	flow	ok
+help/uzi	examples/help/uzi.hyp	1000	tests/golden/help/uzi.script	flow	ok
+help/value	examples/help/value.hyp	1000	tests/golden/help/value.script	flow	ok
+help/video	examples/help/video.hyp	1000	-	ui	ok
+help/waveform	examples/help/waveform.hyp	1000	tests/golden/help/waveform.script	array	ok
+help/while	examples/help/while.hyp	1000	tests/golden/help/while.script	flow	ok
+help/ws.client	examples/help/ws.client.hyp	1000	-	net	excluded: environment-dependent (ws.client)
+help/xy	examples/help/xy.hyp	1000	tests/golden/help/xy.script	ui	ok

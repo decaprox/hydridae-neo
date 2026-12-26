@@ -8,8 +8,8 @@
 //   - the name of the engine's host, dim, in the top right corner,
 //   - the log, a dim watermark in the bottom right corner,
 //   - the floating windows (Palette, Inspector, Log window: floating_window.hpp), kept inside it.
-// They are drawn as trays and tables (M13-00 §4.12), without frames or shadows. Pictures follow
-// `docs/work/M13-assets` (D1, D2, N1, N6).
+// They are drawn as trays and tables (editor-style §4.12), without frames or shadows. Pictures
+// follow `docs/internals/editor-style` (D1, D2, N1, N6).
 #pragma once
 
 #include <QPixmap>

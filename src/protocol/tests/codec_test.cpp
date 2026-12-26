@@ -1,4 +1,4 @@
-// The postcard codec against the reference vectors (docs/qt-rewrite/vectors/protocol-v5.txt,
+// The postcard codec against the reference vectors (tests/vectors/protocol-v5.txt,
 // produced by the Rust code), plus the tests of rust:crates/hy-protocol: round trips, diff/apply,
 // garbage. A decoder that must not crash is also fed every prefix and random bytes.
 #include <cstdint>
@@ -91,7 +91,7 @@ Snapshot demo_snapshot()
 }
 
 /// Every vector with the message it is the encoding of (the generator is
-/// docs/qt-rewrite/vectors/gen/src/main.rs).
+/// tests/vectors/gen/src/main.rs).
 std::map<std::string, ClientMsg> client_messages()
 {
     using namespace req;

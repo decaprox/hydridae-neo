@@ -1,13 +1,14 @@
 # path<TAB>summary (Russian); files without an entry fall back to their H1 title
-qt-rewrite/README.md	Спецификация переписывания на C++/Qt: решения D1–D14, публичные контракты, объём, глоссарий
-qt-rewrite/01-architecture.md	Модули, потоки, зависимости, Qt и лицензии, сборка, стиль, CI, нефункциональные требования
-qt-rewrite/02-core.md	Value, Symbol, граф, формат патча .hyp (побайтно), текст бокса, подпатчи
-qt-rewrite/03-engine.md	Планировщик, каскад, Node/Ctx, живые правки, подпатчи, библиотеки, CLI hyd
-qt-rewrite/04-protocol-server.md	Протокол v5 (postcard), каталог сообщений, hub, сервер, клиентская сессия
-qt-rewrite/05-nodes.md	Стандартные узлы: карта Rust→C++, нормативные подробности, expr, состояние виджетов
-qt-rewrite/06-editor.md	Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
-qt-rewrite/07-python-plugins-devices.md	Python, плагины (C ABI), устройства, камеры и CV
-qt-rewrite/08-testing-conformance.md	Тесты, оракул, золотые трассы, санитайзеры, критерии приёмки (DoD)
-qt-rewrite/09-roadmap.md	Этапы M0–M11 с критериями выхода, реестр отличий от Rust, риски, открытые вопросы, оценка
-qt-rewrite/golden/README.md	Золотые трассы: состав, генерация, check.sh, правила изменения эталона
-nodes.md	Справка по 136 узлам (генерируется hyd docs; не править, целиком не читать)
+internals/README.md	Карта глав, публичные контракты, глоссарий, метки X/D/M в коде
+internals/01-architecture.md	Модули, потоки, зависимости, Qt и лицензии, сборка, стиль, CI, нефункциональные требования
+internals/02-core.md	Value, Symbol, граф, формат патча .hyp (побайтно), текст бокса, подпатчи
+internals/03-engine.md	Планировщик, каскад, Node/Ctx, живые правки, подпатчи, библиотеки, CLI hyd
+internals/04-protocol-server.md	Протокол v5 (postcard), каталог сообщений, hub, сервер, клиентская сессия
+internals/05-nodes.md	Стандартные узлы: карта файлов, тонкости поведения, expr, состояние виджетов
+internals/06-editor.md	Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
+internals/07-python-plugins-devices.md	Python, плагины (C ABI), устройства, камеры и CV
+internals/08-testing-conformance.md	Тесты, hyd trace и золотые трассы, производительность, когда изменение готово
+internals/09-changes.md	Реестр решений X-nn
+nodes.md	Справка по всем узлам (генерируется; целиком не читать)
+internals/editor-style.md	Внешний вид редактора: темы, токены, толщины, окна, размерные линии, заметки
+TODO.md	Не сделано и не проверено

@@ -80,8 +80,8 @@ if(BUILD_TESTING)
     add_test(NAME hyd.golden
       COMMAND ${CMAKE_COMMAND} -E env "HYD=$<TARGET_FILE:hyd>" "SKIP=${_hyd_golden_skip}"
               "SKIP_IDS=${_hyd_golden_skip_ids}"
-              "LIST=${CMAKE_SOURCE_DIR}/docs/qt-rewrite/golden/passing-cpp.txt"
-              ${HY_BASH} ${CMAKE_SOURCE_DIR}/docs/qt-rewrite/golden/check.sh
+              "LIST=${CMAKE_SOURCE_DIR}/tests/golden/passing-cpp.txt"
+              ${HY_BASH} ${CMAKE_SOURCE_DIR}/tests/golden/check.sh
       WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(hyd.golden PROPERTIES LABELS "core;conformance")
   endif()

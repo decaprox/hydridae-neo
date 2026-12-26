@@ -8,7 +8,7 @@ hy_add_test(io_net NAME dns SOURCES tests/dns_test.cpp LABELS devices)
 hy_add_test(io_net NAME mdns SOURCES tests/mdns_test.cpp LABELS devices) # Qt: no TSan labels (STATUS, M0-02)
 hy_add_test(io_net NAME http SOURCES tests/net_test.cpp LABELS devices) # Qt: no TSan labels (STATUS, M0-02)
 
-# The acceptance of M9 with the ESP32 firmware's own OSC code (09 §2): built without our warnings,
+# A check with the ESP32 firmware's own OSC code: built without our warnings,
 # the firmware keeps its upstream style (Makefile `firmware-test` checks it as is).
 if(TARGET hy_io_osc)
   add_library(hy_esp32_osc OBJECT ${CMAKE_SOURCE_DIR}/firmware/esp32/HydridaeLink/src/OscMessage.cpp)

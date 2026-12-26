@@ -1,4 +1,4 @@
-// Acceptance of M9 (09 §2): examples/esp32.hyp on loopback with a fake ESP32 that speaks through
+// ESP32 end to end: examples/esp32.hyp on loopback with a fake ESP32 that speaks through
 // the firmware's own OSC code (firmware/esp32/HydridaeLink/src/OscMessage.cpp): sensor messages
 // reach the chart and the display, the ESP32 is found via mDNS and the LED toggle reaches it.
 #include <arpa/inet.h>

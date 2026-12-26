@@ -10,7 +10,7 @@ hy_add_test(core NAME symbol SOURCES tests/symbol_test.cpp LABELS core)
 hy_add_test(core NAME value SOURCES tests/value_test.cpp LABELS core)
 hy_add_test(core NAME number_format SOURCES tests/number_format_test.cpp LABELS core)
 target_compile_definitions(hy_core_number_format PRIVATE
-  HY_VECTORS_DIR="${CMAKE_SOURCE_DIR}/docs/qt-rewrite/vectors")
+  HY_VECTORS_DIR="${CMAKE_SOURCE_DIR}/tests/vectors")
 hy_add_test(core NAME json SOURCES tests/json_test.cpp LABELS core)
 hy_add_test(core NAME ports SOURCES tests/ports_test.cpp LABELS core)
 hy_add_test(core NAME text SOURCES tests/text_test.cpp LABELS core)

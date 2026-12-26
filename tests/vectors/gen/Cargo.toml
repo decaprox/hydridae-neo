@@ -1,0 +1,18 @@
+# Чем получены эталонные векторы: Rust-код прежней реализации. Собирается только внутри её дерева;
+# здесь — справка. Векторы не перегенерируются: формат протокола v5 и чисел заморожен.
+#   cargo run -q --bin vectors      > ../protocol-v5.txt     # postcard-кодирование сообщений протокола v5
+#   cargo run -q --bin num       > ../number-format.txt   # форматирование чисел (часть 1)
+#   cargo run -q --bin num2      >> ../number-format.txt  # форматирование f32 на границах (часть 2)
+[package]
+name = "vectors"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+hy-core = { path = "../../../../crates/hy-core" }
+hy-protocol = { path = "../../../../crates/hy-protocol" }
+postcard = { version = "1", features = ["use-std"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"

@@ -1,4 +1,4 @@
-// Runs every row of docs/qt-rewrite/vectors/number-format.txt (02-core §3).
+// Runs every row of tests/vectors/number-format.txt (02-core §3).
 #include <charconv>
 #include <cmath>
 #include <fstream>

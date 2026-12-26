@@ -69,7 +69,7 @@ TARGET_ONLY = {
         "spec": "08 §7",
         "what": "PatchView::paintEvent on 500 nodes / 800 connections, ms per frame",
         "reason": (
-            "The Rust editor is iced (ADR-0008): there is no PatchView and no paintEvent, its "
+            "The Rust editor is iced: there is no PatchView and no paintEvent, its "
             "canvas needs a window and a GPU or the software renderer, and a number taken there "
             "would not be comparable with a Qt paint. The target comes from 01 §10."
         ),

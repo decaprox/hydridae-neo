@@ -32,8 +32,8 @@ void set_data(Look &l, const Hues &h)
 
 } // namespace
 
-// The table of M13-00 §4.11 (see docs/work/M13-assets/T1-tokens.png): a near-black theme and a
-// light-grey one with white windows.
+// The table of editor-style §4.11 (see docs/internals/editor-style/T1-tokens.png): a near-black
+// theme and a light-grey one with white windows.
 Look Look::dark()
 {
     Look l;

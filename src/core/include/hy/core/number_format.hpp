@@ -1,5 +1,5 @@
 // The four number formatters of 02-core §3. They are different on purpose: do not merge them.
-// Normative table: docs/qt-rewrite/vectors/number-format.txt.
+// Normative table: tests/vectors/number-format.txt.
 #pragma once
 
 #include <optional>

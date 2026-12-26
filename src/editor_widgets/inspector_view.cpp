@@ -170,7 +170,7 @@ private:
     bool filled_;
 };
 
-/// The font of a field that holds a value or the name of an object (M13-00 §4.12.3).
+/// The font of a field that holds a value or the name of an object (editor-style §4.12.3).
 QFont value_font()
 {
     QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -325,7 +325,7 @@ void InspectorView::build()
         caption_ = QStringLiteral("connection");
         const auto [from, to] = *ed_->selected_connection;
         lay->addWidget(section(body_, QStringLiteral("connection")));
-        // the ends by their names: the inspector shows no node numbers (M13-00 §4.6)
+        // the ends by their names: the inspector shows no node numbers (editor-style §4.6)
         const auto end = [&snap](const PortRef &ref) {
             const NodeView *m = snap.node(ref.node);
             return QStringLiteral("%1:%2").arg(m ? q(m->ty) : QStringLiteral("?")).arg(ref.port);

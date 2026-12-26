@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SPEC = HERE.parents[1] / "docs" / "qt-rewrite" / "08-testing-conformance.md"
+SPEC = HERE.parents[1] / "docs" / "internals" / "08-testing-conformance.md"
 ORACLE_COMMIT = "485399e"
 MACHINE_KEYS = ("hostname", "cpu", "logical_cpus", "ram_gib", "os", "kernel", "cpu_governor", "cpu_sets")
 
@@ -28,7 +28,7 @@ def spec_benchmarks(spec=SPEC):
     """Names in the table of 08 §7."""
     text = spec.read_text(encoding="utf-8")
     start = text.index("## 7. Производительность")
-    end = text.index("\n## 8.", start)
+    end = text.index("\n## ", start)
     return re.findall(r"^\| `(bench_\w+)` \|", text[start:end], flags=re.M)
 
 

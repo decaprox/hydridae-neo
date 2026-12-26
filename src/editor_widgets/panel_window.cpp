@@ -249,7 +249,8 @@ void PanelView::fit_notes()
 }
 
 namespace {
-/// A side marker of a selected note and the distances of its dimensions (M13-00 §4.9, §4.12.4).
+/// A side marker of a selected note and the distances of its dimensions (editor-style §4.9,
+/// §4.12.4).
 constexpr double marker_side = 7;
 constexpr float note_beside = 26;    // the height keeps clear of the side marker
 constexpr float below_note_bar = 50; // the width goes under the bar when the bar is under

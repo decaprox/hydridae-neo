@@ -20,12 +20,12 @@
 namespace hy::editor_widgets {
 
 /// Draws the widget `n` into `rect`. `state` is the engine's value for it (nullptr: none yet);
-/// `zoom` scales the text (lines keep the widths of the drawing, M13-00 §4.12.1); `flash` (0..1)
-/// lights a button that has just fired (see `FlashTracker`). A selected widget looks the same: its
-/// dimensions are drawn by the view. `video` (a `video` widget only): the local zoom and pan, the
-/// pointer of the pixel inspector and the ROI being drawn (nullptr: the whole frame, nothing else).
-/// `locked`: the patch is in run mode (a `note` then has no frame and no fill, only its text; in
-/// edit mode a dashed frame shows where it is).
+/// `zoom` scales the text (lines keep the widths of the drawing, editor-style §4.12.1); `flash`
+/// (0..1) lights a button that has just fired (see `FlashTracker`). A selected widget looks the
+/// same: its dimensions are drawn by the view. `video` (a `video` widget only): the local zoom and
+/// pan, the pointer of the pixel inspector and the ROI being drawn (nullptr: the whole frame,
+/// nothing else). `locked`: the patch is in run mode (a `note` then has no frame and no fill, only
+/// its text; in edit mode a dashed frame shows where it is).
 void draw_widget(QPainter &p, const protocol::NodeView &n, const QRectF &rect, const Value *state,
                  const editor::Look &look, double zoom, double flash = 0,
                  const editor::VideoOverlay *video = nullptr, bool locked = false);
@@ -52,7 +52,7 @@ inline constexpr double note_px = 12;
 /// The pixel size of a block of heading `level` (0: a paragraph) over a text of `base` pixels:
 /// 12 / 16 / 24 / 36 at the size of a note.
 double note_heading_px(int level, double base);
-/// The font of a note: monospace, as the text of the nodes (M13-00 §4.9).
+/// The font of a note: monospace, as the text of the nodes (editor-style §4.9).
 QFont note_font(double px);
 /// Gives the headings of a note the sizes of the four steps, whatever Markdown made of them.
 void style_note_headings(QTextDocument &doc, double base);

@@ -20,8 +20,8 @@ OUT = DOCS / "INDEX.md"
 HEADER = TOOLS / "index_header.md"
 SUMMARIES = TOOLS / "index_summaries.tsv"
 
-SKIP_DIRS = {"work", "tools"}   # task cards and tooling are not indexed
-SKIP_FILES = {"STATUS.md", "CLAUDE.md"}  # top-level files that change often
+SKIP_DIRS = {"tools"}  # tooling is not indexed
+SKIP_FILES = {"CLAUDE.md"}
 SECTION_MIN_CHARS = 6000        # smaller files get a single line, no sections
 COMPACT_MIN_H3 = 60             # reference-style files: "name@line" lists
 CHARS_PER_TOKEN = 2.8           # rough figure for Russian text mixed with code
@@ -95,7 +95,7 @@ def collect_files():
 
     def key(rel):
         parts = rel.parts
-        return (parts[0] != "qt-rewrite", len(parts) > 2,
+        return (parts[0] != "internals", len(parts) > 2,
                 rel.name != "README.md", rel.as_posix())
 
     return sorted(files, key=key)

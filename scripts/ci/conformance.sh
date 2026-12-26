@@ -18,7 +18,7 @@ cd "$(dirname "$0")/../.."
 # shellcheck source=scripts/ci/lib.sh
 source scripts/ci/lib.sh
 
-golden=docs/qt-rewrite/golden
+golden=tests/golden
 preset="${PRESET:-release}"
 
 echo "== corpus: $golden"

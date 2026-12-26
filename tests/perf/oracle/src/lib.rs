@@ -1,4 +1,4 @@
-//! Benchmarks of the Rust oracle (docs/qt-rewrite/08-testing-conformance.md §7).
+//! Benchmarks of the Rust oracle (docs/internals/08-testing-conformance.md §7).
 //!
 //! Every benchmark returns one JSON object: `{ "metrics": { name: { value, unit, better, ... } },
 //! ... }`. `value` is the median of several samples; `samples` lists them all. The names of the

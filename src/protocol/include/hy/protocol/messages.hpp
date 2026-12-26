@@ -287,8 +287,8 @@ struct DeletePreset
 };
 
 // X-48, an extension like X-27: the files of the engine's machine for the editor's file tools
-// (a CSV for `csv.read`, a chart's data saved there, copies between the machines). editor; a path as
-// in `ListDir` (absolute, or from the root). At most `max_file_bytes`.
+// (a CSV for `csv.read`, a chart's data saved there, copies between the machines). editor; a path
+// as in `ListDir` (absolute, or from the root). At most `max_file_bytes`.
 inline constexpr std::size_t max_file_bytes = std::size_t{32} << 20;
 /// The bytes of a file (`res::FileData`).
 struct ReadFile

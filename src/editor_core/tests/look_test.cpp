@@ -1,5 +1,5 @@
-// The two themes of the editor (M12-00 §4.11): the table of tokens, the contrast of text and data,
-// no blue or teal, and nothing coloured but data.
+// The two themes of the editor (editor-style §4.11): the table of tokens, the contrast of text and
+// data, no blue or teal, and nothing coloured but data.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -199,7 +199,7 @@ TEST_CASE("text and data are readable on the canvas and on a window (>= 4.5:1)",
 
 TEST_CASE("the rules of the drawing are seen on the canvas (>= 3:1), three widths", "[look]")
 {
-    // 4.6 : 1 on the dark canvas, 3.3 : 1 on the light one (M13-00 §4.11, T1)
+    // 4.6 : 1 on the dark canvas, 3.3 : 1 on the light one (editor-style §4.11, T1)
     REQUIRE(contrast(Look::dark().rule, Look::dark().bg) >= 4.5);
     REQUIRE(contrast(Look::light().rule, Look::light().bg) >= 3.0);
     REQUIRE(line_thin == 1.0f);

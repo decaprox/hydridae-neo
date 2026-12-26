@@ -1,5 +1,5 @@
 // A paint device that records the styles of the pens used on it: the drawing has no dashes
-// (M13-00 §4.12.8).
+// (editor-style §4.12.8).
 #pragma once
 
 #include <set>

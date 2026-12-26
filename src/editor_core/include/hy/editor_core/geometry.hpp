@@ -136,7 +136,7 @@ std::string port_tooltip(const protocol::NodeView &n, const PortRef2 &p);
 std::optional<std::size_t> hit_node(const std::vector<protocol::NodeView> &nodes, const View &v,
                                     Vec2 p);
 
-// ---------------------------------------------------------------- the drawing (M13-00 §4.12)
+// ---------------------------------------------------------------- the drawing (editor-style §4.12)
 // Screen pixels.
 inline constexpr float dim_arrow_length = 6;
 inline constexpr float dim_arrow_width = 4.4f;
@@ -172,7 +172,8 @@ struct ObjectDimensions
 ObjectDimensions object_dimensions(const Rect &object, const Rect &view, float below = dim_offset,
                                    float beside = dim_offset);
 
-/// Where a horizontal run of a wire passes over the vertical run of another one (M13-00 §4.12.5).
+/// Where a horizontal run of a wire passes over the vertical run of another one (editor-style
+/// §4.12.5).
 struct Hop
 {
     std::size_t segment = 0; // the horizontal segment of the route: from point `segment`
