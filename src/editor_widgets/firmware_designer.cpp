@@ -5,6 +5,7 @@
 #include <cmath>
 #include <format>
 
+#include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -134,6 +135,9 @@ Use use_of(const esp32::Config *c, int gpio)
         } else if (b.kind == "hx711") {
             is(b.dout, "DOUT");
             is(b.sck, "SCK");
+        } else if (b.kind == "uart") {
+            is(b.tx, "TX");
+            is(b.rx, "RX");
         } else {
             is(b.sda, "SDA");
             is(b.scl, "SCL");
@@ -763,7 +767,11 @@ FirmwareDesigner::FirmwareDesigner(QWidget *host)
         b->setFocusPolicy(Qt::NoFocus);
         head->addWidget(b);
     }
-    connect(revert_, &QPushButton::clicked, this, [this] { load_from_node(); });
+    connect(revert_, &QPushButton::clicked, this, [this] {
+        esp32::Config before = cfg_;
+        load_from_node();
+        remember(std::move(before), nullptr);
+    });
     connect(build_, &QPushButton::clicked, this, [this] { build(false); });
     connect(flash_, &QPushButton::clicked, this, [this] { build(true); });
     connect(done_, &QPushButton::clicked, this, [this] { close_back(true); });
@@ -815,6 +823,7 @@ FirmwareDesigner::FirmwareDesigner(QWidget *host)
     log_->setFont(mono);
     log_->setFixedHeight(150);
     log_->hide();
+    log_->installEventFilter(this);
     root->addWidget(log_);
     connect(log_toggle_, &QPushButton::clicked, this, [this] {
         log_->setVisible(!log_->isVisible());
@@ -868,6 +877,8 @@ void FirmwareDesigner::open(editor::Editor &ed, NodeId id)
     shown_log_.clear();
     shown_phase_.clear();
     log_->clear();
+    undo_.clear();
+    redo_.clear();
     load_from_node();
     style();
     place();
@@ -937,8 +948,70 @@ void FirmwareDesigner::select_pin(int gpio)
 
 void FirmwareDesigner::edit(const std::function<void(esp32::Config &)> &change, bool rebuild)
 {
+    esp32::Config before = cfg_;
     change(cfg_);
+    remember(std::move(before), sender());
     changed(rebuild);
+}
+
+void FirmwareDesigner::remember(esp32::Config before, QObject *field)
+{
+    constexpr std::size_t max_steps = 200;
+    constexpr qint64 pause_ms = 1000;
+    if (before == cfg_)
+        return;
+    if (!qobject_cast<QLineEdit *>(field) && !qobject_cast<QAbstractSpinBox *>(field))
+        field = nullptr; // a button, a list: each choice is a step
+    const bool joins = field && field == typing_ && !undo_.empty() && typed_.elapsed() < pause_ms;
+    typing_ = field;
+    typed_.start();
+    redo_.clear();
+    if (joins)
+        return;
+    undo_.push_back({std::move(before), selected_});
+    if (undo_.size() > max_steps)
+        undo_.erase(undo_.begin());
+}
+
+bool FirmwareDesigner::step(std::vector<Step> &from, std::vector<Step> &to)
+{
+    if (from.empty() || !ed_ || !ed_->free())
+        return false;
+    Step s = std::move(from.back());
+    from.pop_back();
+    to.push_back({std::move(cfg_), s.selected});
+    cfg_ = std::move(s.cfg);
+    selected_ = s.selected;
+    board_->set_selected(selected_);
+    typing_ = nullptr;
+    changed(true);
+    return true;
+}
+
+bool FirmwareDesigner::undo()
+{
+    return step(undo_, redo_);
+}
+
+bool FirmwareDesigner::redo()
+{
+    return step(redo_, undo_);
+}
+
+bool FirmwareDesigner::history_key(QEvent *e)
+{
+    if (e->type() != QEvent::ShortcutOverride && e->type() != QEvent::KeyPress)
+        return false;
+    auto *k = static_cast<QKeyEvent *>(e);
+    const bool back = k->matches(QKeySequence::Undo);
+    const bool forth = k->matches(QKeySequence::Redo) ||
+                       (k->key() == Qt::Key_Y && k->modifiers() == Qt::ControlModifier);
+    if (!back && !forth)
+        return false;
+    e->accept(); // with nothing to undo too: the patch behind is not to change unseen
+    if (e->type() == QEvent::KeyPress)
+        back ? undo() : redo();
+    return true;
 }
 
 void FirmwareDesigner::changed(bool rebuild)
@@ -1026,6 +1099,8 @@ void FirmwareDesigner::refresh()
     if (const std::string now = node_json(); now != seen_) {
         seen_ = now;
         if (now != loaded_ && esp32::to_json(cfg_) == loaded_) {
+            undo_.clear(); // of the config that is no more
+            redo_.clear();
             load_from_node();
             return;
         }
@@ -1129,10 +1204,18 @@ void FirmwareDesigner::rebuild_side()
     lay->setSpacing(6);
     add_pin_editor(lay);
     add_buses(lay);
+    add_uarts(lay);
     add_steppers(lay);
     add_bridges(lay);
     add_upload(lay);
     lay->addStretch(1);
+    // the fields' own undo knows one field only: the keys are the window's
+    for (QWidget *c : w->findChildren<QWidget *>())
+        c->installEventFilter(this);
+    // the keys stay here when the field that had them goes
+    const QWidget *focus = window()->focusWidget();
+    if (side_->widget() && focus && side_->widget()->isAncestorOf(focus))
+        setFocus();
     delete side_->takeWidget();
     side_->setWidget(w);
     side_->verticalScrollBar()->setValue(scroll);
@@ -1168,6 +1251,7 @@ void FirmwareDesigner::add_pin_editor(QVBoxLayout *lay)
                                  .arg(u.role,
                                       u.bus->kind == "stepper" ? QStringLiteral("stepper")
                                       : u.bus->kind == "hx711" ? QStringLiteral("bridge ADC")
+                                      : u.bus->kind == "uart"  ? QStringLiteral("UART")
                                                                : QStringLiteral("I2C bus"),
                                       q(u.bus->name)),
                              host);
@@ -1469,18 +1553,16 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
     if (!b)
         return;
     auto *capr = new QHBoxLayout;
-    capr->addWidget(caption(host, QStringLiteral("I2C BUSES")));
+    capr->addWidget(caption(host, QStringLiteral("BUSES")));
     capr->addStretch(1);
     auto *add = new QPushButton(QStringLiteral("+ bus"), host);
     add->setFixedHeight(24);
     add->setFocusPolicy(Qt::NoFocus);
-    const auto i2c_count = [](const esp32::Config &c) {
-        return std::ranges::count(c.buses, std::string("i2c"), &esp32::BusConfig::kind);
-    };
     const auto hw_count = std::ranges::count_if(
         cfg_.buses, [](const esp32::BusConfig &x) { return x.kind == "i2c" && !x.pio; });
     const int pio_left = esp32::pio_machines_left(cfg_);
-    add->setEnabled(hw_count < b->i2c_buses || pio_left > 0);
+    const bool uart_left = esp32::uart_pins_for(cfg_).has_value();
+    add->setEnabled(hw_count < b->i2c_buses || pio_left > 0 || uart_left);
     // the controllers: an STM32's with their pins, the ESP32's (any pins) as Wire and Wire1
     const std::vector<int> on = esp32::i2c_controllers(cfg_);
     const auto taken_by = [this, &on](int ctl, std::size_t except) -> const esp32::BusConfig * {
@@ -1530,15 +1612,25 @@ void FirmwareDesigner::add_buses(QVBoxLayout *lay)
             a->setToolTip(QStringLiteral("no free pins"));
         connect(a, &QAction::triggered, this, [this, n = ctl] { add_i2c_bus(n); });
     }
+    QAction *uart = menu->addAction(QStringLiteral("UART — TX and RX, one sensor"));
+    uart->setObjectName(QStringLiteral("add_uart"));
+    uart->setEnabled(uart_left);
+    if (!uart_left)
+        uart->setToolTip(QStringLiteral("no UART with free pins left (the %1 has %2)")
+                             .arg(q(b->name))
+                             .arg(b->uarts));
+    connect(uart, &QAction::triggered, this, [this] { add_uart_bus(); });
     menu->setToolTipsVisible(true);
     add->setMenu(menu);
     capr->addWidget(add);
     lay->addLayout(capr);
-    if (i2c_count(cfg_) == 0) {
-        auto *l = new QLabel(
-            QStringLiteral(
-                "Two pins of the board talking to sensors: add a bus, then sensors on it."),
-            host);
+    if (std::ranges::none_of(cfg_.buses, [](const esp32::BusConfig &x) {
+            return x.kind == "i2c" || x.kind == "uart";
+        })) {
+        auto *l = new QLabel(QStringLiteral("Two pins of the board talking to sensors (I2C: "
+                                            "several, UART: one, as the MH-Z19B): add a bus, then "
+                                            "sensors on it."),
+                             host);
         l->setObjectName(QStringLiteral("fwweak"));
         l->setWordWrap(true);
         lay->addWidget(l);
@@ -2328,6 +2420,284 @@ bool FirmwareDesigner::add_bridge(std::string_view chip)
     return true;
 }
 
+void FirmwareDesigner::add_uarts(QVBoxLayout *lay)
+{
+    QWidget *host = side_;
+    const esp32::Board *b = esp32::board(cfg_.board);
+    if (!b)
+        return;
+    // the pins a UART can have: an STM32's and an RP2350's own, the ESP32's any
+    std::vector<int> txs, rxs;
+    if (b->uart.empty()) {
+        for (const esp32::PinCaps &c : b->pins) {
+            if (!usable(&cfg_, b, c.gpio))
+                continue;
+            if (c.output)
+                txs.push_back(c.gpio);
+            if (c.input)
+                rxs.push_back(c.gpio);
+        }
+    } else {
+        for (const esp32::UartPins &u : b->uart) {
+            txs.insert(txs.end(), u.tx.begin(), u.tx.end());
+            rxs.insert(rxs.end(), u.rx.begin(), u.rx.end());
+        }
+        std::ranges::sort(txs);
+        std::ranges::sort(rxs);
+    }
+
+    const std::vector<int> on = esp32::uart_controllers(cfg_);
+    for (std::size_t bi = 0; bi < cfg_.buses.size(); ++bi) {
+        const esp32::BusConfig &bus = cfg_.buses[bi];
+        if (bus.kind != "uart")
+            continue;
+        const auto change = [this, bi](auto fn) {
+            edit([&](esp32::Config &c) {
+                if (bi < c.buses.size())
+                    fn(c.buses[bi]);
+            });
+        };
+        auto *card = new QFrame(host);
+        card->setObjectName(QStringLiteral("buscard"));
+        auto *cl = new QVBoxLayout(card);
+        cl->setContentsMargins(10, 8, 10, 8);
+        cl->setSpacing(6);
+
+        auto *row = new QHBoxLayout;
+        auto *dot = new QLabel(card);
+        dot->setFixedSize(10, 10);
+        dot->setStyleSheet(
+            QStringLiteral("background: %1; border-radius: 5px;").arg(bus_color(look_).name()));
+        row->addWidget(dot);
+        auto *name = new QLineEdit(q(bus.name), card);
+        connect(name, &QLineEdit::textEdited, this, [this, bi](const QString &t) {
+            edit(
+                [&](esp32::Config &c) {
+                    if (bi < c.buses.size())
+                        c.buses[bi].name =
+                            t.trimmed().replace(QLatin1Char(' '), QLatin1Char('_')).toStdString();
+                },
+                false);
+        });
+        row->addWidget(name, 1);
+        auto *uart =
+            new QLabel(on[bi] > 0 ? q(b->uart_name(on[bi])) : QStringLiteral("no UART"), card);
+        uart->setObjectName(QStringLiteral("fwweak"));
+        row->addWidget(uart);
+        auto *rm = new QPushButton(QStringLiteral("×"), card);
+        rm->setObjectName(QStringLiteral("fwremove"));
+        rm->setFixedSize(24, 24);
+        rm->setToolTip(QStringLiteral("Remove the UART"));
+        connect(rm, &QPushButton::clicked, this, [this, bi] {
+            edit([bi](esp32::Config &c) {
+                if (bi < c.buses.size())
+                    c.buses.erase(c.buses.begin() + static_cast<std::ptrdiff_t>(bi));
+            });
+        });
+        row->addWidget(rm);
+        cl->addLayout(row);
+
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(6);
+        grid->setVerticalSpacing(4);
+        // where the pins are fixed, one of another UART takes the other line there too
+        const auto pin_box = [&](const std::vector<int> &pins, bool tx) {
+            auto *box = new QComboBox(card);
+            box->setObjectName(tx ? QStringLiteral("uart_tx") : QStringLiteral("uart_rx"));
+            for (const int g : pins)
+                box->addItem(q(b->pin_name(g)), g);
+            box->setCurrentIndex(box->findData(tx ? bus.tx : bus.rx));
+            connect(box, &QComboBox::activated, this, [this, box, change, tx, b](int i) {
+                const int g = box->itemData(i).toInt();
+                change([&](esp32::BusConfig &b2) {
+                    const int was = b->uart_controller(b2.tx, b2.rx);
+                    (tx ? b2.tx : b2.rx) = g;
+                    for (const esp32::UartPins &u : b->uart) {
+                        if (b->uart_controller(b2.tx, b2.rx) != 0)
+                            break;
+                        if (!std::ranges::contains(tx ? u.tx : u.rx, g))
+                            continue;
+                        const std::span<const int> others = tx ? u.rx : u.tx;
+                        const auto free = std::ranges::find_if(others, [this](int o) {
+                            const Use use = use_of(&cfg_, o);
+                            return !use.pin && !use.bus;
+                        });
+                        (tx ? b2.rx : b2.tx) = free != others.end() ? *free : others.front();
+                    }
+                    // named after its UART: the name follows
+                    const auto uart_id = [b](int u) {
+                        return q(b->uart_name(u)).toLower().toStdString();
+                    };
+                    if (const int now = b->uart_controller(b2.tx, b2.rx);
+                        was > 0 && now > 0 && was != now && b2.name == uart_id(was))
+                        b2.name = uart_id(now);
+                });
+            });
+            return box;
+        };
+        auto *txl = new QLabel(QStringLiteral("TX"), card);
+        txl->setToolTip(QStringLiteral("The board's: to the sensor's RX"));
+        grid->addWidget(txl, 0, 0);
+        grid->addWidget(pin_box(txs, true), 0, 1);
+        auto *rxl = new QLabel(QStringLiteral("RX"), card);
+        rxl->setToolTip(QStringLiteral("The board's: to the sensor's TX"));
+        grid->addWidget(rxl, 0, 2);
+        grid->addWidget(pin_box(rxs, false), 0, 3);
+
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(3, 1);
+        cl->addLayout(grid);
+
+        for (std::size_t di = 0; di < bus.devices.size(); ++di)
+            cl->addWidget(uart_sensor_row(card, bi, di));
+        if (bus.devices.empty()) { // no addresses: one sensor a line
+            auto *adds = new QPushButton(QStringLiteral("+ sensor"), card);
+            adds->setObjectName(QStringLiteral("uart_add_sensor"));
+            adds->setFixedHeight(24);
+            adds->setFocusPolicy(Qt::NoFocus);
+            auto *menu = new QMenu(adds);
+            for (const esp32::UartSensorType &t : esp32::uart_sensor_types())
+                connect(menu->addAction(q(t.title)), &QAction::triggered, this, [this, bi, &t] {
+                    edit([&](esp32::Config &c) {
+                        if (bi >= c.buses.size())
+                            return;
+                        esp32::DeviceConfig d;
+                        d.type = std::string(t.id);
+                        d.rate_hz = t.rate_hz;
+                        // a second one of a type needs a name: its ports would be the first's
+                        const auto taken = [&c](const std::string &n2) {
+                            return std::ranges::any_of(c.buses, [&](const esp32::BusConfig &b2) {
+                                return std::ranges::any_of(b2.devices, [&](const auto &o) {
+                                    return (o.name.empty() ? o.type : o.name) == n2;
+                                });
+                            });
+                        };
+                        if (taken(d.type)) {
+                            int n = 2;
+                            while (taken(d.type + std::to_string(n)))
+                                ++n;
+                            d.name = d.type + std::to_string(n);
+                        }
+                        c.buses[bi].devices.push_back(std::move(d));
+                    });
+                });
+            adds->setMenu(menu);
+            cl->addWidget(adds, 0, Qt::AlignLeft);
+        }
+        lay->addWidget(card);
+    }
+}
+
+QWidget *FirmwareDesigner::uart_sensor_row(QWidget *card, std::size_t bi, std::size_t di)
+{
+    const esp32::DeviceConfig &d = cfg_.buses[bi].devices[di];
+    const esp32::UartSensorType *t = esp32::uart_sensor_type(d.type);
+    auto *dev = new QFrame(card);
+    dev->setObjectName(QStringLiteral("devrow"));
+    auto *dl = new QGridLayout(dev);
+    dl->setContentsMargins(0, 6, 0, 0);
+    dl->setHorizontalSpacing(6);
+    dl->setVerticalSpacing(4);
+    const auto change = [this, bi, di](auto fn, bool rebuild) {
+        edit(
+            [&](esp32::Config &c) {
+                if (bi < c.buses.size() && di < c.buses[bi].devices.size())
+                    fn(c.buses[bi].devices[di]);
+            },
+            rebuild);
+    };
+    dl->addWidget(new QLabel(t ? q(t->title) : q(d.type), dev), 0, 0, 1, 3);
+    auto *rm = new QPushButton(QStringLiteral("×"), dev);
+    rm->setObjectName(QStringLiteral("fwremove"));
+    rm->setToolTip(QStringLiteral("Remove the sensor"));
+    rm->setFixedSize(24, 24);
+    connect(rm, &QPushButton::clicked, this, [this, bi, di] {
+        edit([bi, di](esp32::Config &c) {
+            if (bi < c.buses.size() && di < c.buses[bi].devices.size())
+                c.buses[bi].devices.erase(c.buses[bi].devices.begin() +
+                                          static_cast<std::ptrdiff_t>(di));
+        });
+    });
+    dl->addWidget(rm, 0, 3);
+    auto *name = new QLineEdit(q(d.name), dev);
+    name->setPlaceholderText(q(d.type));
+    connect(name, &QLineEdit::textEdited, this, [change](const QString &s) {
+        change(
+            [&s](esp32::DeviceConfig &dc) {
+                dc.name = s.trimmed().replace(QLatin1Char(' '), QLatin1Char('_')).toStdString();
+            },
+            false);
+    });
+    dl->addWidget(name, 1, 0);
+    auto *rate = new QDoubleSpinBox(dev);
+    rate->setRange(0.01, t ? t->max_hz : 1);
+    rate->setDecimals(2);
+    rate->setSingleStep(0.1);
+    rate->setSuffix(QStringLiteral(" Hz"));
+    rate->setValue(d.rate_hz);
+    connect(rate, &QDoubleSpinBox::valueChanged, this, [change](double v) {
+        change([v](esp32::DeviceConfig &dc) { dc.rate_hz = v; }, false);
+    });
+    if (d.type == "mhz19b") {
+        auto *range = new QComboBox(dev);
+        range->setObjectName(QStringLiteral("co2_range"));
+        range->setToolTip(QStringLiteral("The detection range"));
+        for (const int r : {2000, 5000, 10000})
+            range->addItem(QStringLiteral("%1 ppm").arg(r), r);
+        range->setCurrentIndex(range->findData(d.range));
+        connect(range, &QComboBox::activated, this, [range, change](int i) {
+            const int r = range->itemData(i).toInt();
+            change([r](esp32::DeviceConfig &dc) { dc.range = r; }, false);
+        });
+        dl->addWidget(range, 1, 1);
+        auto *abc = new QCheckBox(QStringLiteral("automatic baseline (ABC)"), dev);
+        abc->setObjectName(QStringLiteral("co2_abc"));
+        abc->setChecked(d.abc);
+        abc->setToolTip(QStringLiteral("The sensor takes the lowest reading of each 24 hours for "
+                                       "400 ppm: off where the air is never fresh (a greenhouse)"));
+        connect(abc, &QCheckBox::toggled, this, [change](bool on) {
+            change([on](esp32::DeviceConfig &dc) { dc.abc = on; }, false);
+        });
+        dl->addWidget(abc, 2, 0, 1, 4);
+    }
+    dl->addWidget(rate, 1, 2, 1, 2);
+    if (t) {
+        const QString prefix = d.name.empty() ? q(d.type) : q(d.name);
+        QStringList ins, outs;
+        for (const std::string_view c : t->commands)
+            ins << QStringLiteral("%1.%2").arg(prefix, q(c));
+        for (std::size_t f = 0; f < t->fields.size(); ++f)
+            outs << QStringLiteral("%1.%2 (%3)").arg(prefix, q(t->fields[f]), q(t->units[f]));
+        QString text = QStringLiteral("→ ") + outs.join(QStringLiteral(", "));
+        if (!ins.empty())
+            text = QStringLiteral("← ") + ins.join(QStringLiteral(", ")) + QLatin1Char('\n') + text;
+        auto *o = new QLabel(text, dev);
+        o->setObjectName(QStringLiteral("fwweak"));
+        o->setWordWrap(true);
+        dl->addWidget(o, 3, 0, 1, 4);
+    }
+    return dev;
+}
+
+bool FirmwareDesigner::add_uart_bus()
+{
+    const auto pins = esp32::uart_pins_for(cfg_);
+    if (!pins)
+        return false;
+    edit([&](esp32::Config &c) {
+        esp32::BusConfig bus;
+        bus.kind = "uart";
+        bus.tx = pins->first;
+        bus.rx = pins->second;
+        c.buses.push_back(bus);
+        // named after its UART: "uart1", "usart2"
+        const esp32::Board *b = esp32::board(c.board);
+        const QString name = q(b->uart_name(esp32::uart_controllers(c).back())).toLower();
+        c.buses.back().name = name.toStdString();
+    });
+    return true;
+}
+
 // ---------------------------------------------------------------------------- the overlay
 
 void FirmwareDesigner::place()
@@ -2370,8 +2740,15 @@ void FirmwareDesigner::keyPressEvent(QKeyEvent *e)
     QWidget::keyPressEvent(e);
 }
 
+bool FirmwareDesigner::event(QEvent *e)
+{
+    return history_key(e) || QWidget::event(e);
+}
+
 bool FirmwareDesigner::eventFilter(QObject *o, QEvent *e)
 {
+    if (o != parentWidget() && history_key(e))
+        return true;
     if (o == parentWidget() && e->type() == QEvent::Resize && isVisible())
         place();
     if (o == frame_ && e->type() == QEvent::MouseButtonPress)

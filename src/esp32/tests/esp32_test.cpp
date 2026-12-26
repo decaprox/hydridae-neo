@@ -6,7 +6,9 @@
 #include <format>
 #include <fstream>
 #include <optional>
+#include <span>
 #include <sstream>
+#include <tuple>
 #include <vector>
 
 #include "catch_amalgamated.hpp"
@@ -255,7 +257,7 @@ TEST_CASE("the failsafe: config, safe values, the generated function (X-45)", "[
     CHECK(body.contains("hy_set(0, 0u); // heater")); // its safe value
     CHECK(body.contains("hy_set(1, 128u);"));         // no safe value: the initial one
     CHECK(body.contains("hylink::stepper_halt(steppers[0]); // x"));
-    CHECK(m.contains("hy_setup, hy_set, 3000u, hy_failsafe, bridges, bridges_n};"));
+    CHECK(m.contains("hy_setup, hy_set, 3000u, hy_failsafe, bridges, bridges_n, co2s, co2s_n};"));
     c->failsafe_ms = 200;
     CHECK(!problems(*c).empty());
     c->failsafe_ms = 0; // off
@@ -661,7 +663,7 @@ TEST_CASE("bridge ADC: an HX711-kind chip on DOUT and SCK", "[esp32][hx711]")
     CHECK(p.main_cpp.contains("{0, 34, 33, 27, 25000, 0, 0, false, false, 0, 0, 0, 0, -1}"));
     CHECK(p.main_cpp.contains("case 1: bridges[0].tare_next = true; break; // pressure.tare"));
     CHECK(p.main_cpp.contains("hylink::bridge_begin(bridges[0]); // pressure"));
-    CHECK(p.main_cpp.contains("hy_failsafe, bridges, bridges_n};"));
+    CHECK(p.main_cpp.contains("hy_failsafe, bridges, bridges_n, co2s, co2s_n};"));
     CHECK(generate(default_config()).main_cpp.contains("static hylink::Bridge bridges[1];"));
 
     const auto has = [&c](std::string_view s) {
@@ -696,6 +698,167 @@ TEST_CASE("bridge ADC: an HX711-kind chip on DOUT and SCK", "[esp32][hx711]")
     REQUIRE(i2c);
     CHECK(i2c->first != 8);
     CHECK(i2c->second != 9);
+}
+
+TEST_CASE("MH-Z19B: the frames", "[esp32][mhz19]")
+{
+    using Frame = std::array<std::uint8_t, hylink::MHZ19_FRAME>;
+    const auto command = [](std::uint8_t cmd, std::uint8_t first = 0, std::uint16_t last = 0) {
+        Frame f{};
+        hylink::mhz19_command(f.data(), cmd, first, last);
+        return f;
+    };
+    // the datasheet's
+    CHECK(command(hylink::MHZ19_READ) == Frame{0xFF, 1, 0x86, 0, 0, 0, 0, 0, 0x79});
+    CHECK(command(hylink::MHZ19_ZERO) == Frame{0xFF, 1, 0x87, 0, 0, 0, 0, 0, 0x78});
+    CHECK(command(hylink::MHZ19_ABC, 0xA0) == Frame{0xFF, 1, 0x79, 0xA0, 0, 0, 0, 0, 0xE6});
+    CHECK(command(hylink::MHZ19_ABC) == Frame{0xFF, 1, 0x79, 0, 0, 0, 0, 0, 0x86});
+    CHECK(command(hylink::MHZ19_RANGE, 0, 2000) == Frame{0xFF, 1, 0x99, 0, 0, 0, 0x07, 0xD0, 0x8F});
+
+    Frame good{0xFF, 0x86, 0x02, 0xFF, 65, 0, 0, 0, 0}; // 767 ppm, 25 °C, an 0xFF inside
+    good[8] = hylink::mhz19_checksum(good.data());
+    hylink::Mhz19Reply r{};
+    const auto feed = [&r](std::span<const std::uint8_t> bytes) {
+        int n = 0;
+        for (const std::uint8_t b : bytes)
+            n += r.feed(b);
+        return n;
+    };
+    CHECK(feed(good) == 1);
+    CHECK(r.co2() == 767);
+    CHECK(r.temperature() == 25);
+    // noise, a broken frame and a cut one before a good one: only the good one is taken
+    CHECK(feed(std::array<std::uint8_t, 4>{0x00, 0xFF, 0x12, 0xFF}) == 0);
+    CHECK(feed(good) == 1);
+    Frame bad = good;
+    bad[3] ^= 1;
+    CHECK(feed(bad) == 0);
+    CHECK(feed(good) == 1);
+    CHECK(feed(std::span(good).first(5)) == 0);
+    CHECK(feed(good) == 1);
+    CHECK(r.co2() == 767);
+}
+
+TEST_CASE("MH-Z19B: config, channels, project", "[esp32][mhz19]")
+{
+    auto c =
+        parse_config(R"({"board":"esp32dev","buses":[{"kind":"uart","name":"uart1","tx":25,"rx":34,
+        "devices":[{"type":"mhz19b","name":"air","range":2000,"abc":false,"rate":0.5}]}]})");
+    REQUIRE(c);
+    CHECK(problems(*c).empty());
+    CHECK(bus_pins(c->buses[0]) == std::vector<int>{25, 34});
+    REQUIRE(parse_config(to_json(*c)) == c);
+
+    const auto ch = channels(*c);
+    REQUIRE(ch.size() == 3);
+    CHECK(ch[0].name == "air.co2");
+    CHECK(ch[1].name == "air.temperature");
+    CHECK(ch[2].name == "air.calibrate");
+    CHECK((!ch[0].output && !ch[1].output && ch[2].output));
+    CHECK(ch[1].field == 1);
+    CHECK(ch[2].command == 0);
+    CHECK(to_wire(*c, ch[2], 0) == 1);
+
+    const Project p = generate(*c);
+    CHECK(p.main_cpp.contains("static hylink::Sensor sensors[1];")); // not an I2C one
+    CHECK(p.main_cpp.contains("{&Serial1, 0, 1, 1, 2000, false, 2000},"));
+    CHECK(p.main_cpp.contains("Serial1.begin(9600, SERIAL_8N1, 34, 25); // uart1"));
+    CHECK(p.main_cpp.contains("case 2: co2s[0].calibrate = true; break; // air.calibrate"));
+    CHECK(generate(default_config()).main_cpp.contains("static hylink::Mhz19 co2s[1];"));
+
+    const auto has = [&c](std::string_view s) {
+        return std::ranges::any_of(problems(*c),
+                                   [s](const std::string &x) { return x.contains(s); });
+    };
+    c->buses[0].tx = 34;
+    c->buses[0].rx = 26;
+    CHECK(has("uart1 TX: GPIO 34 is input only"));
+    c->buses[0].tx = -1;
+    CHECK(has("uart1 TX: no pin"));
+    c->buses[0].tx = 25;
+    c->buses[0].devices[0].range = 3000;
+    CHECK(has("range 3000 ppm"));
+    c->buses[0].devices[0].range = 5000;
+    c->buses[0].devices[0].rate_hz = 2;
+    CHECK(has("rate 2 Hz"));
+    c->buses[0].devices[0].rate_hz = 1;
+    CHECK(problems(*c).empty());
+    c->buses[0].devices[0].type = "bh1750"; // an I2C one
+    CHECK(has("unknown UART sensor `bh1750`"));
+    c->buses[0].devices[0].type = "mhz19b";
+    c->buses[0].devices.push_back(c->buses[0].devices[0]);
+    CHECK(has("one sensor on a UART"));
+    c->buses[0].devices.pop_back();
+    // with no sensor: valid, its pins taken, nothing started; the type's rate by default
+    const auto bare = parse_config(R"({"buses":[{"kind":"uart","tx":25,"rx":26}]})");
+    REQUIRE(bare);
+    CHECK(problems(*bare).empty());
+    CHECK(channels(*bare).empty());
+    CHECK(!generate(*bare).main_cpp.contains("Serial1.begin"));
+    CHECK(parse_config(R"({"buses":[{"kind":"uart","devices":[{"type":"mhz19b"}]}]})")
+              ->buses[0]
+              .devices[0]
+              .rate_hz == 0.2);
+
+    // UART1, UART2, and no third
+    for (int i = 0; i < 2; ++i) {
+        const auto pins = uart_pins_for(*c);
+        CHECK(pins.has_value() == (i == 0));
+        BusConfig bus = c->buses[0];
+        bus.name = std::format("uart{}", i + 2);
+        bus.devices[0].name = std::format("air{}", i + 1);
+        bus.tx = pins ? pins->first : 32;
+        bus.rx = pins ? pins->second : 33;
+        c->buses.push_back(bus);
+        CHECK(problems(*c).empty() == (i == 0));
+    }
+    CHECK(uart_controllers(*c) == std::vector<int>{1, 2, 0});
+    CHECK(has("has 2 UARTs"));
+}
+
+TEST_CASE("MH-Z19B: the UART's pins on the Black Pill and the Pico 2",
+          "[esp32][mhz19][blackpill][pico2]")
+{
+    Config c = default_config("blackpill_f411ce");
+    BusConfig bus;
+    bus.kind = "uart";
+    bus.name = "air";
+    bus.devices.push_back({.type = "mhz19b", .name = "air", .rate_hz = 0.2});
+    REQUIRE(uart_pins_for(c) == std::pair{9, 10}); // USART1: PA9, PA10
+    std::tie(bus.tx, bus.rx) = *uart_pins_for(c);
+    c.buses.push_back(bus);
+    REQUIRE(uart_pins_for(c) == std::pair{2, 3}); // USART2: PA2, PA3
+    bus.name = "air1";
+    bus.devices[0].name = "air1";
+    std::tie(bus.tx, bus.rx) = *uart_pins_for(c);
+    c.buses.push_back(bus);
+    CHECK(problems(c).empty());
+    CHECK(!uart_pins_for(c));
+    const std::string m = generate(c).main_cpp;
+    CHECK(m.contains("static hylink::PinUart hy_uart0(PA10, PA9); // air"));
+    CHECK(m.contains("hy_uart1.begin(9600); // air1"));
+    const auto has = [&c](std::string_view s) {
+        return std::ranges::any_of(problems(c),
+                                   [s](const std::string &x) { return x.contains(s); });
+    };
+    c.buses[1].rx = 16 + 7; // PB7: USART1's
+    CHECK(has("TX PA2 and RX PB7 are not the pins of one UART"));
+    c.buses[1].tx = 16 + 6;
+    CHECK(has("air and air1 are both on USART1"));
+
+    Config p = default_config("rpipico2");
+    REQUIRE(uart_pins_for(p) == std::pair{0, 1});
+    bus.name = "air";
+    bus.devices[0].name = "air";
+    bus.tx = 8;
+    bus.rx = 9;
+    p.buses.push_back(bus);
+    CHECK(problems(p).empty());
+    CHECK(board("rpipico2")->uart_name(uart_controllers(p)[0]) == "UART1");
+    CHECK(uart_pins_for(p) == std::pair{0, 1});
+    const std::string pm = generate(p).main_cpp;
+    CHECK(pm.contains("Serial2.setTX(8); // air"));
+    CHECK(pm.contains("{&Serial2, 1, 2, 1, 5000, true, 5000},"));
 }
 
 // ---------------------------------------------------------------------------- the Pico 2

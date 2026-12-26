@@ -231,6 +231,73 @@ inline void bmp180_compute(const int16_t cal[11], int32_t ut, int32_t up, int os
     p_pa = (float)p;
 }
 
+// MH-Z19B (Winsen's datasheet): 9600 baud 8N1, frames of 9 bytes, 0xFF first, a checksum last. A
+// command is FF 01 <command> <5 bytes> <checksum>; only a reading is answered: FF 86 <co2, high
+// byte first> <temperature + 40: not in the datasheet> … <checksum>.
+constexpr size_t MHZ19_FRAME = 9;
+enum : uint8_t {
+    MHZ19_READ = 0x86,
+    MHZ19_ZERO = 0x87,  // the air now is 400 ppm
+    MHZ19_ABC = 0x79,   // the automatic baseline correction: 0xA0 on, 0 off
+    MHZ19_RANGE = 0x99, // the detection range, in the last two bytes
+};
+
+/// The two's complement of the sum of the bytes between the first and the checksum.
+inline uint8_t mhz19_checksum(const uint8_t f[MHZ19_FRAME])
+{
+    uint8_t sum = 0;
+    for (size_t i = 1; i + 1 < MHZ19_FRAME; ++i)
+        sum = (uint8_t)(sum + f[i]);
+    return (uint8_t)(0u - sum);
+}
+
+inline void mhz19_command(uint8_t f[MHZ19_FRAME], uint8_t command, uint8_t first = 0,
+                          uint16_t last = 0)
+{
+    memset(f, 0, MHZ19_FRAME);
+    f[0] = 0xFF;
+    f[1] = 0x01;
+    f[2] = command;
+    f[3] = first;
+    f[6] = (uint8_t)(last >> 8);
+    f[7] = (uint8_t)last;
+    f[8] = mhz19_checksum(f);
+}
+
+/// The answer to MHZ19_READ, a byte at a time; true when a whole good one is in.
+struct Mhz19Reply
+{
+    uint8_t buf[MHZ19_FRAME];
+    uint8_t n;
+
+    bool feed(uint8_t b)
+    {
+        buf[n++] = b;
+        if (n < MHZ19_FRAME)
+            return resync();
+        if (buf[0] == 0xFF && buf[1] == MHZ19_READ && buf[8] == mhz19_checksum(buf)) {
+            n = 0;
+            return true;
+        }
+        --n; // not a frame: from the next byte that can begin one
+        memmove(buf, buf + 1, n);
+        return resync();
+    }
+    int co2() const { return buf[2] * 256 + buf[3]; }
+    int temperature() const { return (int)buf[4] - 40; }
+
+private:
+    /// Drops what cannot be the beginning of a frame. Always false: no frame yet.
+    bool resync()
+    {
+        while (n > 0 && !(buf[0] == 0xFF && (n < 2 || buf[1] == MHZ19_READ))) {
+            --n;
+            memmove(buf, buf + 1, n);
+        }
+        return false;
+    }
+};
+
 /// BMP180: a pressure conversion's time at each oversampling (the datasheet's maxima: 4.5, 7.5,
 /// 13.5, 25.5 ms, rounded up); a temperature one takes 4.5 ms.
 constexpr uint32_t BMP180_PRESSURE_US[4] = {5000, 8000, 14000, 26000};
@@ -539,6 +606,36 @@ struct Bridge
     int8_t sm; // RP2: the PIO state machine clocking it out (4 × PIO + SM); -1: by the CPU
 };
 
+#ifdef HYLINK_STM32
+/// A UART on given pins: STM32duino 3 made HardwareSerial an interface.
+#if defined(STM32_CORE_VERSION_MAJOR) && STM32_CORE_VERSION_MAJOR >= 3
+using PinUart = ::Uart;
+#else
+using PinUart = ::HardwareSerial;
+#endif
+#endif
+
+/// An MH-Z19B CO2 sensor on a UART.
+struct Mhz19
+{
+    Stream *port;
+    uint8_t ch_co2, ch_temperature;
+    uint8_t uart; // its number, for messages
+    uint16_t range;
+    bool abc;
+    uint32_t period_ms;
+    // state
+    uint32_t next_ms; // when the next command may go
+    uint32_t asked_ms;
+    bool waiting;   // for the answer to a reading
+    uint8_t to_set; // settings still to send: 2 the range, 1 the ABC
+    bool ok;        // it answers: its settings were sent since it began to
+    bool calibrate; // asked for by the engine
+    uint8_t fails;  // readings without an answer, in a row
+    uint32_t complained_ms;
+    Mhz19Reply reply;
+};
+
 struct Firmware
 {
     uint32_t baud, hash;
@@ -559,6 +656,8 @@ struct Firmware
     void (*failsafe)();                  // outputs to their safe values, steppers stopped
     Bridge *bridges;
     size_t bridges_n;
+    Mhz19 *co2s;
+    size_t co2s_n;
 };
 
 // ------------------------------------------------------------------------------ outputs
@@ -1359,6 +1458,76 @@ inline void text(const char *s)
     f.flush();
 }
 
+// ------------------------------------------------------------------------------ MH-Z19B
+
+constexpr uint32_t MHZ19_ANSWER_MS = 300; // an answer is there in about 20
+constexpr uint32_t MHZ19_GAP_MS = 100;    // after a command that is not answered
+constexpr uint8_t MHZ19_FAILS_MAX = 3;    // then it is taken as gone
+
+/// One pass, never waiting. The range and the ABC are sent once the sensor answers (it may start
+/// later than the board, or lose its power).
+template <class F>
+inline void mhz19_step(Mhz19 &s, uint32_t now_ms, F &out)
+{
+    if (s.waiting) {
+        while (s.waiting && s.port->available() > 0) {
+            if (!s.reply.feed((uint8_t)s.port->read()))
+                continue;
+            s.waiting = false;
+            s.fails = 0;
+            if (!s.ok) {
+                s.ok = true;
+                s.to_set = 2;
+            }
+            out.fsample(s.ch_co2, (float)s.reply.co2());
+            out.fsample(s.ch_temperature, (float)s.reply.temperature());
+        }
+        if (!s.waiting || now_ms - s.asked_ms < MHZ19_ANSWER_MS)
+            return;
+        s.waiting = false;
+        if (s.fails < MHZ19_FAILS_MAX && ++s.fails == MHZ19_FAILS_MAX)
+            s.ok = false;
+        if (!s.ok && (s.complained_ms == 0 || now_ms - s.complained_ms > 5000)) {
+            s.complained_ms = now_ms | 1;
+            char msg[48];
+            snprintf(msg, sizeof msg, "MH-Z19B on UART %u: no answer", s.uart);
+            text(msg);
+        }
+        return;
+    }
+    uint8_t f[MHZ19_FRAME];
+    if (s.ok && (s.to_set || s.calibrate)) {
+        if (now_ms - s.asked_ms < MHZ19_GAP_MS)
+            return;
+        if (s.to_set == 2) {
+            mhz19_command(f, MHZ19_RANGE, 0, s.range);
+            s.to_set = 1;
+        } else if (s.to_set == 1) {
+            mhz19_command(f, MHZ19_ABC, s.abc ? 0xA0 : 0x00);
+            s.to_set = 0;
+        } else {
+            mhz19_command(f, MHZ19_ZERO);
+            s.calibrate = false;
+            text("MH-Z19B: calibrated, the air now is 400 ppm");
+        }
+        s.port->write(f, sizeof f);
+        s.asked_ms = now_ms;
+        if ((int32_t)(s.next_ms - (now_ms + MHZ19_GAP_MS)) < 0)
+            s.next_ms = now_ms + MHZ19_GAP_MS;
+        return;
+    }
+    if ((int32_t)(now_ms - s.next_ms) < 0)
+        return;
+    s.next_ms = now_ms + s.period_ms;
+    while (s.port->available() > 0) // whatever came unasked
+        s.port->read();
+    s.reply.n = 0;
+    mhz19_command(f, MHZ19_READ);
+    s.port->write(f, sizeof f);
+    s.asked_ms = now_ms;
+    s.waiting = true;
+}
+
 /// A random number of this boot: the engine tells a reboot from a reconnection by it.
 static uint32_t boot_id = 0;
 
@@ -1719,6 +1888,8 @@ inline void run_loop(Firmware &fw)
         for (int k = 0; k < n; ++k)
             f.fsample((uint8_t)(s.ch + k), out[k]);
     }
+    for (size_t i = 0; i < fw.co2s_n; ++i)
+        mhz19_step(fw.co2s[i], now_ms, f);
     f.flush();
 }
 

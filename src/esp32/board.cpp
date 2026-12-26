@@ -300,6 +300,15 @@ const std::array<I2cPins, 3> blackpill_i2c{{
     {2, i2c2_sda, i2c2_scl},
     {3, i2c3_sda, i2c3_scl},
 }};
+// STM32duino's PinMap_UART_TX / _RX for the F411CE (USART6 is on the USB's pins)
+constexpr std::array<int, 3> usart1_tx{PA(9), PB(6), PA(15)};
+constexpr std::array<int, 3> usart1_rx{PA(10), PB(7), PB(3)};
+constexpr std::array<int, 1> usart2_tx{PA(2)};
+constexpr std::array<int, 1> usart2_rx{PA(3)};
+const std::array<UartPins, 2> blackpill_uart{{
+    {1, usart1_tx, usart1_rx},
+    {2, usart2_tx, usart2_rx},
+}};
 // dfu: the ROM's boot loader over USB (BOOT0 held at reset); stlink: an ST-Link on SWD
 constexpr std::array<std::string_view, 2> blackpill_uploads{"dfu", "stlink"};
 
@@ -375,6 +384,15 @@ const std::array<I2cPins, 2> pico2_i2c{{
     {1, pico_i2c0_sda, pico_i2c0_scl},
     {2, pico_i2c1_sda, pico_i2c1_scl},
 }};
+// UART (function 2, TX and RX; the pairs of function 11 are left out)
+constexpr std::array<int, 4> pico_uart0_tx{0, 12, 16, 28};
+constexpr std::array<int, 3> pico_uart0_rx{1, 13, 17};
+constexpr std::array<int, 3> pico_uart1_tx{8, 20, 4};
+constexpr std::array<int, 3> pico_uart1_rx{9, 21, 5};
+const std::array<UartPins, 2> pico2_uart{{
+    {1, pico_uart0_tx, pico_uart0_rx},
+    {2, pico_uart1_tx, pico_uart1_rx},
+}};
 // picotool: the ROM's boot loader over USB (the firmware's own 1200-baud reset into it, or
 // BOOTSEL held at plug-in); cmsis-dap: a Debug Probe on the SWD header
 constexpr std::array<std::string_view, 2> pico2_uploads{"picotool", "cmsis-dap"};
@@ -398,6 +416,8 @@ const std::array<Board, 4> all_boards{{
           .i2c_buses = 2,
           .pio_machines = 0,
           .i2c = {},
+          .uarts = 2, // UART1, UART2: UART0 is the link's
+          .uart = {},
           .pwm_channels = 16,
           .uploads = {},
           .links = {},
@@ -427,6 +447,8 @@ const std::array<Board, 4> all_boards{{
           .i2c_buses = 2,
           .pio_machines = 0,
           .i2c = {},
+          .uarts = 2, // UART1, UART2: UART0 is the link's
+          .uart = {},
           .pwm_channels = 8,
           .uploads = {},
           .links = s3_links,
@@ -456,6 +478,8 @@ const std::array<Board, 4> all_boards{{
           .i2c_buses = 3,
           .pio_machines = 0,
           .i2c = blackpill_i2c,
+          .uarts = 2,
+          .uart = blackpill_uart,
           .pwm_channels = 0,
           .uploads = blackpill_uploads,
           .links = {},
@@ -486,6 +510,8 @@ const std::array<Board, 4> all_boards{{
           .i2c_buses = 2,
           .pio_machines = 12,
           .i2c = pico2_i2c,
+          .uarts = 2,
+          .uart = pico2_uart,
           .pwm_channels = 0,
           .uploads = pico2_uploads,
           .links = {},
@@ -611,6 +637,23 @@ std::string Board::i2c_name(int controller) const
     if (controller < 0)
         return "PIO";
     return std::format("I2C{}", family == Family::Stm32 ? controller : controller - 1);
+}
+
+int Board::uart_controller(int tx, int rx) const noexcept
+{
+    if (uart.empty())
+        return 1;
+    for (const UartPins &u : uart)
+        if (std::ranges::contains(u.tx, tx) && std::ranges::contains(u.rx, rx))
+            return u.controller;
+    return 0;
+}
+
+std::string Board::uart_name(int controller) const
+{
+    if (family == Family::Stm32)
+        return std::format("USART{}", controller);
+    return std::format("UART{}", family == Family::Rp2 ? controller - 1 : controller);
 }
 
 const Board *board(std::string_view id) noexcept

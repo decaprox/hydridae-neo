@@ -511,8 +511,8 @@ public:
             return;
         const esp32::Channel &ch = channels_[inlets_[inlet]];
         auto x = v.as_f64();
-        const bool event =
-            ch.stepper == esp32::StepperPort::Zero || ch.bridge == esp32::BridgePort::Tare;
+        const bool event = ch.stepper == esp32::StepperPort::Zero ||
+                           ch.bridge == esp32::BridgePort::Tare || ch.command >= 0;
         if (event)
             x = 1; // a bang, whatever it carries
         if (!x) {
@@ -765,6 +765,8 @@ PortType port_type(const esp32::Channel &ch, const Config &c)
     using SP = esp32::StepperPort;
     if (ch.bridge != esp32::BridgePort::None)
         return ch.bridge == esp32::BridgePort::Tare ? PortType::Any : PortType::Float;
+    if (ch.command >= 0)
+        return PortType::Any;
     switch (ch.stepper) {
     case SP::None:
         break;
@@ -829,6 +831,18 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
             chip ? chip->inputs[static_cast<std::size_t>(std::clamp(b.pulses - 25, 0, 2))]
                  : std::string_view("?"),
             b.offset, b.scale, b.unit.empty() ? "" : " " + b.unit, b.rate_hz);
+    }
+    if (ch.pin < 0 && c.buses[static_cast<std::size_t>(ch.bus)].kind == "uart") {
+        const auto &b = c.buses[static_cast<std::size_t>(ch.bus)];
+        const auto &d = b.devices[static_cast<std::size_t>(ch.device)];
+        const esp32::UartSensorType *t = esp32::uart_sensor_type(d.type);
+        if (!t)
+            return {};
+        if (ch.command >= 0)
+            return std::format("{}: anything: {}", t->title,
+                               t->command_docs[static_cast<std::size_t>(ch.command)]);
+        return std::format("{} (TX {}, RX {}), {}, {} Hz", t->title, pn(b.tx), pn(b.rx),
+                           t->units[static_cast<std::size_t>(ch.field)], d.rate_hz);
     }
     if (ch.pin < 0) {
         const auto &d =

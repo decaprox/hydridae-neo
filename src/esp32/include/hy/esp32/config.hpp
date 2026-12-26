@@ -14,7 +14,9 @@
 //           {"kind":"stepper","name":"x","step":25,"dir":26,"en":27,"home":34,
 //            "home_pull":"none","home_low":true,"speed":1000,"accel":2000,"rate":20},
 //           {"kind":"hx711","name":"pressure","chip":"tm7711","dout":32,"sck":33,"pulses":25,
-//            "rate":10,"offset":-180000,"scale":0.0001,"unit":"kPa"}]}
+//            "rate":10,"offset":-180000,"scale":0.0001,"unit":"kPa"},
+//           {"kind":"uart","name":"uart1","tx":25,"rx":26,
+//            "devices":[{"type":"mhz19b","name":"air","rate":0.2,"range":5000,"abc":true}]}]}
 #pragma once
 
 #include <array>
@@ -54,17 +56,20 @@ struct PinConfig
 
 struct DeviceConfig
 {
-    std::string type; // a SensorType id
+    std::string type; // a SensorType id (on an I2C bus) or a UartSensorType's (on a UART)
     std::string name; // the prefix of its ports; empty: the type
     int addr = -1;    // -1: the type's default
     double rate_hz = 2;
+    // mhz19b
+    int range = 5000; // the detection range, ppm: 2000, 5000 or 10000
+    bool abc = true;  // automatic baseline correction: the lowest of each 24 h is 400 ppm
     friend bool operator==(const DeviceConfig &, const DeviceConfig &) = default;
 };
 
 /// A group of pins working together: an I2C bus with its sensors (kind "i2c"), a stepper
-/// motor driver with STEP/DIR inputs (kind "stepper": A4988, DRV8825, TMC2208…), or a 24-bit
+/// motor driver with STEP/DIR inputs (kind "stepper": A4988, DRV8825, TMC2208…), a 24-bit
 /// bridge ADC on DOUT and SCK (kind "hx711": HX711, HX710A/B, TM7711: load cells, pressure
-/// sensors such as the MPS20N0040D).
+/// sensors such as the MPS20N0040D), or a UART with a sensor on it (kind "uart").
 struct BusConfig
 {
     std::string kind = "i2c";
@@ -75,7 +80,7 @@ struct BusConfig
     bool pio = false;    // RP2350: on a PIO state machine, any two pins with SCL = SDA + 1
     int controller = -1; // ESP32: its I2C controller, 0 (Wire) or 1 (Wire1); -1: the next free
                          // one in config order. (An STM32's and an RP2350's come from its pins.)
-    std::vector<DeviceConfig> devices;
+    std::vector<DeviceConfig> devices; // of an I2C bus; of a UART: one at most
     // stepper
     int step = -1, dir = -1;
     int en = -1;               // the driver's ENABLE, -1: none (wired to enabled)
@@ -96,6 +101,8 @@ struct BusConfig
     double offset = 0;          // the value is (count − offset) × scale
     double scale = 1;
     std::string unit; // what the value is in, for people ("kPa", "g"); empty: counts
+    // uart (its speed is the sensor's: UartSensorType::baud)
+    int tx = -1, rx = -1; // the board's pins: TX to the sensor's RX, RX to its TX
     friend bool operator==(const BusConfig &, const BusConfig &) = default;
 };
 
@@ -128,6 +135,20 @@ struct SensorType
 };
 std::span<const SensorType> sensor_types() noexcept;
 const SensorType *sensor_type(std::string_view id) noexcept;
+
+/// A sensor on a UART the firmware knows how to read.
+struct UartSensorType
+{
+    std::string_view id, title;
+    int baud;                                       // 8N1
+    double rate_hz, max_hz;                         // readings a second: the usual, the most
+    std::span<const std::string_view> fields;       // one outlet each: "co2"…
+    std::span<const std::string_view> units;        // per field
+    std::span<const std::string_view> commands;     // one inlet each, any value: "calibrate"
+    std::span<const std::string_view> command_docs; // per command
+};
+std::span<const UartSensorType> uart_sensor_types() noexcept;
+const UartSensorType *uart_sensor_type(std::string_view id) noexcept;
 
 /// A 24-bit bridge ADC of the HX711 kind: one data line clocked out by SCK; the pulses after the
 /// 24 bits pick what the next reading is of.
@@ -184,10 +205,11 @@ struct Channel
     int bus = -1, device = -1, field = -1; // a sensor field (bus also for a stepper)
     StepperPort stepper = StepperPort::None;
     BridgePort bridge = BridgePort::None;
+    int command = -1; // of a UART sensor (UartSensorType::commands): an inlet, any value
 };
 /// Every channel in wire order: the pins in config order, then the buses in config order (an
 /// I2C bus: each sensor's fields; a stepper: target, speed, enable, zero, position, home; a
-/// bridge ADC: value, tare).
+/// bridge ADC: value, tare; a UART: its sensor's fields, then its commands).
 std::vector<Channel> channels(const Config &c);
 /// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
 std::string port_name(const Config &c, const PinConfig &p);
@@ -207,6 +229,12 @@ std::optional<std::pair<int, int>> i2c_pins_for(const Config &c, int controller,
 /// `controller`, or the first one no bus before it has (and none names).
 std::vector<int> i2c_controllers(const Config &c);
 int i2c_controller_of(const Config &c, std::size_t bus);
+
+/// The UART each uart bus is on, 1-based (0: another bus, a pair of no UART, or none left): an
+/// STM32's and an RP2350's from its pins, an ESP32's the next in config order.
+std::vector<int> uart_controllers(const Config &c);
+/// Free TX and RX pins on a UART no bus is on yet. None: no UART or no pins are free.
+std::optional<std::pair<int, int>> uart_pins_for(const Config &c);
 
 /// Which way the link goes ("usb", "uart"; "" for a board with one way).
 std::string link_of(const Config &c);

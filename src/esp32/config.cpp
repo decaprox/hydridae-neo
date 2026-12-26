@@ -50,6 +50,18 @@ const std::array<SensorType, 4> all_sensors{{
      bmp180_units},
 }};
 
+constexpr std::array<std::string_view, 2> mhz19b_fields{"co2", "temperature"};
+constexpr std::array<std::string_view, 2> mhz19b_units{"ppm", "°C"};
+constexpr std::array<std::string_view, 1> mhz19b_commands{"calibrate"};
+constexpr std::array<std::string_view, 1> mhz19b_command_docs{
+    "the air now becomes 400 ppm, kept by the sensor (first 20 minutes in fresh air)"};
+
+// The firmware has a reader for each (hylink.h, mhz19_step).
+const std::array<UartSensorType, 1> all_uart_sensors{{
+    {"mhz19b", "MH-Z19B CO2", 9600, 0.2, 1, mhz19b_fields, mhz19b_units, mhz19b_commands,
+     mhz19b_command_docs},
+}};
+
 const std::array<BridgeChip, 4> all_bridges{{
     {"hx711", "HX711", {"A, gain 128", "B, gain 32", "A, gain 64"}, 80},
     {"hx710a", "HX710A", {"differential, 10 Hz", "temperature", "differential, 40 Hz"}, 40},
@@ -241,6 +253,23 @@ std::expected<Config, std::string> parse_config(std::string_view text)
                     c.buses.push_back(std::move(bus));
                     continue;
                 }
+                if (bus.kind == "uart") {
+                    bus.tx = get_or<int>(b, "tx", -1);
+                    bus.rx = get_or<int>(b, "rx", -1);
+                    if (const auto d = b.find("devices"); d != b.end() && d->is_array())
+                        for (const json &dj : *d) {
+                            DeviceConfig dev;
+                            dev.type = get_or<std::string>(dj, "type", "");
+                            dev.name = get_or<std::string>(dj, "name", "");
+                            const UartSensorType *t = uart_sensor_type(dev.type);
+                            dev.rate_hz = get_or<double>(dj, "rate", t ? t->rate_hz : 1);
+                            dev.range = get_or<int>(dj, "range", 5000);
+                            dev.abc = get_or<bool>(dj, "abc", true);
+                            bus.devices.push_back(std::move(dev));
+                        }
+                    c.buses.push_back(std::move(bus));
+                    continue;
+                }
                 bus.sda = get_or<int>(b, "sda", brd ? brd->sda : 21);
                 bus.scl = get_or<int>(b, "scl", brd ? brd->scl : 22);
                 bus.freq = get_or<int>(b, "freq", 400000);
@@ -306,6 +335,25 @@ std::string to_json(const Config &c)
             if (!b.unit.empty())
                 hj["unit"] = b.unit;
             j["buses"].push_back(std::move(hj));
+            continue;
+        }
+        if (b.kind == "uart") {
+            json uj = {{"kind", b.kind},
+                       {"name", b.name},
+                       {"tx", b.tx},
+                       {"rx", b.rx},
+                       {"devices", json::array()}};
+            for (const DeviceConfig &d : b.devices) {
+                json dj = {{"type", d.type}, {"rate", d.rate_hz}};
+                if (!d.name.empty())
+                    dj["name"] = d.name;
+                if (d.type == "mhz19b") {
+                    dj["range"] = d.range;
+                    dj["abc"] = d.abc;
+                }
+                uj["devices"].push_back(std::move(dj));
+            }
+            j["buses"].push_back(std::move(uj));
             continue;
         }
         json bj = {{"kind", b.kind}, {"name", b.name}, {"sda", b.sda},
@@ -437,6 +485,10 @@ std::vector<std::string> problems(const Config &c)
         out.push_back("at most eight steppers");
     if (std::ranges::count(c.buses, std::string("hx711"), &BusConfig::kind) > 8)
         out.push_back("at most eight bridge ADCs");
+    if (std::ranges::count(c.buses, std::string("uart"), &BusConfig::kind) > b->uarts)
+        out.push_back(std::format("the {} has {} UARTs for sensors", b->title, b->uarts));
+    std::map<int, std::string> uarts; // UART -> its bus
+    const std::vector<int> bus_uarts = uart_controllers(c);
     for (const BusConfig &bus : c.buses) {
         if (bus.kind == "stepper") {
             const auto out_pin = [&](int gpio, const char *what) {
@@ -492,6 +544,48 @@ std::vector<std::string> problems(const Config &c)
                                           chip ? chip->max_hz : 80));
             if (!std::isfinite(bus.offset) || !std::isfinite(bus.scale) || bus.scale == 0)
                 out.push_back(bus.name + ": the offset and a scale other than 0 must be numbers");
+            continue;
+        }
+        if (bus.kind == "uart") {
+            bool ok = true; // both pins are there to take
+            if (bus.tx < 0) {
+                out.push_back(bus.name + " TX: no pin");
+                ok = false;
+            } else if (!take(bus.tx, bus.name + " TX"))
+                ok = false;
+            else if (!b->pin(bus.tx)->output)
+                out.push_back(std::format("{} TX: {} is input only", bus.name, pn(bus.tx)));
+            if (bus.rx < 0) {
+                out.push_back(bus.name + " RX: no pin");
+                ok = false;
+            } else if (!take(bus.rx, bus.name + " RX"))
+                ok = false;
+            else if (!b->pin(bus.rx)->input)
+                out.push_back(std::format("{} RX: {} cannot be an input", bus.name, pn(bus.rx)));
+            const int u = bus_uarts[static_cast<std::size_t>(&bus - c.buses.data())];
+            if (ok && u == 0 && !b->uart.empty())
+                out.push_back(std::format("{}: TX {} and RX {} are not the pins of one UART",
+                                          bus.name, pn(bus.tx), pn(bus.rx)));
+            if (u > 0)
+                if (const auto [it, fresh] = uarts.try_emplace(u, bus.name); !fresh)
+                    out.push_back(std::format("{} and {} are both on {}", it->second, bus.name,
+                                              b->uart_name(u)));
+            if (bus.devices.size() > 1)
+                out.push_back(bus.name + ": one sensor on a UART");
+            for (const DeviceConfig &d : bus.devices) {
+                const UartSensorType *t = uart_sensor_type(d.type);
+                if (!t) {
+                    out.push_back(bus.name + ": unknown UART sensor `" + d.type + "`");
+                    continue;
+                }
+                const std::string &name = d.name.empty() ? d.type : d.name;
+                if (!(d.rate_hz >= 0.001 && d.rate_hz <= t->max_hz))
+                    out.push_back(std::format("{}: rate {} Hz is out of [0.001, {}]", name,
+                                              d.rate_hz, t->max_hz));
+                if (d.type == "mhz19b" && d.range != 2000 && d.range != 5000 && d.range != 10000)
+                    out.push_back(
+                        std::format("{}: range {} ppm: 2000, 5000 or 10000", name, d.range));
+            }
             continue;
         }
         if (bus.kind != "i2c") {
@@ -678,6 +772,63 @@ std::vector<int> i2c_controllers(const Config &c)
     return out;
 }
 
+std::vector<int> uart_controllers(const Config &c)
+{
+    std::vector<int> out(c.buses.size(), 0);
+    const Board *b = board(c.board);
+    if (!b)
+        return out;
+    int next = 1;
+    for (std::size_t i = 0; i < c.buses.size(); ++i) {
+        const BusConfig &bus = c.buses[i];
+        if (bus.kind != "uart")
+            continue;
+        if (!b->uart.empty())
+            out[i] = b->uart_controller(bus.tx, bus.rx);
+        else if (next <= b->uarts)
+            out[i] = next++;
+    }
+    return out;
+}
+
+std::optional<std::pair<int, int>> uart_pins_for(const Config &c)
+{
+    const Board *b = board(c.board);
+    if (!b)
+        return std::nullopt;
+    std::set<int> used(link_pins(c).begin(), link_pins(c).end());
+    used.insert(b->reserved.begin(), b->reserved.end());
+    for (const PinConfig &p : c.pins)
+        if (p.mode != Mode::Off)
+            used.insert(p.gpio);
+    for (const BusConfig &bus : c.buses)
+        for (const int g : bus_pins(bus))
+            used.insert(g);
+    const std::vector<int> taken = uart_controllers(c);
+    if (b->uart.empty()) { // any pins: two free ones in a row
+        if (std::ranges::count(c.buses, std::string("uart"), &BusConfig::kind) >= b->uarts)
+            return std::nullopt;
+        const auto free = [&](int g) {
+            const PinCaps *pc = b->pin(g);
+            return pc && pc->input && pc->output && !pc->strapping && !pc->caution &&
+                   !used.contains(g);
+        };
+        for (std::size_t i = 0; i + 1 < b->pins.size(); ++i)
+            if (free(b->pins[i].gpio) && free(b->pins[i + 1].gpio))
+                return std::pair{b->pins[i].gpio, b->pins[i + 1].gpio};
+        return std::nullopt;
+    }
+    for (const UartPins &u : b->uart) {
+        if (std::ranges::contains(taken, u.controller))
+            continue;
+        for (const int tx : u.tx)
+            for (const int rx : u.rx)
+                if (!used.contains(tx) && !used.contains(rx))
+                    return std::pair{tx, rx};
+    }
+    return std::nullopt;
+}
+
 int pio_machines_left(const Config &c)
 {
     const Board *b = board(c.board);
@@ -723,6 +874,17 @@ std::string upload_of(const Config &c)
     return b && !b->uploads.empty() ? std::string(b->uploads.front()) : std::string();
 }
 
+std::span<const UartSensorType> uart_sensor_types() noexcept
+{
+    return all_uart_sensors;
+}
+
+const UartSensorType *uart_sensor_type(std::string_view id) noexcept
+{
+    const auto it = std::ranges::find(all_uart_sensors, id, &UartSensorType::id);
+    return it == all_uart_sensors.end() ? nullptr : &*it;
+}
+
 std::span<const BridgeChip> bridge_chips() noexcept
 {
     return all_bridges;
@@ -741,6 +903,8 @@ std::vector<int> bus_pins(const BusConfig &b)
         out = {b.step, b.dir, b.en, b.home};
     else if (b.kind == "hx711")
         out = {b.dout, b.sck};
+    else if (b.kind == "uart")
+        out = {b.tx, b.rx};
     else
         out = {b.sda, b.scl};
     std::erase_if(out, [](int g) { return g < 0; });
@@ -798,6 +962,30 @@ std::vector<Channel> channels(const Config &c)
             }
             continue;
         }
+        if (bus.kind == "uart") {
+            for (std::size_t di = 0; di < bus.devices.size(); ++di) {
+                const DeviceConfig &d = bus.devices[di];
+                const UartSensorType *t = uart_sensor_type(d.type);
+                if (!t)
+                    continue;
+                const auto add = [&](std::string_view port) -> Channel & {
+                    Channel ch;
+                    ch.id = id++;
+                    ch.name = (d.name.empty() ? d.type : d.name) + "." + std::string(port);
+                    ch.bus = static_cast<int>(bi);
+                    ch.device = static_cast<int>(di);
+                    return out.emplace_back(std::move(ch));
+                };
+                for (std::size_t f = 0; f < t->fields.size(); ++f)
+                    add(t->fields[f]).field = static_cast<int>(f);
+                for (std::size_t k = 0; k < t->commands.size(); ++k) {
+                    Channel &ch = add(t->commands[k]);
+                    ch.output = true;
+                    ch.command = static_cast<int>(k);
+                }
+            }
+            continue;
+        }
         if (bus.kind != "i2c")
             continue;
         for (std::size_t di = 0; di < bus.devices.size(); ++di) {
@@ -851,7 +1039,7 @@ std::uint32_t to_wire(const Config &c, const Channel &ch, double v)
     default:
         break;
     }
-    if (ch.bridge == BridgePort::Tare)
+    if (ch.bridge == BridgePort::Tare || ch.command >= 0)
         return 1;
     if (ch.pin < 0)
         return 0;

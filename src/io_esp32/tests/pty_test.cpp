@@ -223,11 +223,15 @@ TEST_CASE("pico2: the same node on a Pico 2", "[esp32][pico2]")
     NodeDef adc("pico2");
     adc.attrs["code"] = Value::string(
         R"({"board":"rpipico2","pins":[{"gpio":26,"mode":"adc"}],
-            "buses":[{"kind":"hx711","name":"scale","dout":14,"sck":15}]})");
+            "buses":[{"kind":"hx711","name":"scale","dout":14,"sck":15},
+                     {"kind":"uart","tx":0,"rx":1,"devices":[{"type":"mhz19b","name":"air"}]}]})");
     const NodeId a = h.engine.add_node(adc);
     REQUIRE(h.engine.ports(a)->outlets[0].name == "adc26");
     CHECK(h.engine.ports(a)->outlets[1].name == "scale.value");
     CHECK(h.engine.ports(a)->inlets[0].name == "scale.tare");
+    CHECK(h.engine.ports(a)->outlets[2].name == "air.co2");
+    CHECK(h.engine.ports(a)->outlets[3].name == "air.temperature");
+    CHECK(h.engine.ports(a)->inlets[1].name == "air.calibrate");
 }
 
 TEST_CASE("esp32: hello, values both ways through a pty pair", "[esp32]")

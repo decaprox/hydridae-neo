@@ -3,11 +3,13 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QtTest/QtTest>
 
 #include "hy/editor_core/geometry.hpp"
@@ -170,7 +172,7 @@ private Q_SLOTS:
         QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
         QMenu *menu = button(QStringLiteral("+ bus"))->menu();
         QVERIFY(menu);
-        QCOMPARE(menu->actions().size(), qsizetype{2});
+        QCOMPARE(menu->actions().size(), qsizetype{3});
         QCOMPARE(menu->actions()[1]->text(), QStringLiteral("I2C1 (Wire1) — any pins"));
         menu->actions()[1]->trigger(); // I2C1 first: on the usual pins 8, 9
         QApplication::processEvents();
@@ -302,6 +304,62 @@ private Q_SLOTS:
             bus.sck = 15;
             c.buses.push_back(bus);
         });
+        // a UART: UART0 first; its TX moved to a pin of UART1 takes RX there
+        const auto uart_item = [d] { // of "+ bus", beside the I2C ones
+            return d->findChild<QAction *>(QStringLiteral("add_uart"));
+        };
+        QTRY_VERIFY(uart_item() != nullptr);
+        QVERIFY(uart_item()->isEnabled());
+        uart_item()->trigger();
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.back().name, std::string("uart0"));
+        QCOMPARE(d->config().buses.back().tx, 0);
+        QCOMPARE(d->config().buses.back().rx, 1);
+        QComboBox *tx = nullptr;
+        QTRY_VERIFY((tx = d->findChild<QComboBox *>(QStringLiteral("uart_tx"))) != nullptr);
+        const int gp8 = tx->findData(8);
+        QVERIFY(gp8 >= 0);
+        tx->setCurrentIndex(gp8);
+        Q_EMIT tx->activated(gp8);
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.back().tx, 8);
+        QCOMPARE(d->config().buses.back().rx, 9);
+        QCOMPARE(d->config().buses.back().name, std::string("uart1")); // the name follows
+        // a sensor on it, and one on a second UART: a name of its own
+        const auto add_sensor = [d] {
+            QPushButton *adds = nullptr;
+            QTRY_VERIFY((adds = d->findChild<QPushButton *>(QStringLiteral("uart_add_sensor"))) !=
+                        nullptr);
+            QCOMPARE(adds->menu()->actions()[0]->text(), QStringLiteral("MH-Z19B CO2"));
+            adds->menu()->actions()[0]->trigger();
+            QApplication::processEvents();
+        };
+        add_sensor();
+        QCOMPARE(d->config().buses.back().devices.size(), std::size_t{1});
+        QCOMPARE(d->config().buses.back().devices[0].type, std::string("mhz19b"));
+        QCOMPARE(d->config().buses.back().devices[0].rate_hz, 0.2);
+        QVERIFY(!d->findChild<QPushButton *>(QStringLiteral("uart_add_sensor"))); // one a line
+        QVERIFY(d->add_uart_bus());
+        QApplication::processEvents();
+        QCOMPARE(d->config().buses.back().name, std::string("uart0"));
+        add_sensor();
+        QCOMPARE(d->config().buses.back().devices[0].name, std::string("mhz19b2"));
+        QVERIFY(!d->add_uart_bus()); // both are taken
+        QVERIFY(!uart_item()->isEnabled());
+        QVERIFY(esp32::problems(d->config()).empty());
+        d->edit([](esp32::Config &c) { c.buses.pop_back(); });
+        QApplication::processEvents();
+        QVERIFY(esp32::problems(d->config()).empty());
+        if (const QString dir = qEnvironmentVariable("HY_SCREENSHOTS"); !dir.isEmpty()) {
+            d->select_pin(8);
+            QApplication::processEvents();
+            for (QScrollArea *a : d->findChildren<QScrollArea *>())
+                a->verticalScrollBar()->setValue(0);
+            QApplication::processEvents();
+            w->grab().save(dir + QStringLiteral("/firmware-designer-uart.png"));
+        }
+        d->edit([](esp32::Config &c) { c.buses.pop_back(); });
+        QApplication::processEvents();
         // "+ bus": I2C0, I2C1 with their pins, and the PIO: two pins in a row, as many buses as
         // there are state machines
         const auto button = [d](const QString &text) -> QPushButton * {
@@ -313,7 +371,7 @@ private Q_SLOTS:
         QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
         QMenu *menu = button(QStringLiteral("+ bus"))->menu();
         QVERIFY(menu);
-        QCOMPARE(menu->actions().size(), qsizetype{3});
+        QCOMPARE(menu->actions().size(), qsizetype{4});
         QVERIFY(menu->actions()[0]->text().startsWith(QStringLiteral("I2C0 — SDA GP0/GP4")));
         QVERIFY(menu->actions()[2]->text().startsWith(QStringLiteral("PIO")));
         menu->actions()[2]->trigger();
@@ -400,7 +458,7 @@ private Q_SLOTS:
         QTRY_VERIFY(button(QStringLiteral("+ bus")) != nullptr);
         QMenu *menu = button(QStringLiteral("+ bus"))->menu();
         QVERIFY(menu);
-        QCOMPARE(menu->actions().size(), qsizetype{3});
+        QCOMPARE(menu->actions().size(), qsizetype{4});
         QVERIFY(menu->actions()[0]->text().startsWith(QStringLiteral("I2C1 — SDA PB7/PB9")));
         menu->actions()[0]->trigger();
         QApplication::processEvents();
@@ -593,6 +651,111 @@ private Q_SLOTS:
         QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
         QTRY_VERIFY(d->isVisible());
         QCOMPARE(d->config().buses.size(), std::size_t{3});
+        d->close_back(false);
+    }
+
+    void ctrl_z_goes_through_the_edits()
+    {
+        auto w = std::make_unique<MainWindow>(Settings{}, false);
+        w->resize(1400, 860);
+        w->show();
+        w->activateWindow();
+        w->attach(std::make_unique<LoopbackTransport>(hub, engine, 1, protocol::Role::Editor),
+                  "loop");
+        w->poll();
+        w->session()->req(protocol::req::New{});
+        w->poll();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        QVERIFY(w->editor()->add_object("esp32 /dev/ttyUSB0", {80, 80}));
+        w->poll();
+        const editor::Rect r = node_rect(w->session()->snapshot.nodes[0], w->editor()->view);
+        const QPoint mid(static_cast<int>(r.x + r.w / 2), static_cast<int>(r.y + r.h / 2));
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(w->firmware_designer() && w->firmware_designer()->isVisible());
+        FirmwareDesigner *d = w->firmware_designer();
+        // as a user's keys: to the widget with the focus, through the window's shortcuts
+        const auto keys = [&](Qt::Key k, Qt::KeyboardModifiers m) {
+            QTest::keyClick(w->windowHandle(), k, m);
+            QApplication::processEvents();
+        };
+        const auto back = [&] { keys(Qt::Key_Z, Qt::ControlModifier); };
+        const auto forth = [&] { keys(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier); };
+        const auto button = [d](const QString &text) -> QPushButton * {
+            for (QPushButton *b : d->findChildren<QPushButton *>())
+                if (b->text() == text && b->isVisible())
+                    return b;
+            return nullptr;
+        };
+        QTRY_COMPARE(QApplication::focusWidget(), d);
+
+        // nothing to undo here: the patch behind keeps its node
+        const esp32::Config first = d->config();
+        back();
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
+        QVERIFY(d->config() == first);
+
+        // a button's edit, back and forth; the pin that was picked is picked again
+        d->select_pin(25);
+        QApplication::processEvents();
+        button(QStringLiteral("output"))->click();
+        QApplication::processEvents();
+        const esp32::Config with_pin = d->config();
+        QVERIFY(with_pin != first);
+        d->select_pin(34);
+        back();
+        QVERIFY(d->config() == first);
+        QCOMPARE(d->board()->selected(), 25);
+        forth();
+        QVERIFY(d->config() == with_pin);
+        keys(Qt::Key_Z, Qt::ControlModifier);
+        keys(Qt::Key_Y, Qt::ControlModifier);
+        QVERIFY(d->config() == with_pin);
+
+        // typing in a field is one step, undone from the field itself; the keys stay here after
+        QLineEdit *name = nullptr;
+        for (QLineEdit *e : d->findChildren<QLineEdit *>())
+            if (e->isVisible() && !qobject_cast<QAbstractSpinBox *>(e->parentWidget())) {
+                name = e;
+                break;
+            }
+        QVERIFY(name);
+        name->setFocus();
+        for (const Qt::Key k : {Qt::Key_L, Qt::Key_E, Qt::Key_D})
+            QTest::keyClick(w->windowHandle(), k);
+        const esp32::Config named = d->config();
+        QVERIFY(std::ranges::contains(named.pins, std::string("led"), &esp32::PinConfig::name));
+        back();
+        QVERIFY(d->config() == with_pin);
+        QCOMPARE(QApplication::focusWidget(), d);
+        forth();
+        QVERIFY(d->config() == named);
+
+        // Revert is a step too, and a new edit drops what was undone
+        button(QStringLiteral("Revert"))->click();
+        QApplication::processEvents();
+        QVERIFY(d->config() == first);
+        back();
+        QVERIFY(d->config() == named);
+        QVERIFY(d->add_uart_bus());
+        QVERIFY(!d->redo());
+        back();
+        QVERIFY(d->config() == named);
+        back();
+        back();
+        back();
+        QVERIFY(d->config() == first);
+        w->poll();
+        QCOMPARE(w->session()->snapshot.nodes.size(), std::size_t{1});
+
+        // opened again: a history of its own
+        QVERIFY(d->redo());
+        d->close_back(true);
+        w->poll();
+        QTest::mouseClick(w->view(), Qt::MiddleButton, {}, mid);
+        QTRY_VERIFY(d->isVisible());
+        QVERIFY(!d->undo());
+        QVERIFY(!d->redo());
         d->close_back(false);
     }
 };

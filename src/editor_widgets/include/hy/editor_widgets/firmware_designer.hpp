@@ -7,6 +7,8 @@
 //
 // Edits stay here until they are applied: Esc, a click outside or "Done" apply them (the node is
 // made again with the new ports); Build and Flash apply first. "Revert" goes back to the node's.
+// Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y) go through the edits made since it opened, from any field here;
+// the patch's own undo is not reached while the window is open.
 #pragma once
 
 #include <functional>
@@ -14,6 +16,8 @@
 #include <string_view>
 #include <vector>
 
+#include <QElapsedTimer>
+#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
@@ -102,11 +106,17 @@ public:
     /// Changes the config as the side panel does (tests, and the panel itself).
     void edit(const std::function<void(esp32::Config &)> &change, bool rebuild = true);
     void select_pin(int gpio);
+    /// One edit back, or forward again; the pin that was picked at the edit is picked. Typing in
+    /// one field without a pause is one edit. False when there is nothing (or no right) to.
+    bool undo();
+    bool redo();
     /// A new I2C bus on that controller (1-based: an STM32's I2C1…, an ESP32's I2C0 is 1), on
     /// free pins. False when a bus is on it already or no pins are free.
     bool add_i2c_bus(int controller);
     /// A new bridge ADC (BridgeChip id) with OUT and SCK on two free pins. False: none free.
     bool add_bridge(std::string_view chip);
+    /// A new UART bus, with no sensor yet. False: no UART or no pins are free.
+    bool add_uart_bus();
     /// The changed config to the node (nothing when it did not change). False if it has problems.
     bool apply();
     void build(bool flash);
@@ -123,6 +133,7 @@ protected:
     void resizeEvent(QResizeEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     bool eventFilter(QObject *o, QEvent *e) override;
+    bool event(QEvent *e) override;
 
 private:
     void place();
@@ -132,12 +143,23 @@ private:
     std::string node_board() const; // the board its type is for (Board::id)
     void refresh();                 // status, progress, log, buttons (timer)
     void changed(bool rebuild);     // after an edit
+    /// The config before an edit, and the pin picked at it.
+    struct Step
+    {
+        esp32::Config cfg;
+        int selected = -1;
+    };
+    void remember(esp32::Config before, QObject *field); // a step for undo()
+    bool step(std::vector<Step> &from, std::vector<Step> &to);
+    bool history_key(QEvent *e); // Ctrl+Z and the like: taken here
     void rebuild_side();
     void add_pin_editor(QVBoxLayout *lay);
-    void add_buses(QVBoxLayout *lay);
+    void add_buses(QVBoxLayout *lay); // the I2C ones; "+ bus" makes a UART too
     void add_steppers(QVBoxLayout *lay);
     void add_bridges(QVBoxLayout *lay); // HX711-kind ADCs: load cells, pressure sensors
-    void add_upload(QVBoxLayout *lay);  // the link and the flashing, where a board has choices
+    void add_uarts(QVBoxLayout *lay);   // their cards, under the I2C ones
+    QWidget *uart_sensor_row(QWidget *card, std::size_t bus, std::size_t device);
+    void add_upload(QVBoxLayout *lay); // the link and the flashing, where a board has choices
     esp32::PinConfig *selected_pin();
 
     editor::Editor *ed_ = nullptr;
@@ -146,6 +168,9 @@ private:
     std::string loaded_; // to_json of what the node has (or was last sent)
     std::string seen_;   // the node's config at the last look
     bool rebuild_pending_ = false;
+    std::vector<Step> undo_, redo_;
+    QPointer<QObject> typing_; // the field of the last step: what follows at once joins it
+    QElapsedTimer typed_;
     int selected_ = -1;
     editor::Look look_ = editor::Look::dark();
     QTimer timer_;

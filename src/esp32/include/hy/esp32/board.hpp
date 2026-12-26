@@ -73,6 +73,14 @@ struct I2cPins
     std::span<const int> sda, scl;
 };
 
+/// A UART and the pins it can have (STM32, RP2350: fixed by the pin functions; the ESP32 routes any
+/// pin, it has none of these). The one the link may take is not here.
+struct UartPins
+{
+    int controller; // 1-based: USART1…, the RP2350's UART0 is 1
+    std::span<const int> tx, rx;
+};
+
 /// One way the link to the engine can go, where a board has more than one (the S3: its own USB or
 /// UART0 through the board's USB chip): the pins it takes.
 struct Link
@@ -98,9 +106,11 @@ struct Board
     int led = 2;                            // the on-board LED
     bool led_low = false;                   // lit when driven low
     int i2c_buses = 2;                      // I2C controllers
-    int pio_machines = 0;         // PIO state machines (the RP2350's 12): I2C buses, bridge ADCs
-    std::span<const I2cPins> i2c; // empty: any pins
-    int pwm_channels = 16;        // ESP32: LEDC channels; STM32: by timers (PinCaps)
+    int pio_machines = 0;           // PIO state machines (the RP2350's 12): I2C buses, bridge ADCs
+    std::span<const I2cPins> i2c;   // empty: any pins
+    int uarts = 2;                  // UARTs for the patch (the ESP32's UART1 and UART2)
+    std::span<const UartPins> uart; // empty: any pins
+    int pwm_channels = 16;          // ESP32: LEDC channels; STM32: by timers (PinCaps)
     std::span<const std::string_view> uploads; // how it is flashed, the default first; empty: one
     std::span<const Link> links; // the ways of the link, the default first; empty: `link` only
     std::string_view name;       // short, for people: "ESP32", "ESP32-S3", "Black Pill", "Pico 2"
@@ -127,6 +137,10 @@ struct Board
     /// A controller (1-based, as i2c_controller gives it) for people: the STM32's "I2C1"…, the
     /// ESP32's and the RP2350's "I2C0", "I2C1" (they count from 0); "PIO" for pio_i2c (−1).
     std::string i2c_name(int controller) const;
+    /// The UART a TX/RX pair is of, 1-based: 0 when the pair is not one (the ESP32: always 1).
+    int uart_controller(int tx, int rx) const noexcept;
+    /// A UART (1-based) for people: "USART1", the ESP32's "UART1", the RP2350's "UART0".
+    std::string uart_name(int controller) const;
 };
 
 /// The boards there are: the ESP32-WROOM-32 module (PlatformIO's generic `esp32dev`), whatever
