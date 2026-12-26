@@ -1,95 +1,88 @@
-# ADR-0012: Переход на C++/Qt
+# ADR-0012: The move to C++/Qt
 
-- Статус: принято (подтверждено владельцем проекта, 2026-11-30)
-- Дата: 2026-11-30
-- Связанные задачи: M0-05 (HYD-8); описание устройства — `docs/internals/`
-- Уточняет: ADR-0001…0011 (остаются в силе, если `docs/internals/` не говорит иное; ADR-0008 «Редактор на iced» заменён решением D3, ADR-0011 — неосуществлённое исследование WASM; оба удалены, есть в истории git)
-- Дополняется: ADR-0013 (узлы `cv.*`, M10), ADR-0014 (ABI плагинов v2, M8-01)
+- Status: accepted
+- Date: 2026-11-30
+- Related tasks: M0-05 (HYD-8); how it is made is in `docs/internals/`
+- Refines: ADR-0001…0011 (they stay in force unless `docs/internals/` says otherwise; ADR-0008 "The editor on iced" is replaced by decision D3, ADR-0011 is an unrealized study of WASM; both are removed and are in the git history)
+- Extended by: ADR-0013 (the `cv.*` nodes, M10), ADR-0014 (plugin ABI v2, M8-01)
 
-## Контекст
+## Context
 
-Hydridae — dataflow-среда для лабораторной автоматизации: движок, стандартные узлы, протокол v5, редактор,
-Python, плагины, устройства, камеры. Эталонная реализация — Rust, коммит `485399e` (фазы 1–8, ≈35 тыс. строк,
-136 типов узлов). Решено переписать проект на C++23 + Qt 6, сохранив публичные контракты, а Rust-версию
-оставить оракулом тестов. Все решения ниже подтверждены владельцем 2026-11-30; этот ADR их фиксирует,
-чтобы спецификация ссылалась на принятое решение, а не на устную договорённость. Сами решения здесь не пересматриваются.
+Hydridae is a dataflow environment for laboratory automation: the engine, standard nodes, protocol v5, the editor,
+Python, plugins, devices, cameras. The reference implementation was in Rust, commit `485399e` (phases 1–8, ≈35 thousand lines,
+136 node types). It was decided to rewrite the project in C++23 + Qt 6, keep the public contracts and leave the Rust
+version as the oracle of the tests. This ADR records the decisions so that the documentation can refer to them;
+the decisions themselves are not reconsidered here.
 
-## Решение
+## Decision
 
-### D1–D14 
+### D1–D14
 
-| # | Решение | Основание |
+| # | Decision | Reason |
 |---|---|---|
-| D1 | Публичные контракты сохраняются побайтно (список — ниже); исключение — C ABI плагинов (D7) | Rust — оракул; патчи и библиотеки работают; миграция по частям |
-| D2 | Ядро (`core`, `expr`, `engine`, `hub`, `protocol`, `client`, `nodes_std`) — стандартный C++23 без Qt; Qt только в транспорте сервера, вводе-выводе, редакторе | Детерминированные тесты без `QCoreApplication`; headless-сборка для Raspberry Pi; проверка сборкой `-DHY_QT=OFF` |
-| D3 | Редактор — Qt Widgets + собственный канвас на `QPainter`, не Qt Quick (Q-C) | Канвас Rust-версии переносится 1:1; меню, dock, несколько окон; `QTest` и `QWidget::grab()` |
-| D4 | Ввод-вывод — Qt (`Network`, `WebSockets`, `SerialPort`, `Bluetooth`) на выделенном IO-потоке; граница с движком — `IoRuntime`/`NodeSender` | Аналог tokio-рантайма; узлы устройств не блокируют планировщик |
-| D5 | Только модули Qt под LGPL: не `Charts`, `Graphs`, `MQTT`, `HttpServer`, `DataVisualization` | Лицензия проекта — MIT (Q-B) |
-| D6 | Python — pybind11 (embed); SDK `python/hydridae/__init__.py` копируется без правок | Контракт «движок ⇄ SDK» уже зафиксирован функциями `_invoke`, `_create_*`, `_load_library` |
-| D7 | Плагины — новый C ABI v2 (v1 отброшен), заголовок `hy_plugin.h` и C++ SDK | Свобода дизайна; Rust-плагины C++-движком не грузятся, перекрёстных тестов нет; состав — ADR-0014 |
-| D8 | `sigrok-cli` и `gst-launch-1.0` — подпроцессы за `CaptureBackend`/`FrameSource` | libsigrok — GPL; решение ADR-0006/0007 остаётся верным |
-| D9 | CMake ≥ 3.28 + Ninja, C++23, GCC ≥ 13 / Clang ≥ 17, Qt ≥ 6.8 LTS | `std::expected`, `std::move_only_function`, `std::format`; Qt 6.8 поддерживается до 2029-10 |
-| D10 | Ошибки — `std::expected`; исключения не пересекают границы подсистем и обработчики узлов | Предсказуемый горячий путь; чужой код не должен ронять планировщик |
-| D11 | Безопасность памяти — дисциплина: неизменяемые `shared_ptr<const T>`, привязка узлов к потоку планировщика, ASan/UBSan/TSan в CI | В Rust это давал компилятор |
-| D12 | Тесты: порт тестов Rust + золотые трассы от оракула + CTest | Принимается поведение, а не «похожий код» |
-| D13 | Клиентская сессия — отдельная библиотека `hy::client` без GUI; транспорт подставляется | Одна сессия для редактора, тестов и утилит; hub ⇄ client без сокетов |
-| D14 | Имена функций — `snake_case`, как в Rust | Портирование «строка в строку», сверка глазами |
+| D1 | The public contracts are kept byte for byte (the list is below); the exception is the C ABI of plugins (D7) | Rust is the oracle; patches and libraries work; migration in parts |
+| D2 | The core (`core`, `expr`, `engine`, `hub`, `protocol`, `client`, `nodes_std`) is standard C++23 without Qt; Qt only in the server's transport, input-output, the editor | Deterministic tests without `QCoreApplication`; a headless build for Raspberry Pi; checked by the build `-DHY_QT=OFF` |
+| D3 | The editor is Qt Widgets + our own canvas on `QPainter`, not Qt Quick (Q-C) | The canvas of the Rust version is carried over 1:1; menus, docks, several windows; `QTest` and `QWidget::grab()` |
+| D4 | Input-output is Qt (`Network`, `WebSockets`, `SerialPort`, `Bluetooth`) on a dedicated IO thread; the boundary with the engine is `IoRuntime`/`NodeSender` | The counterpart of the tokio runtime; device nodes do not block the scheduler |
+| D5 | Only Qt modules under the LGPL: not `Charts`, `Graphs`, `MQTT`, `HttpServer`, `DataVisualization` | The project's license is MIT (Q-B) |
+| D6 | Python is pybind11 (embed); the SDK `python/hydridae/__init__.py` is copied unchanged | The contract "engine ⇄ SDK" is already fixed by the functions `_invoke`, `_create_*`, `_load_library` |
+| D7 | Plugins are a new C ABI v2 (v1 is dropped), the header `hy_plugin.h` and a C++ SDK | Freedom of design; the C++ engine does not load Rust plugins, there are no cross tests; the contents are in ADR-0014 |
+| D8 | `sigrok-cli` and `gst-launch-1.0` are subprocesses behind `CaptureBackend`/`FrameSource` | libsigrok is GPL; the decision of ADR-0006/0007 still holds |
+| D9 | CMake ≥ 3.28 + Ninja, C++23, GCC ≥ 13 / Clang ≥ 17, Qt ≥ 6.8 LTS | `std::expected`, `std::move_only_function`, `std::format`; Qt 6.8 is supported until 2029-10 |
+| D10 | Errors are `std::expected`; exceptions do not cross the boundaries of subsystems and node handlers | A predictable hot path; foreign code must not bring the scheduler down |
+| D11 | Memory safety is discipline: immutable `shared_ptr<const T>`, nodes bound to the scheduler thread, ASan/UBSan/TSan in CI | In Rust the compiler gave this |
+| D12 | Tests: a port of the Rust tests + golden traces from the oracle + CTest | Behaviour is accepted, not "similar code" |
+| D13 | The client session is a separate library `hy::client` without a GUI; the transport is substituted | One session for the editor, tests and tools; hub ⇄ client without sockets |
+| D14 | Function names are `snake_case`, as in Rust | Porting "line by line", comparing by eye |
 
-Отличия от первоначального текста: D7 — ABI v2 вместо v1 (поэтому из D1 исключён ABI плагинов, X-17);
-D5 и D8 следуют из лицензии MIT; D3 подтверждён через Q-C.
+### Answers to Q-A…Q-K
 
-### Ответы на Q-A…Q-K
-
-Жирным — отличия от умолчаний спецификации.
-
-| # | Решение | Отвергнутая альтернатива («Если иначе») |
+| # | Decision | The rejected alternative |
 |---|---|---|
-| Q-A | Контракты побайтно; исключение — ABI плагинов (v2) | Свободная переработка протокола и формата: отдельный дизайн, теряется оракул и поэтапность |
-| Q-B | **Лицензия MIT**; Qt MQTT, Qt Charts, libsigrok не используются | GPL: Qt MQTT/Charts и libsigrok упростили бы M9–M10, но привязали бы весь бинарник |
-| Q-C | Qt Widgets | Qt Quick: пришлось бы переписать главу 06 |
-| Q-D | Linux x86_64 и aarch64 | Windows/macOS: `Subprocess`, `DynLib`, пути, serial/BLE — отдельный этап |
-| Q-E | **OpenCV обязателен** (узлы `cv.*` и `py` с `cv2`; состав — ADR-0013, M10) | Опциональный OpenCV с чистой реализацией: легче сборка на Pi |
-| Q-F | **Новый репозиторий `hydridae-neo`, только C++, CMake в корне**; Rust-дерево остаётся в прежнем репозитории | `cpp/` внутри Rust-репозитория: CI строит оба дерева |
-| Q-G | libmosquitto | Eclipse Paho C или собственный MQTT 3.1.1 на `QTcpSocket` |
-| Q-H | **Только Python 3.14** | 3.12 (цель 3.14): шире дистрибутивы, сложнее free-threaded |
-| Q-I | Правка Rust-репозитория (`hyd trace`) допустима — сделано | Золотые трассы из тестовых журналов (`Harness::journal`): дороже |
-| Q-J | `Qt Bluetooth` | Прямые вызовы D-Bus (`QtDBus`) при проблемах BlueZ |
-| Q-K | Соединения — ортогональные ломаные, цвета типов сохраняются (стиль «чертёж / блок-схема», темы «графит» и «бумага») | Кубическая Безье; монохром с маркерами типа |
+| Q-A | The contracts byte for byte; the exception is the plugin ABI (v2) | A free redesign of the protocol and format: a separate design, the oracle and the stages are lost |
+| Q-B | **The MIT license**; Qt MQTT, Qt Charts, libsigrok are not used | GPL: Qt MQTT/Charts and libsigrok would simplify M9–M10 but would bind the whole binary |
+| Q-C | Qt Widgets | Qt Quick: chapter 06 would have to be rewritten |
+| Q-D | Linux x86_64 and aarch64 | Windows/macOS: `Subprocess`, `DynLib`, paths, serial/BLE are a separate stage |
+| Q-E | **OpenCV is mandatory** (the nodes `cv.*` and `py` with `cv2`; the contents are in ADR-0013, M10) | An optional OpenCV with a pure implementation: an easier build on a Pi |
+| Q-F | **A new repository `hydridae-neo`, only C++, CMake at the root**; the Rust tree stays in the former repository | `cpp/` inside the Rust repository: CI builds both trees |
+| Q-G | libmosquitto | Eclipse Paho C or our own MQTT 3.1.1 on `QTcpSocket` |
+| Q-H | **Only Python 3.14** | 3.12 (target 3.14): more distributions, harder free-threading |
+| Q-I | Editing the Rust repository (`hyd trace`) is allowed; done | Golden traces from the test journals (`Harness::journal`): more expensive |
+| Q-J | `Qt Bluetooth` | Direct D-Bus calls (`QtDBus`) in case of problems with BlueZ |
+| Q-K | Connections are orthogonal polylines, type colours stay (the style "technical drawing / block diagram") | A cubic Bézier; monochrome with type markers |
 
-### Неизменные контракты
+### The fixed contracts
 
-| Контракт | Версия | Нормативный источник |
+| Contract | Version | Normative source |
 |---|---|---|
-| Формат патча `.hyp` | `version: 2`, каноничная запись байт-в-байт | `02-core §6`, ADR-0004, ADR-0009 |
-| Протокол клиент ⇄ движок | `PROTOCOL_VERSION = 5`, WebSocket + postcard, порт 7477 | `04-protocol-server`, `src/protocol` |
-| Python SDK | модуль `hydridae` | `python/hydridae/__init__.py`, без правок |
-| Манифест библиотек | `hylib.toml` | ADR-0009 |
-| CLI `hyd` | команды и флаги из `CLAUDE.md` | `03 §11` |
-| Прошивка ESP32 (`HydridaeLink`) | OSC/UDP + mDNS | `firmware/esp32/`, не затрагивается |
-| Справка по узлам | `docs/nodes.md`, `examples/help/*.hyp` | генерируется `hyd docs`; без diff |
+| Patch format `.hyp` | `version: 2`, canonical writing byte for byte | `02-core §7`, ADR-0004, ADR-0009 |
+| Protocol client ⇄ engine | `PROTOCOL_VERSION = 5`, WebSocket + postcard, port 7477 | `04-protocol-server`, `src/protocol` |
+| Python SDK | the module `hydridae` | `python/hydridae/__init__.py` |
+| Library manifest | `hylib.toml` | ADR-0009 |
+| The `hyd` CLI | commands and flags | `03 §13` |
+| ESP32 firmware (`HydridaeLink`) | OSC/UDP + mDNS | `firmware/esp32/`, not affected |
+| Node reference | `docs/nodes.md`, `examples/help/*.hyp` | generated by `hyd docs`; no diff |
 
-**Не входит в список:** ABI плагинов — `ABI_VERSION = 2`, v1 не поддерживается (D7, ADR-0014).
+**Not in the list:** the plugin ABI — `ABI_VERSION = 2`, v1 is not supported (D7, ADR-0014).
 
-Свободно меняется всё внутреннее устройство; id скрытых узлов обязаны быть ≥ `0x8000_0000` и стабильны на время жизни
-экземпляра.
+All of the internals change freely; the ids of hidden nodes must be ≥ `0x8000_0000` and stable for the life of
+an instance.
 
-### Источник истины
+### The source of truth
 
-1. Наблюдаемое поведение при расхождении определяет Rust-код (ошибка спецификации; её исправляют).
-2. Внутреннее устройство определяет спецификация (так проектируется C++).
-3. ADR-0001…0011 остаются в силе, если `docs/internals/` не говорит иное; отличия помечены «Отличие от Rust».
+1. Where the observed behaviour differed, the Rust code decided (an error of the specification, to be corrected).
+2. How the program is made inside is decided by `docs/internals/`.
+3. ADR-0001…0011 stay in force unless `docs/internals/` says otherwise.
 
-## Последствия
+## Consequences
 
-- Rust-версия — оракул: 103 золотые трассы (`tests/golden/`), baseline производительности (`tests/perf/`);
-  приёмка этапов — по поведению, а не по сходству кода.
-- Миграция поэтапная (M0–M11): C++-редактор против Rust-движка и наоборот возможны, пока контракты неизменны.
-- Rust-плагины (`hy-plugin-example`) C++-движком не загружаются; плагины переписываются под ABI v2.
-- Память: Rust давал безопасность компилятором, в C++ — процедурой (D11); цена — ASan/UBSan/TSan в CI.
-- MIT и LGPL-только: часть удобных библиотек (Qt MQTT, Charts, libsigrok) недоступна; устройства сделаны через
-  подпроцессы и libmosquitto.
-- Python 3.14 и обязательный OpenCV сужают круг дистрибутивов и усложняют сборку на Raspberry Pi; наличие wheel
-  `opencv-python-headless` под 3.14 проверяется до M10 (M10-02).
-- Новый репозиторий не несёт истории Rust; ссылки на эталон пишутся как `rust:путь` с коммитом `485399e`.
-- Платформы Windows/macOS не поддерживаются и не тестируются.
-- Изменение любого из D1–D14, Q-A…Q-K или контрактов — только через новый ADR, согласованный с владельцем.
+- The Rust version is the oracle: 103 golden traces (`tests/golden/`), a performance baseline (`tests/perf/`);
+  stages are accepted by behaviour, not by the similarity of the code.
+- Rust plugins (`hy-plugin-example`) are not loaded by the C++ engine; plugins are rewritten for ABI v2.
+- Memory: Rust gave safety by the compiler, in C++ it is a procedure (D11); the price is ASan/UBSan/TSan in CI.
+- MIT and LGPL only: some convenient libraries (Qt MQTT, Charts, libsigrok) are not available; devices are made through
+  subprocesses and libmosquitto.
+- Python 3.14 and the mandatory OpenCV narrow the circle of distributions and complicate the build on a Raspberry Pi.
+- The new repository does not carry the history of Rust; links to the reference are written as `rust:path` with the commit `485399e`.
+- Windows/macOS are not supported or tested.
+- A change of any of D1–D14, Q-A…Q-K or the contracts goes only through a new ADR agreed with the project's owner.

@@ -1,59 +1,59 @@
-# ADR-0006: Устройства и протоколы
+# ADR-0006: Devices and protocols
 
-- Статус: принято
-- Дата: 2026-11-28
-- Связанные вопросы: Q7, Q9, Q14
+- Status: accepted
+- Date: 2026-11-28
+- Related questions: Q7, Q9, Q14
 
-## Решение
+## Decision
 
-### Общая схема
-- Каждый вид устройств — свой крейт `hy-io-*` и своя cargo-фича `hyd` (по умолчанию включены все):
-  `ble`, `sigrok`, `midi`, `osc`, `serial`. Сборка без ненужных системных библиотек:
+### The common scheme
+- Every kind of device is a crate `hy-io-*` of its own and a cargo feature of `hyd` (all are on by default):
+  `ble`, `sigrok`, `midi`, `osc`, `serial`. A build without unneeded system libraries is
   `cargo build -p hyd --no-default-features --features …`.
-- Узел устройства никогда не блокирует планировщик. Ввод-вывод — в задаче tokio (`ctx.spawn`) или в
-  собственном потоке (serial, callback midir); данные приходят в узел событием через `NodeSender`.
-- Узлы устройств сами переподключаются (BLE, serial) и выдают статус отдельным выходом
-  (`connected`/`open`, `disconnected`/`closed`, `error`), ошибки — статусом узла.
-- Тесты — на настоящих интерфейсах без железа: sigrok `demo`-драйвер, ALSA «Midi Through»,
-  UDP на localhost, пара pty от `socat`. Если инструмента нет — тест пропускается.
+- A device node never blocks the scheduler. Input-output is in a tokio task (`ctx.spawn`) or in
+  a thread of its own (serial, the midir callback); data come to the node as an event through `NodeSender`.
+- Device nodes reconnect themselves (BLE, serial) and give their status on a separate outlet
+  (`connected`/`open`, `disconnected`/`closed`, `error`), errors go to the node's status.
+- Tests use real interfaces without hardware: the sigrok `demo` driver, ALSA "Midi Through",
+  UDP on localhost, a pty pair from `socat`. If a tool is missing the test is skipped.
 
 ### Bluetooth LE (OW18B)
-- `btleplug` (BlueZ через D-Bus). Протокол OWON восстановлен сообществом — `docs/devices/ow18b.md`.
-- Значение выдаётся как `Quantity` в единицах СИ (V, A, Ω, F, Hz, …), подробности — словарём.
-  Флаги (HOLD, REL, AUTO) пока выдаются сырым числом: их раскладку надо сверить с прибором.
+- `btleplug` (BlueZ over D-Bus). The OWON protocol was reverse-engineered by the community — `docs/devices/ow18b.md`.
+- The value is given as a `Quantity` in SI units (V, A, Ω, F, Hz, …), the details as a dictionary.
+  The flags (HOLD, REL, AUTO) are given as a raw number for now: their layout has to be checked on the instrument.
 
-### Логические анализаторы (DSLogic Plus)
-- v1 управляет `sigrok-cli` как подпроцессом: захват во временный `.sr`, экспорт `-O binary` в
-  `Digital`, декодеры (`-P`) по тому же файлу. Плюсы: нет FFI и `unsafe`, не нужны заголовки
-  libsigrok, работает любой драйвер sigrok. Минусы: только захват «кадрами», без потокового режима;
-  запуск процесса — десятки миллисекунд. Потоковый режим — через FFI к libsigrok, когда понадобится.
-- DSLogic требует файлов прошивки/битстрима DreamSourceLab в `/usr/share/sigrok-firmware`
-  (см. `docs/devices/dslogic.md`).
+### Logic analysers (DSLogic Plus)
+- v1 drives `sigrok-cli` as a subprocess: a capture into a temporary `.sr`, an export `-O binary` into
+  `Digital`, decoders (`-P`) on the same file. The advantages: no FFI or `unsafe`, no libsigrok
+  headers, any sigrok driver works. The drawbacks: captures only in "frames", no streaming;
+  starting the process takes tens of milliseconds. Streaming would go through FFI to libsigrok when it is needed.
+- DSLogic needs DreamSourceLab's firmware/bitstream files in `/usr/share/sigrok-firmware`
+  (see `docs/devices/dslogic.md`).
 
 ### MIDI, OSC, serial
-- MIDI — `midir` (ALSA). Сырые сообщения + `midiparse`; `midiout` понимает `note/cc/pgm/bend`.
-- OSC — `rosc` поверх UDP (tokio). Сообщение — список `/адрес аргументы…`; бандлы раскрываются,
-  тайм-теги пока не учитываются. Имя хоста `osc.send` резолвится один раз (а не на каждой отправке).
-- Serial — `serialport` в отдельном потоке, фрейминг line/SLIP/COBS/raw, переоткрытие при отключении.
+- MIDI — `midir` (ALSA). Raw messages + `midiparse`; `midiout` understands `note/cc/pgm/bend`.
+- OSC — `rosc` over UDP (tokio). A message is a list `/address arguments…`; bundles are unpacked,
+  time tags are not taken into account yet. The host name of `osc.send` is resolved once (not at every send).
+- Serial — `serialport` in a separate thread, framing line/SLIP/COBS/raw, reopening after a disconnection.
 
-## Вторая часть (6b)
-- Статус узла: `Ctx::set_status` → текст под узлом, в инспекторе и в окне **Devices** (сводка узлов
-  категорий device/midi/osc/net с их статусом и ошибками). Все узлы устройств его выставляют.
-- MQTT — `rumqttc`, отдельное соединение на узел (общий клиент на брокер — позже). JSON-нагрузка ↔
-  значения. Пароль только из `HYD_MQTT_PASSWORD`, не из патча. Тест — встроенный брокер `rumqttd`.
-- SCPI — TCP (5025) и USBTMC через драйвер ядра (`/dev/usbtmcN`); строгий порядок команд, ответ
-  `*IDN?` как статус. VXI-11 и SCPI по serial — позже. Тест — поддельный прибор на TCP.
-- HTTP: клиент `ureq` (в `spawn_blocking`), сервер `tiny_http` в своём потоке (POST → в патч,
-  GET → последнее значение входа). WebSocket-клиент — `tokio-tungstenite`. mDNS — `mdns-sd`.
-- Modbus — `tokio-modbus` (TCP, RTU через `tokio-serial`), типы u16/i16/u32/i32/f32 (старшее слово
-  первым). Тест — минимальный Modbus-TCP сервер в тесте.
-- GPIO — `gpiocdev` (chardev, без sysfs). На машине разработки проверено только чтение списка линий.
-- ESP32 — Arduino-библиотека `firmware/esp32/HydridaeLink` (свой мини-OSC, mDNS: плата `_osc._udp`,
-  движок `_hydridae._udp`). Без toolchain ESP32 проверяется на хосте: тест OSC-кодека и проверка
-  типов против заглушек API ядра 3.x (`make firmware-test`).
-- OSC: тайм-теги бандлов в будущем выдаются в соответствующий момент логического времени.
-- `pack.bin`/`unpack.bin` — двоичные структуры (формат как у Python `struct`) для serial и т. п.
+## The second part (6b)
+- The status of a node: `Ctx::set_status` → text under the node, in the inspector and in the **Devices** window (a summary of the nodes
+  of the categories device/midi/osc/net with their status and errors). All device nodes set it.
+- MQTT — `rumqttc`, a separate connection per node (a shared client per broker later). JSON payload ↔
+  values. The password only from `HYD_MQTT_PASSWORD`, not from the patch. The test uses the built-in broker `rumqttd`.
+- SCPI — TCP (5025) and USBTMC through the kernel driver (`/dev/usbtmcN`); a strict order of commands, the answer to
+  `*IDN?` as the status. VXI-11 and SCPI over serial later. The test uses a fake instrument on TCP.
+- HTTP: the client is `ureq` (in `spawn_blocking`), the server is `tiny_http` in a thread of its own (POST → to the patch,
+  GET → the last value of the inlet). The WebSocket client is `tokio-tungstenite`. mDNS — `mdns-sd`.
+- Modbus — `tokio-modbus` (TCP, RTU through `tokio-serial`), the types u16/i16/u32/i32/f32 (the high word
+  first). The test uses a minimal Modbus-TCP server.
+- GPIO — `gpiocdev` (chardev, no sysfs). Only reading the list of lines was checked on the development machine.
+- ESP32 — an Arduino library `firmware/esp32/HydridaeLink` (its own mini OSC, mDNS: the board `_osc._udp`,
+  the engine `_hydridae._udp`). Without the ESP32 toolchain it is checked on the host: a test of the OSC codec and a type
+  check against stubs of the core 3.x API (`make firmware-test`).
+- OSC: time tags of bundles in the future are delivered at the corresponding moment of logical time.
+- `pack.bin`/`unpack.bin` — binary structures (the format of Python's `struct`) for serial and the like.
 
-## Отложено
-Потоковый захват sigrok (FFI), VXI-11, общий клиент MQTT на брокер, проверка на реальных
+## Postponed
+Streaming capture from sigrok (FFI), VXI-11, a shared MQTT client per broker, a check on real
 OW18B/DSLogic/ESP32/Raspberry Pi GPIO.

@@ -1,23 +1,23 @@
-# DreamSourceLab DSLogic Plus (логический анализатор)
+# DreamSourceLab DSLogic Plus (a logic analyser)
 
-Узел: `sigrok.capture @driver dreamsourcelab-dslogic` (крейт `hy-io-sigrok`, нужен `sigrok-cli`).
+The node: `sigrok.capture @driver dreamsourcelab-dslogic` (`src/io_sigrok`, needs `sigrok-cli`).
 
-## Подготовка
-1. `sigrok-cli` (Debian/Ubuntu: пакет `sigrok-cli`).
-2. Прошивка и битстримы FPGA DreamSourceLab — не входят в sigrok. Их извлекают из DSView скриптом
-   `sigrok-fwextract-dreamsourcelab-dslogic` (репозиторий sigrok-util) и кладут в
-   `/usr/share/sigrok-firmware/` (или `~/.local/share/sigrok-firmware/`). Нужны файлы
-   `dreamsourcelab-dslogic-plus-fx2.fw` и `dreamsourcelab-dslogic-plus-fpga.fw`.
-3. Доступ к USB без root: udev-правило из пакета `libsigrok` (`60-libsigrok.rules`), пользователь
-   в группе `plugdev`.
-4. Проверка: `sigrok-cli --scan` должен показать `dreamsourcelab-dslogic - DreamSourceLab DSLogic Plus …`.
+## Preparation
+1. `sigrok-cli` (Debian/Ubuntu: the package `sigrok-cli`).
+2. DreamSourceLab's firmware and FPGA bitstreams are not part of sigrok. They are extracted from DSView by the script
+   `sigrok-fwextract-dreamsourcelab-dslogic` (the repository sigrok-util) and put into
+   `/usr/share/sigrok-firmware/` (or `~/.local/share/sigrok-firmware/`). The files needed are
+   `dreamsourcelab-dslogic-plus-fx2.fw` and `dreamsourcelab-dslogic-plus-fpga.fw`.
+3. Access to USB without root: the udev rule of the package `libsigrok` (`60-libsigrok.rules`), the user
+   in the group `plugdev`.
+4. Check: `sigrok-cli --scan` must show `dreamsourcelab-dslogic - DreamSourceLab DSLogic Plus …`.
 
-## Пример
+## Example
 ```
 sigrok.capture @driver dreamsourcelab-dslogic @channels D0,D1 @samplerate 10m @samples 100000
                @trigger D0=f @config voltage_threshold=1.6-1.6 @decoder i2c:scl=D0:sda=D1
 ```
-Выход 0 — захват (`Digital`, 2 байта на отсчёт для 16 каналов) → узел `logic`;
-выход 1 — строки декодера → `table`/`textlog`.
+Outlet 0 is the capture (`Digital`, 2 bytes per sample for 16 channels) → the node `logic`;
+outlet 1 is the decoder's lines → `table`/`textlog`.
 
-Без прибора то же самое работает с `@driver demo` (`examples/logic.hyp`).
+Without the instrument the same works with `@driver demo` (`examples/logic.hyp`).

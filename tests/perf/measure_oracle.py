@@ -63,7 +63,7 @@ TARGETS = {
     ("extra_startup_hello", "startup_ms"): ("<=", 100, "start of `hyd run examples/hello.hyp` (first output line)"),
 }
 
-# Not measurable on the Rust tree: only the target is recorded (card M0-04: "цель, не измерение").
+# Not measurable on the Rust tree: only the target is recorded ("a target, not a measurement").
 TARGET_ONLY = {
     "bench_editor_paint": {
         "spec": "08 §7",

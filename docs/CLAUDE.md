@@ -1,9 +1,9 @@
 # docs/
 
-- Читать через `INDEX.md`: найти раздел и прочитать диапазон строк. Главы целиком не читать.
-- `nodes.md` генерируется (`make docs`): не править, читать один узел по диапазону из индекса.
-- `internals/` описывает, как есть сейчас, а не историю. Изменилось поведение — правится глава в том же коммите; номера глав и разделов не менять, на них ссылается код.
-- Заметное решение — строка в `internals/09-changes.md`; изменение публичного контракта — ADR (следующий номер, шапка по образцу `adr/0009`).
-- Не сделанное — в `TODO.md`.
-- После правки любого `.md` здесь: `make docs-index`.
-- Документация — на русском; код, комментарии и строки в коде — на английском.
+- Read through `INDEX.md`: find the section and read its line range. Do not read whole chapters.
+- `nodes.md` is generated (`make docs`): do not edit it, read one node by its line in the index.
+- `internals/` describes how things are now, not their history. When behaviour changes, edit the chapter in the same commit; keep chapter and section numbers, the code refers to them.
+- A notable decision is a line in `internals/09-changes.md`; a change of a public contract is an ADR (the next number, the header as in `adr/0009`).
+- What is not done is in `TODO.md`.
+- After editing any `.md` here: `make docs-index`.
+- Documentation, code, comments and strings are in English.

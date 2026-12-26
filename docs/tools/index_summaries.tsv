@@ -1,14 +1,14 @@
-# path<TAB>summary (Russian); files without an entry fall back to their H1 title
-internals/README.md	Карта глав, публичные контракты, глоссарий, метки X/D/M в коде
-internals/01-architecture.md	Модули, потоки, зависимости, Qt и лицензии, сборка, стиль, CI, нефункциональные требования
-internals/02-core.md	Value, Symbol, граф, формат патча .hyp (побайтно), текст бокса, подпатчи
-internals/03-engine.md	Планировщик, каскад, Node/Ctx, живые правки, подпатчи, библиотеки, CLI hyd
-internals/04-protocol-server.md	Протокол v5 (postcard), каталог сообщений, hub, сервер, клиентская сессия
-internals/05-nodes.md	Стандартные узлы: карта файлов, тонкости поведения, expr, состояние виджетов
-internals/06-editor.md	Редактор на Qt Widgets: окна, канвас, виджеты, палитра, инспектор, панель
-internals/07-python-plugins-devices.md	Python, плагины (C ABI), устройства, камеры и CV
-internals/08-testing-conformance.md	Тесты, hyd trace и золотые трассы, производительность, когда изменение готово
-internals/09-changes.md	Реестр решений X-nn
-nodes.md	Справка по всем узлам (генерируется; целиком не читать)
-internals/editor-style.md	Внешний вид редактора: темы, токены, толщины, окна, размерные линии, заметки
-TODO.md	Не сделано и не проверено
+# path<TAB>summary; files without an entry fall back to their H1 title
+internals/README.md	Map of chapters, public contracts, glossary, X/D/M tags in the code
+internals/01-architecture.md	Modules, threads, dependencies, Qt and licenses, build, style, CI, non-functional requirements
+internals/02-core.md	Value, Symbol, graph, patch format .hyp (byte for byte), box text, subpatches
+internals/03-engine.md	Scheduler, cascade, Node/Ctx, live edits, subpatches, libraries, the hyd CLI
+internals/04-protocol-server.md	Protocol v5 (postcard), message catalogue, hub, server, client session
+internals/05-nodes.md	Standard nodes: map of files, subtleties of behaviour, expr, widget states
+internals/06-editor.md	The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
+internals/07-python-plugins-devices.md	Python, plugins (C ABI), devices, cameras and CV
+internals/08-testing-conformance.md	Tests, hyd trace and golden traces, performance, when a change is done
+internals/09-changes.md	Register of decisions X-nn
+nodes.md	Reference of all nodes (generated; do not read whole)
+internals/editor-style.md	The look of the editor: themes, tokens, thicknesses, windows, dimension lines, notes
+TODO.md	Not done and not verified

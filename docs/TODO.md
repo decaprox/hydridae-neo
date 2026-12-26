@@ -1,24 +1,24 @@
-# Не сделано и не проверено
+# Not done and not verified
 
-Список, а не план. Сделанное — удалить отсюда; перед началом проверить по коду, не сделано ли уже.
+A list, not a plan. Remove what is done; before starting, check in the code that it is not done already.
 
-## Редактор
+## Editor
 
-- Наполовину закрашенный светодиод, пока сессия переподключается (сейчас — «нет связи»; `Link` в `shell.hpp`).
-- Выделение рамкой на панели (есть только `Shift` + щелчок).
-- Изменение размера листа панели: `PanelSettings` нет в протоколе v5.
-- «Graph on parent» и правка абстракции в окне экземпляра.
+- A half-filled LED while the session reconnects (now it shows "no connection"; `Link` in `shell.hpp`).
+- Selecting with a rubber band on the panel (there is only `Shift` + click).
+- Changing the size of the panel's sheet: protocol v5 has no `PanelSettings`.
+- "Graph on parent" and editing an abstraction in an instance's window.
 
-## Движок и сервер
+## Engine and server
 
-- `wss://` на сервере (`--tls-cert`/`--tls-key`) и анонс движка в mDNS (X-13).
-- Узел записи данных (X-11) и профайл узлов `--profile` (X-12).
-- Кадры через GStreamer API вместо подпроцесса (X-09); общий клиент MQTT на брокер (X-10).
-- Узел `cv.chain` — цепочка операций в одной нити.
-- Не поддерживаются: WASM-плагины, VXI-11, потоковый sigrok.
+- `wss://` on the server (`--tls-cert`/`--tls-key`) and announcing the engine in mDNS (X-13).
+- A data recording node (X-11) and a node profile `--profile` (X-12).
+- Frames through the GStreamer API instead of a subprocess (X-09); one MQTT client per broker (X-10).
+- A node `cv.chain`: a chain of operations on one thread.
+- Not supported: WASM plugins, VXI-11, streaming sigrok.
 
-## Сборка и тесты
+## Build and tests
 
-- Сборка clang и фаззинг декодеров libFuzzer ([08 §6](internals/08-testing-conformance.md)).
-- Сборка и тесты на aarch64 / Raspberry Pi, `cv2` там же.
-- На реальных приборах не проверялись узлы, для которых это сказано в [07](internals/07-python-plugins-devices.md) (например, `ow18b`).
+- A clang build and libFuzzer fuzzing of the decoders ([08 §6](internals/08-testing-conformance.md)).
+- Building and testing on aarch64 / Raspberry Pi, `cv2` there too.
+- Nodes for which [07](internals/07-python-plugins-devices.md) says so (for example `ow18b`) were not tried on real instruments.

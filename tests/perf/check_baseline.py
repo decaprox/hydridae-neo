@@ -27,7 +27,7 @@ MACHINE_KEYS = ("hostname", "cpu", "logical_cpus", "ram_gib", "os", "kernel", "c
 def spec_benchmarks(spec=SPEC):
     """Names in the table of 08 §7."""
     text = spec.read_text(encoding="utf-8")
-    start = text.index("## 7. Производительность")
+    start = text.index("## 7. Performance")
     end = text.index("\n## ", start)
     return re.findall(r"^\| `(bench_\w+)` \|", text[start:end], flags=re.M)
 

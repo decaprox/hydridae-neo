@@ -1,11 +1,11 @@
-# Индекс документации
+# Documentation index
 
-Что где лежит и в каких строках. **Не читайте файлы целиком** — найдите раздел и читайте диапазон: `sed -n 'A,Bp' файл`.
+What is where, with line ranges. **Do not read whole files**: find the section and read its range: `sed -n 'A,Bp' file`.
 
-Файл генерируется: `make docs-index` (описания файлов — `docs/tools/index_summaries.tsv`).
+This file is generated: `make docs-index` (file descriptions are in `docs/tools/index_summaries.tsv`).
 
-- Узел — в блоке `nodes.md` ниже: `имя@строка`; конец записи — следующая строка минус 1. `nodes.md` генерирует `make docs`.
-- «Почему так» — `adr/`; если `internals/` говорит иное, верно `internals/`.
-- Не сделанное — `TODO.md`. Золотые трассы и векторы — `tests/golden/`, `tests/vectors/`: сотни файлов, открывать только нужный.
+- A node is in the `nodes.md` block below: `name@line`; the entry ends one line before the next one. `make docs` generates `nodes.md`.
+- "Why so" is in `adr/`; where `internals/` says otherwise, `internals/` is right.
+- What is not done is in `TODO.md`. Golden traces and vectors are in `tests/golden/`, `tests/vectors/`: hundreds of files, open only the one you need.
 
-Обозначения: `строки · размер в тыс. символов · раздел`; `≈ tok` — грубая оценка токенов.
+Notation: `lines · size in thousands of characters · section`; `≈ tok` is a rough estimate of tokens.

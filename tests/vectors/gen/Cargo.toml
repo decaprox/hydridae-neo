@@ -1,8 +1,9 @@
-# Чем получены эталонные векторы: Rust-код прежней реализации. Собирается только внутри её дерева;
-# здесь — справка. Векторы не перегенерируются: формат протокола v5 и чисел заморожен.
-#   cargo run -q --bin vectors      > ../protocol-v5.txt     # postcard-кодирование сообщений протокола v5
-#   cargo run -q --bin num       > ../number-format.txt   # форматирование чисел (часть 1)
-#   cargo run -q --bin num2      >> ../number-format.txt  # форматирование f32 на границах (часть 2)
+# What the reference vectors were made with: Rust code of the previous implementation. It builds only
+# inside that tree and is here for reference. The vectors are not generated again: the formats of
+# protocol v5 and of numbers are frozen.
+#   cargo run -q --bin vectors   > ../protocol-v5.txt     # postcard encoding of protocol v5 messages
+#   cargo run -q --bin num       > ../number-format.txt   # number formatting (part 1)
+#   cargo run -q --bin num2      >> ../number-format.txt  # formatting f32 at the limits (part 2)
 [package]
 name = "vectors"
 version = "0.1.0"

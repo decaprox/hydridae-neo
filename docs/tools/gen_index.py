@@ -24,7 +24,7 @@ SKIP_DIRS = {"tools"}  # tooling is not indexed
 SKIP_FILES = {"CLAUDE.md"}
 SECTION_MIN_CHARS = 6000        # smaller files get a single line, no sections
 COMPACT_MIN_H3 = 60             # reference-style files: "name@line" lists
-CHARS_PER_TOKEN = 2.8           # rough figure for Russian text mixed with code
+CHARS_PER_TOKEN = 3.5           # rough figure for English text mixed with code
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")

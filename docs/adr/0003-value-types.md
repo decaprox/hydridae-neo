@@ -1,17 +1,17 @@
-# ADR-0003: Система типов `Value`
+# ADR-0003: The type system `Value`
 
-- Статус: принято
-- Дата: 2026-11-28
+- Status: accepted
+- Date: 2026-11-28
 
-## Контекст
+## Context
 
-По связям идут и мелкие сообщения (bang, числа), и тяжёлые данные: waveform с мультиметра,
-захваты DSLogic Plus (16 каналов, миллионы сэмплов), кадры камер. Копировать тяжёлые данные
-при fan-out нельзя. Типы должны сериализоваться и в патч (JSON), и в протокол (postcard).
+Connections carry both small messages (bang, numbers) and heavy data: waveforms from a multimeter,
+DSLogic Plus captures (16 channels, millions of samples), camera frames. Heavy data must not be copied
+on fan-out. The types have to be serialized both to the patch (JSON) and to the protocol (postcard).
 
-## Решение
+## Decision
 
-### Перечисление
+### The enumeration
 
 ```rust
 pub enum Value {
@@ -19,43 +19,43 @@ pub enum Value {
     Bool(bool),
     Int(i64),
     Float(f64),
-    Quantity(Quantity),          // f64 + единица измерения
-    Symbol(Symbol),              // интернированная строка: имена, селекторы сообщений
+    Quantity(Quantity),          // f64 + a unit of measurement
+    Symbol(Symbol),              // an interned string: names, message selectors
     String(Arc<str>),
     List(Arc<[Value]>),
     Dict(Arc<BTreeMap<Symbol, Value>>),
-    Array(Array),                // типизированный массив, см. ниже
+    Array(Array),                // a typed array, see below
     Waveform(Arc<Waveform>),
     Digital(Arc<Digital>),
     Image(Arc<Image>),
     Bytes(Arc<[u8]>),
-    Timestamp(Timestamp),        // wall clock, UTC, нс
+    Timestamp(Timestamp),        // wall clock, UTC, ns
     Error(Arc<ErrorValue>),
 }
 ```
 
-- `Clone` любого `Value` — O(1): всё тяжёлое лежит за `Arc`. Значения неизменяемы;
-  изменение — через copy-on-write (`Arc::make_mut`), когда узел владеет единственной ссылкой.
-- `Array` — `enum Array { F64(Arc<[f64]>), F32(Arc<[f32]>), I64(Arc<[i64]>), U8(Arc<[u8]>), Bool(Arc<[bool]>) }`.
-  Набор расширяется по мере необходимости.
+- `Clone` of any `Value` is O(1): everything heavy is behind an `Arc`. Values are immutable;
+  a change goes through copy-on-write (`Arc::make_mut`) when the node owns the only reference.
+- `Array` is `enum Array { F64(Arc<[f64]>), F32(Arc<[f32]>), I64(Arc<[i64]>), U8(Arc<[u8]>), Bool(Arc<[bool]>) }`.
+  The set is extended as needed.
 
-### Единицы измерения
-- `Quantity { value: f64, unit: Unit }`, `Unit` — пока просто интернированный символ (`"V"`, `"mA"`, `"Ω"`, `"°C"`).
-  Размерностного анализа в v1 нет. Мультиметр (OW18B) выдаёт `Quantity`, индикатор подписывается сам.
-- `Waveform` и порты тоже несут единицу.
+### Units of measurement
+- `Quantity { value: f64, unit: Unit }`, `Unit` is for now just an interned symbol (`"V"`, `"mA"`, `"Ω"`, `"°C"`).
+  There is no dimensional analysis in v1. The multimeter (OW18B) gives a `Quantity`, an indicator labels itself.
+- `Waveform` and ports carry a unit too.
 
-### Тяжёлые типы
+### Heavy types
 
 ```rust
-pub struct Waveform { t0: Timestamp, dt: f64 /* с */, unit: Option<Unit>, samples: Array }
+pub struct Waveform { t0: Timestamp, dt: f64 /* s */, unit: Option<Unit>, samples: Array }
 
-pub struct Digital {               // формат, близкий к logic-пакетам libsigrok
+pub struct Digital {               // a format close to libsigrok's logic packets
     t0: Timestamp,
-    samplerate: f64,               // Гц
-    channels: Vec<Symbol>,         // имена каналов (D0..D15)
-    unit_size: u8,                 // байт на сэмпл: 1, 2 (DSLogic Plus, 16 кан.), 4
-    data: Arc<[u8]>,               // упакованные сэмплы
-    annotations: Option<Arc<[Annotation]>>, // результаты декодеров
+    samplerate: f64,               // Hz
+    channels: Vec<Symbol>,         // channel names (D0..D15)
+    unit_size: u8,                 // bytes per sample: 1, 2 (DSLogic Plus, 16 ch.), 4
+    data: Arc<[u8]>,               // packed samples
+    annotations: Option<Arc<[Annotation]>>, // results of decoders
 }
 
 pub struct Image {
@@ -66,40 +66,40 @@ pub struct Image {
 }
 ```
 
-- Передача в Python — через buffer protocol без копирования (NumPy view, `cv2` работает с ним напрямую).
+- They are passed to Python through the buffer protocol without copying (a NumPy view, `cv2` works with it directly).
 
-### Время
-- В значениях хранится только **wall clock** (`Timestamp`, UTC нс) — то, что попадает в записи и на графики.
-- Логическое время планировщика (`Time`, ADR-0002) — внутреннее и в `Value` не попадает.
-  Узел может получить текущий wall clock события из `ctx`.
+### Time
+- Values hold only the **wall clock** (`Timestamp`, UTC ns): what goes to recordings and charts.
+- The scheduler's logical time (`Time`, ADR-0002) is internal and does not get into `Value`.
+  A node can get the current wall clock of the event from `ctx`.
 
-### Ошибки
-- Ошибка узла — это прежде всего **статус узла** (видна в клиенте) и запись в журнал.
-- IO-узлы, у которых ошибки ожидаемы (приборы, сеть), имеют дополнительный выход `error`,
-  на который идёт `Value::Error`. Узлы-обработчики ошибок можно строить как обычно.
-- Значение `Error` не «заражает» вычисления: арифметика на `Error` — это ошибка типа на узле.
+### Errors
+- An error of a node is first of all the **status of the node** (seen in the client) and a record in the log.
+- IO nodes for which errors are expected (instruments, network) have an additional outlet `error`
+  that gets a `Value::Error`. Error handling nodes can be built as usual.
+- An `Error` value does not "infect" computation: arithmetic on an `Error` is a type error of the node.
 
-### Типы портов и преобразования
-- `PortType`: `Any`, конкретный тип (`Float`, `Waveform`, …), объединение (`Number = Int | Float | Quantity`).
-- Редактор подсвечивает соединения несовместимых портов, но не запрещает их (как в Max).
-- Неявные преобразования в движке (только эти):
-  `Int → Float`, `Bool → Int`, `Bool → Float`, `Quantity → Float` (единица отбрасывается).
-- Всё остальное — явно, узлами (`int`, `tosymbol`, `fromsymbol`, `unpack`, …). Если на вход пришёл
-  тип, который не приводится, на узле появляется ошибка типа, а каскад продолжается.
+### Port types and conversions
+- `PortType`: `Any`, a specific type (`Float`, `Waveform`, …), a union (`Number = Int | Float | Quantity`).
+- The editor highlights connections of incompatible ports but does not forbid them (as in Max).
+- Implicit conversions in the engine (only these):
+  `Int → Float`, `Bool → Int`, `Bool → Float`, `Quantity → Float` (the unit is dropped).
+- Everything else is explicit, by nodes (`int`, `tosymbol`, `fromsymbol`, `unpack`, …). If an inlet gets
+  a type that is not converted, the node shows a type error and the cascade goes on.
 
-### Арифметика
-- Арифметические узлы (`+ - * / % pow min max`) всегда считают в `f64` и выдают `Float`, даже для
-  двух целых: `7 / 2 = 3.5`. Деление на ноль — по IEEE 754 (`inf`/`NaN`), без ошибки.
-- `Int` остаётся там, где целое по смыслу: `counter`, `int`, `trigger i`, индексы, целые литералы в аргументах.
+### Arithmetic
+- Arithmetic nodes (`+ - * / % pow min max`) always compute in `f64` and give a `Float`, even for
+  two integers: `7 / 2 = 3.5`. Division by zero follows IEEE 754 (`inf`/`NaN`), without an error.
+- `Int` stays where an integer is meant: `counter`, `int`, `trigger i`, indices, integer literals in arguments.
 
-### Сериализация
-- `serde` для всех типов. В патче (JSON) хранятся только «лёгкие» значения и небольшие массивы
-  (содержимое таблиц, аргументы). Тяжёлые значения в патч не попадают.
-- В протоколе тяжёлые типы идут каналом `data`/`video` (ADR-0001), с прореживанием.
+### Serialization
+- `serde` for all types. The patch (JSON) holds only "light" values and small arrays
+  (the contents of tables, arguments). Heavy values do not get into the patch.
+- In the protocol heavy types go by the channel `data`/`video` (ADR-0001), decimated.
 
-## Последствия
+## Consequences
 
-- `+` Fan-out тяжёлых данных бесплатен, а между потоками данные передаются без копирования.
-- `+` Одни и те же типы в движке, протоколе и Python.
-- `−` `Value` получается крупным (`size_of` ~24–32 байта); это допустимо.
-- `−` Без размерностного анализа единицы — только подписи. Пересмотреть, если понадобится пересчёт (mV → V).
+- `+` Fan-out of heavy data is free, and data go between threads without copying.
+- `+` The same types are in the engine, the protocol and Python.
+- `−` `Value` is rather large (`size_of` ~24–32 bytes); this is acceptable.
+- `−` Without dimensional analysis units are only labels. Reconsider if conversion (mV → V) is needed.

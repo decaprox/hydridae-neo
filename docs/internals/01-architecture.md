@@ -1,305 +1,305 @@
-# 01. Архитектура
+# 01. Architecture
 
-Разделы: 1 принципы · 2 процессы и потоки · 3 модули · 4 Qt: что можно · 5 сторонние библиотеки ·
-6 владение и ошибки · 7 сборка · 8 стиль · 9 CI · 10 нефункциональные требования.
+Sections: 1 principles · 2 processes and threads · 3 modules · 4 Qt: what is allowed · 5 third-party libraries ·
+6 ownership and errors · 7 build · 8 style · 9 CI · 10 non-functional requirements.
 
-## 1. Принципы (наследуются без изменений)
+## 1. Principles
 
-1. **Движок и редактор — разные процессы, связанные только сетью** (ADR-0001). Редактор не исполняет
-   узлы и не держит состояния виджетов; клиент подключается по WebSocket даже к `localhost`.
-2. **Один поток-планировщик** владеет графом и всеми экземплярами узлов (ADR-0002). Узлам не нужны
-   блокировки. Всё внешнее попадает в планировщик через входящую очередь.
-3. **Обработчик узла не блокируется и не делает IO.** IO — в IO-потоке или собственном потоке узла,
-   результат возвращается событием.
-4. **Детерминизм.** Одинаковый вход и логическое время дают одинаковый выход; проверяется на
-   виртуальных часах без сна.
-5. Пути к файлам относятся к машине движка; клиент не предполагает, что он на ней же.
+1. **The engine and the editor are separate processes connected only by the network** (ADR-0001). The editor does not
+   run nodes and does not hold widget state; the client connects over WebSocket even to `localhost`.
+2. **One scheduler thread** owns the graph and every node instance (ADR-0002). Nodes need no
+   locks. Everything external enters the scheduler through the inbox queue.
+3. **A node handler does not block and does no IO.** IO happens on the IO thread or on the node's own thread,
+   and the result comes back as an event.
+4. **Determinism.** The same input and logical time give the same output; this is tested on
+   a virtual clock without sleeping.
+5. File paths refer to the engine's machine; the client does not assume that it runs on the same one.
 
-## 2. Процессы и потоки
+## 2. Processes and threads
 
 ```
-┌───────────────────────────── hyd (процесс) ──────────────────────────────────┐
-│ Поток планировщика (std::thread, владеет Engine и всеми Node)                │
+┌───────────────────────────── hyd (process) ──────────────────────────────────┐
+│ Scheduler thread (std::thread, owns Engine and every Node)                   │
 │   inbox (MPSC) ◄── NodeSender::send / EngineHandle::send / ::call            │
-│   очередь событий (time, seq), каскады depth-first                           │
+│   event queue (time, seq), depth-first cascades                              │
 │                                                                              │
-│ IO-поток (QThread + QEventLoop)  ── QtIoRuntime ──┐                          │
-│   QWebSocketServer (сессии клиентов)               │ IoTask::start/stop       │
-│   QSerialPort, QUdpSocket, QTcpSocket, QWebSocket, │                          │
-│   QNetworkAccessManager, QLowEnergyController      │                          │
+│ IO thread (QThread + QEventLoop)  ── QtIoRuntime ──┐                         │
+│   QWebSocketServer (client sessions)               │ IoTask::start/stop      │
+│   QSerialPort, QUdpSocket, QTcpSocket, QWebSocket, │                         │
+│   QNetworkAccessManager, QLowEnergyController      │                         │
 │                                                                              │
-│ Потоки узлов (std::jthread): чтение подпроцессов (sigrok, gst), кодирование  │
-│   JPEG, CV-операции, libmodbus, libgpiod, USBTMC, mosquitto-loop             │
-│ Python-воркер (один поток, GIL) для @async-узлов                             │
+│ Node threads (std::jthread): reading subprocesses (sigrok, gst), JPEG        │
+│   encoding, CV operations, libmodbus, libgpiod, USBTMC, mosquitto-loop       │
+│ Python worker (one thread, GIL) for @async nodes                             │
 └──────────────────────────────────────────────────────────────────────────────┘
-                         │ WebSocket (бинарные кадры postcard)
-┌───────────────────────────── hy-editor (процесс) ────────────────────────────┐
-│ Главный поток Qt: GUI, QWebSocket клиента, hy::client::Session               │
+                         │ WebSocket (binary postcard frames)
+┌───────────────────────────── hy-editor (process) ────────────────────────────┐
+│ Qt main thread: GUI, the client's QWebSocket, hy::client::Session            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Правила потоков (**ДОЛЖНЫ** соблюдаться; проверяются TSan и ревью):
+Threading rules (**MUST** be followed; checked by TSan and in review):
 
-- **T1.** `Engine`, `Node`, `Ctx`, `Hub` трогает только поток планировщика. Исключения — потокобезопасные
-  точки входа: `EngineHandle::send`, `EngineHandle::call`, `NodeSender::send`, `IoRuntime::post`.
-- **T2.** Из потока планировщика нельзя вызывать блокирующие системные вызовы и ждать другие потоки.
-  Единственное допустимое ожидание — `condition_variable` планировщика на пустой очереди.
-- **T3.** Сообщение из любого потока в узел — только `NodeSender` (несёт `generation` узла; опоздавшие
-  сообщения отбрасываются движком).
-- **T4.** Qt-объекты создаются и живут в одном потоке. Между потоками — только `QMetaObject::invokeMethod`
-  с `Qt::QueuedConnection` или `IoRuntime::post`. Qt-объекты IO-узлов создаются в IO-потоке (в `IoTask::start`).
-- **T5.** Данные между потоками — неизменяемые `Value` (`shared_ptr<const T>`) или перемещаемые сообщения.
-  Разделяемого изменяемого состояния нет, кроме перечисленного в T1.
-- **T6.** Остановка: сначала сервер перестаёт принимать клиентов, затем останавливается планировщик
-  (`on_stop` всех узлов, отмена `IoTask`), затем IO-поток, затем Python (`Py_Finalize` не вызывать,
-  если есть живые потоки Python — завершить воркер заранее).
-- **T7.** Любое исключение, вылетевшее из обработчика узла, перехватывается на границе вызова в
-  планировщике и превращается в ошибку узла (`ctx.error(what())`); планировщик продолжает работать.
+- **T1.** Only the scheduler thread touches `Engine`, `Node`, `Ctx`, `Hub`. The exceptions are the thread-safe
+  entry points: `EngineHandle::send`, `EngineHandle::call`, `NodeSender::send`, `IoRuntime::post`.
+- **T2.** The scheduler thread must not make blocking system calls or wait for other threads.
+  The only allowed wait is the scheduler's own `condition_variable` on an empty queue.
+- **T3.** A message from any thread to a node goes only through `NodeSender` (it carries the node's `generation`; late
+  messages are dropped by the engine).
+- **T4.** Qt objects are created and live on one thread. Between threads, only `QMetaObject::invokeMethod`
+  with `Qt::QueuedConnection` or `IoRuntime::post`. Qt objects of IO nodes are created on the IO thread (in `IoTask::start`).
+- **T5.** Data between threads is immutable `Value`s (`shared_ptr<const T>`) or moved messages.
+  There is no shared mutable state except what T1 lists.
+- **T6.** Shutdown: first the server stops accepting clients, then the scheduler stops
+  (`on_stop` of every node, cancellation of `IoTask`s), then the IO thread, then Python (do not call `Py_Finalize`
+  while Python threads are alive; finish the worker beforehand).
+- **T7.** Any exception that escapes a node handler is caught at the call boundary in the
+  scheduler and becomes a node error (`ctx.error(what())`); the scheduler keeps running.
 
-**X-04, X-47.** Реальное время на ядре PREEMPT_RT (`hy::sys`, `rt.hpp`). `hyd run|serve --rt MODE`
-(также `HYD_RT`): `auto` (по умолчанию) — включено, если ядро PREEMPT_RT (`/sys/kernel/realtime` = `1`, иначе
-`PREEMPT_RT` в `uname -v`: в основной ветке ядра с 6.12 файла нет); `on` — на любом ядре; `off` — никогда.
-Включено — значит: поток планировщика в `SCHED_FIFO | SCHED_RESET_ON_FORK` с приоритетом `--rt-prio N`
-(1..98, по умолчанию 49 — ниже потоков прерываний ядра RT (50), от которых зависит IO устройств; `--rt-prio`
-без `--rt` и `HYD_RT` означает `on`), по `--rt-cpu N` — привязка к ядру процессора (например, отделённому
-`isolcpus`), стек планировщика заранее тронут на 256 КБ; память процесса заперта
-`mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT)` (страницы — по мере касания: стеки потоков не
-заполняются целиком), `malloc` glibc не отдаёт ядру освобождённое до 64 МБ, блоки от 8 МБ — через `mmap`
-(`--mlock` / `--no-mlock` — независимо от режима; при конечном `RLIMIT_MEMLOCK` не у root память не
-запирается вовсе — иначе позже стали бы отказывать выделения). Потоки, которые запускает сам планировщик
-(Python, устройства), из-за `RESET_ON_FORK` получают обычную политику; потоки IO, Qt, наблюдатель библиотек
-запускаются до него и тоже обычные. Замки, которые поток планировщика делит с потоками обычного приоритета
-(inbox, очереди `QtIoRuntime` и `Mailbox`, исходящая очередь сервера), — `hy::sys::PiMutex` с наследованием
-приоритета (`PTHREAD_PRIO_INHERIT`; условная переменная `PiCondition` на `CLOCK_MONOTONIC`): держатель
-замка обычного приоритета дорабатывает под приоритетом планировщика. Отказ системы (нет `RLIMIT_RTPRIO` /
-`CAP_SYS_NICE`, мал `RLIMIT_MEMLOCK`) — предупреждение с подсказкой, не отказ: движок работает с обычным
-приоритетом. Итог — строка журнала `realtime: …` (`serve` — всегда, `run` — при отказе и в `--stats`).
-Служба `.deb` даёт `LimitRTPRIO=98`, `LimitMEMLOCK=infinity` и `HYD_RT=auto` в `/etc/default/hydridae`.
+**X-04, X-47.** Real time on a PREEMPT_RT kernel (`hy::sys`, `rt.hpp`). `hyd run|serve --rt MODE`
+(also `HYD_RT`): `auto` (default) — on if the kernel is PREEMPT_RT (`/sys/kernel/realtime` = `1`, otherwise
+`PREEMPT_RT` in `uname -v`: mainline kernels since 6.12 have no such file); `on` — on any kernel; `off` — never.
+On means: the scheduler thread runs in `SCHED_FIFO | SCHED_RESET_ON_FORK` with priority `--rt-prio N`
+(1..98, default 49 — below the interrupt threads of an RT kernel (50), on which device IO depends; `--rt-prio`
+without `--rt` and `HYD_RT` means `on`), with `--rt-cpu N` it is pinned to a CPU (for example one isolated with
+`isolcpus`), and 256 KB of the scheduler's stack is touched in advance; the process memory is locked with
+`mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT)` (pages are locked as they are touched: thread stacks are not
+filled whole), glibc `malloc` does not return up to 64 MB of freed memory to the kernel, blocks from 8 MB go through `mmap`
+(`--mlock` / `--no-mlock` work independently of the mode; with a finite `RLIMIT_MEMLOCK` and not as root the memory is
+not locked at all, otherwise allocations would start failing later). Threads started by the scheduler itself
+(Python, devices) get the ordinary policy because of `RESET_ON_FORK`; the IO and Qt threads and the library watcher
+start before it and are ordinary too. The locks that the scheduler thread shares with ordinary-priority threads
+(the inbox, the queues of `QtIoRuntime` and `Mailbox`, the server's send queue) are `hy::sys::PiMutex` with priority
+inheritance (`PTHREAD_PRIO_INHERIT`; the condition variable is `PiCondition` on `CLOCK_MONOTONIC`): an ordinary-priority
+holder of the lock finishes its work at the scheduler's priority. A refusal by the system (no `RLIMIT_RTPRIO` /
+`CAP_SYS_NICE`, too small `RLIMIT_MEMLOCK`) is a warning with a hint, not a failure: the engine runs at ordinary
+priority. The outcome is the log line `realtime: …` (`serve` — always, `run` — on a refusal and in `--stats`).
+The `.deb` service sets `LimitRTPRIO=98`, `LimitMEMLOCK=infinity` and `HYD_RT=auto` in `/etc/default/hydridae`.
 
-### 2.1. IoRuntime — граница движка и Qt
+### 2.1. IoRuntime: the boundary between the engine and Qt
 
-Движок не знает про Qt. Узлы с IO получают абстракцию:
+The engine knows nothing about Qt. Nodes with IO get an abstraction:
 
 ```cpp
 namespace hy {
-// Задача ввода-вывода узла. start() и stop() вызываются в IO-потоке; деструктор — тоже там.
+// An IO task of a node. start() and stop() are called on the IO thread; so is the destructor.
 class IoTask {
  public:
   virtual ~IoTask() = default;
-  virtual void start(NodeSender out) = 0;   // создать сокеты/таймеры, начать читать
-  virtual void stop() = 0;                  // идемпотентно; после stop() out.send() ничего не делает
+  virtual void start(NodeSender out) = 0;   // create sockets/timers, begin reading
+  virtual void stop() = 0;                  // idempotent; after stop() out.send() does nothing
 };
 
 class IoRuntime {
  public:
   virtual ~IoRuntime() = default;
-  // Передаёт задачу IO-потоку. Возвращает handle отмены, потокобезопасный.
+  // Hands the task to the IO thread. Returns a thread-safe cancellation handle.
   virtual IoHandle run(std::unique_ptr<IoTask> task) = 0;
-  virtual void post(std::move_only_function<void()> fn) = 0;   // в IO-поток
+  virtual void post(std::move_only_function<void()> fn) = 0;   // to the IO thread
 };
 }
 ```
 
-- `Ctx::spawn(std::unique_ptr<IoTask>)` отдаёт задачу `IoRuntime` и запоминает `IoHandle`; при удалении
-  или пересоздании узла движок вызывает `IoHandle::cancel()` (ставит `stop()` в очередь IO-потока).
-- `hy::io_runtime` (Qt) реализует `QtIoRuntime`; для тестов — `ManualIoRuntime` (выполняет задачи на
-  вызывающем потоке по команде теста) и `NullIoRuntime` (ошибка «engine has no async runtime»;
-  `ctx.spawn` возвращает `false`).
-- Узлы, которым Qt не нужен (подпроцессы, `libmodbus`, `libgpiod`), используют `std::jthread` и
-  `NodeSender` напрямую; `IoRuntime` им не нужен.
+- `Ctx::spawn(std::unique_ptr<IoTask>)` gives the task to the `IoRuntime` and remembers the `IoHandle`; when the node is
+  deleted or recreated, the engine calls `IoHandle::cancel()` (which queues `stop()` on the IO thread).
+- `hy::io_runtime` (Qt) implements `QtIoRuntime`; for tests there are `ManualIoRuntime` (runs tasks on the
+  calling thread when the test says so) and `NullIoRuntime` (the error "engine has no async runtime";
+  `ctx.spawn` returns `false`).
+- Nodes that do not need Qt (subprocesses, `libmodbus`, `libgpiod`) use `std::jthread` and
+  `NodeSender` directly; they do not need `IoRuntime`.
 
-## 3. Модули
+## 3. Modules
 
-Пути даны относительно корня репозитория.
-Namespace — `hy`; цели CMake — `hy::<имя>`.
+Paths are relative to the repository root.
+The namespace is `hy`; CMake targets are `hy::<name>`.
 
 ```
-CMakeLists.txt  CMakePresets.json  cmake/  Makefile (обёртка над пресетами)
-src/<модуль>/include/hy/<модуль>/*.hpp   src/<модуль>/*.cpp   src/<модуль>/tests/*.cpp
-third_party/            # вендорные заголовки, закреплены хэшами (nlohmann/json, Catch2, pocketfft…)
-python/hydridae/        # Python SDK (встраивается в движок)
-libs/ examples/ docs/ firmware/   # библиотеки абстракций, примеры и help-патчи, документация, прошивка ESP32
-tests/golden/ tests/vectors/   # золотые трассы и эталонные векторы (см. 08)
+CMakeLists.txt  CMakePresets.json  cmake/  Makefile (a wrapper around the presets)
+src/<module>/include/hy/<module>/*.hpp   src/<module>/*.cpp   src/<module>/tests/*.cpp
+third_party/            # vendored headers pinned by hash (nlohmann/json, Catch2, pocketfft…)
+python/hydridae/        # the Python SDK (embedded into the engine)
+libs/ examples/ docs/ firmware/   # abstraction libraries, examples and help patches, documentation, ESP32 firmware
+tests/golden/ tests/vectors/   # golden traces and reference vectors (see 08)
 ```
 
-| Цель CMake | Крейт прежней версии | Qt | Зависимости | Содержание |
+| CMake target | Crate of the previous version | Qt | Depends on | Contents |
 |---|---|---|---|---|
-| `hy::sys` | — | нет | — | `Subprocess` (posix_spawn + пайпы), `FileWatcher` (опрос 1 с), `DynLib` (dlopen), пути, окружение |
-| `hy::core` | `hy-core` | нет | `sys`, nlohmann/json (только разбор) | `Symbol`, `Value`, `PortType`, `Policy`, `Ports`, `NodeDoc`, `Graph`, `Patch` (чтение/запись, миграции), текст бокса, подпатчи (`Subst`, `encapsulate`) |
-| `hy::expr` | `hy-expr` | нет | — | лексер, парсер, компилятор формул в замыкания |
-| `hy::engine` | `hy-engine` | нет | `core` | `Scheduler`, `Engine`, `Node`, `Ctx`, `Registry`, `Library` manager, `testing::Harness`, метрики |
-| `hy::protocol` | `hy-protocol` | нет | `core` | типы сообщений, кодек postcard, `Snapshot::diff/apply` |
-| `hy::hub` | `hy-server/hub.rs` | нет | `engine`, `protocol` | `Hub`: клиенты, замок редактора, undo/redo, области, подписки, потоки значений |
-| `hy::client` | `hy-editor/session.rs` | нет | `protocol` | `Session` (зеркало состояния), абстрактный `Transport` |
-| `hy::nodes_std` | `hy-nodes-std` | нет | `engine`, `expr`, pocketfft, libjpeg-turbo | все стандартные узлы категорий io, time, math, flow, store, array, structure, ui, bus |
-| `hy::esp32` | — | нет | `core`, nlohmann/json | прошивка узла `esp32`: карта платы, конфигурация (JSON), двоичный протокол, генератор проекта PlatformIO (07 §4.2); его модель — и для конструктора в редакторе |
-| `hy::io_runtime` | tokio | Core | `engine` | `QtIoRuntime` + вспомогательный `QtTask` |
-| `hy::server` | `hy-server/lib.rs` | Core, Network, WebSockets | `hub`, `io_runtime` | `QWebSocketServer`, очередь отправки с приоритетами |
-| `hy::client_qt` | `hy-editor/net.rs` | Core, WebSockets | `client` | `QWebSocket`-транспорт |
-| `hy::python` | `hy-python` | нет | `engine`, pybind11, CPython 3.14 | узел `py`, библиотеки `.py`, конвертеры значений |
-| `hy::plugin_api` | `hy-plugin-api` | нет | `engine`, `sys` | `hy_plugin.h` (C), загрузчик, C++ SDK (`hy/plugin_sdk.hpp`) |
-| `hy::io_serial/osc/net/scpi` | `hy-io-*` | Core, Network, SerialPort, WebSockets | `io_runtime`, `nodes_std` | узлы устройств (см. 07) |
-| `hy::io_esp32` | — | Core, SerialPort | `esp32`, `io_runtime`, `nodes_std` | узел `esp32`: порт и процесс PlatformIO в IO-потоке (07 §4.2) |
-| `hy::io_midi` | `hy-io-midi` | нет | RtMidi | |
-| `hy::io_mqtt` | `hy-io-mqtt` | нет | libmosquitto | |
-| `hy::io_ble` | `hy-io-ble` | Core, Bluetooth | `io_runtime` | BLE-сканирование, `ow18b` |
-| `hy::io_modbus` | `hy-io-modbus` | нет | libmodbus | |
-| `hy::io_gpio` | `hy-io-gpio` | нет | libgpiod ≥ 2 | |
-| `hy::io_sigrok` | `hy-io-sigrok` | нет | `sys` | подпроцесс `sigrok-cli` |
-| `hy::cv` | `hy-cv` | нет | `sys`, libjpeg-turbo, libpng, OpenCV | `camera`, `cv.*`, `image.*`, `video` |
-| `hy-editor` (исполняемый) | `hy-editor` | Widgets, Gui, Core | `client_qt`, `client` | редактор |
-| `hyd` (исполняемый) | `hyd` | Core (опц.) | всё выше по флагам | демон и CLI |
-| `hy-plugin-example` | `hy-plugin-example` | нет | `plugin_api` | пример плагина на C++ |
+| `hy::sys` | — | no | — | `Subprocess` (posix_spawn + pipes), `FileWatcher` (polls every 1 s), `DynLib` (dlopen), paths, environment |
+| `hy::core` | `hy-core` | no | `sys`, nlohmann/json (parsing only) | `Symbol`, `Value`, `PortType`, `Policy`, `Ports`, `NodeDoc`, `Graph`, `Patch` (reading/writing, migrations), box text, subpatches (`Subst`, `encapsulate`) |
+| `hy::expr` | `hy-expr` | no | — | lexer, parser, compiler of formulas into closures |
+| `hy::engine` | `hy-engine` | no | `core` | `Scheduler`, `Engine`, `Node`, `Ctx`, `Registry`, `Library` manager, `testing::Harness`, metrics |
+| `hy::protocol` | `hy-protocol` | no | `core` | message types, postcard codec, `Snapshot::diff/apply` |
+| `hy::hub` | `hy-server/hub.rs` | no | `engine`, `protocol` | `Hub`: clients, the editor lock, undo/redo, scopes, subscriptions, value streams |
+| `hy::client` | `hy-editor/session.rs` | no | `protocol` | `Session` (a mirror of the state), the abstract `Transport` |
+| `hy::nodes_std` | `hy-nodes-std` | no | `engine`, `expr`, pocketfft, libjpeg-turbo | every standard node of the categories io, time, math, flow, store, array, structure, ui, bus |
+| `hy::esp32` | — | no | `core`, nlohmann/json | firmware of the `esp32` node: the board map, the configuration (JSON), the binary protocol, the PlatformIO project generator (07 §4.2); its model also serves the designer in the editor |
+| `hy::io_runtime` | tokio | Core | `engine` | `QtIoRuntime` + the helper `QtTask` |
+| `hy::server` | `hy-server/lib.rs` | Core, Network, WebSockets | `hub`, `io_runtime` | `QWebSocketServer`, the send queue with priorities |
+| `hy::client_qt` | `hy-editor/net.rs` | Core, WebSockets | `client` | the `QWebSocket` transport |
+| `hy::python` | `hy-python` | no | `engine`, pybind11, CPython 3.14 | the `py` node, `.py` libraries, value converters |
+| `hy::plugin_api` | `hy-plugin-api` | no | `engine`, `sys` | `hy_plugin.h` (C), the loader, the C++ SDK (`hy/plugin_sdk.hpp`) |
+| `hy::io_serial/osc/net/scpi` | `hy-io-*` | Core, Network, SerialPort, WebSockets | `io_runtime`, `nodes_std` | device nodes (see 07) |
+| `hy::io_esp32` | — | Core, SerialPort | `esp32`, `io_runtime`, `nodes_std` | the `esp32` node: the port and the PlatformIO process on the IO thread (07 §4.2) |
+| `hy::io_midi` | `hy-io-midi` | no | RtMidi | |
+| `hy::io_mqtt` | `hy-io-mqtt` | no | libmosquitto | |
+| `hy::io_ble` | `hy-io-ble` | Core, Bluetooth | `io_runtime` | BLE scanning, `ow18b` |
+| `hy::io_modbus` | `hy-io-modbus` | no | libmodbus | |
+| `hy::io_gpio` | `hy-io-gpio` | no | libgpiod ≥ 2 | |
+| `hy::io_sigrok` | `hy-io-sigrok` | no | `sys` | the `sigrok-cli` subprocess |
+| `hy::cv` | `hy-cv` | no | `sys`, libjpeg-turbo, libpng, OpenCV | `camera`, `cv.*`, `image.*`, `video` |
+| `hy-editor` (executable) | `hy-editor` | Widgets, Gui, Core | `client_qt`, `client` | the editor |
+| `hyd` (executable) | `hyd` | Core (opt.) | everything above, by flags | the daemon and the CLI |
+| `hy-plugin-example` | `hy-plugin-example` | no | `plugin_api` | an example plugin in C++ |
 
-Правила зависимостей (**ДОЛЖНЫ** выполняться, CI проверяет):
+Dependency rules (**MUST** hold, CI checks them):
 
-- Зависимости идут вниз по таблице; циклов нет; `hy::core`, `expr`, `engine`, `protocol`, `hub`, `client`,
-  `nodes_std`, `python`, `plugin_api`, `cv`, `io_midi/mqtt/modbus/gpio/sigrok` **не линкуются с Qt**.
-- Сборка с `-DHY_QT=OFF` даёт `hyd` с командами `run/check/fmt/list-nodes/docs/libs` и без `serve`
-  и Qt-устройств. Эта конфигурация — обязательное задание CI.
-- Устройства включаются CMake-опциями, как cargo-фичи `hyd`: `HY_WITH_BLE`, `_MIDI`, `_SIGROK`, `_OSC`,
-  `_SERIAL`, `_MQTT`, `_NET`, `_SCPI`, `_MODBUS`, `_GPIO`, `_CV`, `_PYTHON`, `_PLUGINS`; по умолчанию
-  включены все, у которых найдены зависимости (`find_package` с `QUIET`, понятное сообщение
-  «отключено: нет libdbus»).
+- Dependencies go down the table; there are no cycles; `hy::core`, `expr`, `engine`, `protocol`, `hub`, `client`,
+  `nodes_std`, `python`, `plugin_api`, `cv`, `io_midi/mqtt/modbus/gpio/sigrok` **do not link Qt**.
+- A build with `-DHY_QT=OFF` gives `hyd` with the commands `run/check/fmt/list-nodes/docs/libs`, without `serve`
+  and without the Qt devices. This configuration is a mandatory CI job.
+- Devices are switched by CMake options: `HY_WITH_BLE`, `_MIDI`, `_SIGROK`, `_OSC`,
+  `_SERIAL`, `_MQTT`, `_NET`, `_SCPI`, `_MODBUS`, `_GPIO`, `_CV`, `_PYTHON`, `_PLUGINS`; by default
+  everything whose dependencies are found is on (`find_package` with `QUIET` and a clear message
+  such as "disabled: no libdbus").
 
-## 4. Qt: что используем
+## 4. Qt: what we use
 
-Минимум — **Qt 6.8 LTS** (поддержка до 2029-10); целевая — текущая LTS; CI собирает на 6.8 и на новейшей
-LTS (на конец ноября 2026 — 6.12). См. [Qt Releases](https://doc.qt.io/qt-6/qt-releases.html) и
-[сообщение о выходе Qt 6.12](https://www.phoronix.com/news/qt-6.12-lts-released).
+The minimum is **Qt 6.8 LTS** (supported until 2029-10); the target is the current LTS; CI builds on 6.8 and on the newest
+LTS (6.12 at the end of November 2026). See [Qt Releases](https://doc.qt.io/qt-6/qt-releases.html) and
+[the Qt 6.12 release news](https://www.phoronix.com/news/qt-6.12-lts-released).
 
-| Модуль Qt | Лицензия | Где |
+| Qt module | License | Where |
 |---|---|---|
-| Core, Gui, Widgets | LGPL | редактор; Core — в IO |
-| Network, WebSockets | LGPL | сервер, клиент, `http.*`, `ws.client`, `osc.*`, `scpi` (TCP) |
+| Core, Gui, Widgets | LGPL | the editor; Core — in IO |
+| Network, WebSockets | LGPL | server, client, `http.*`, `ws.client`, `osc.*`, `scpi` (TCP) |
 | SerialPort | LGPL | `serial` |
 | Bluetooth | LGPL | `ble.scan`, `ow18b` |
-| Test | LGPL | тесты редактора |
-| **Не используем**: MQTT, Charts, Graphs, Data Visualization, HTTP Server | GPLv3/коммерческая | см. таблицу ниже |
+| Test | LGPL | editor tests |
+| **Not used**: MQTT, Charts, Graphs, Data Visualization, HTTP Server | GPLv3/commercial | see below |
 
-Согласно официальному списку модулей [Qt Modules](https://doc.qt.io/Qt-6/qtmodules.html), Qt MQTT и Qt Charts
-отнесены к дополнениям под коммерческой лицензией или GPLv3; Qt HTTP Server там же числится как
-технологическое превью. Лицензию Qt Serial Bus проверить по
-[Qt Licensing](https://doc.qt.io/qt-6/licensing.html) перед использованием — в спецификации он не нужен
-(Modbus через `libmodbus`). Правило: **любой новый модуль Qt проверяется по таблице лицензий до
-добавления в `find_package`**; CI-скрипт `scripts/check_qt_modules.py` падает, если в `CMakeLists`
-встретился модуль не из белого списка.
+According to the official list [Qt Modules](https://doc.qt.io/Qt-6/qtmodules.html), Qt MQTT and Qt Charts
+are add-ons under a commercial license or GPLv3; Qt HTTP Server is listed there as a
+technology preview. Check the license of Qt Serial Bus in
+[Qt Licensing](https://doc.qt.io/qt-6/licensing.html) before using it; it is not needed now
+(Modbus goes through `libmodbus`). The rule: **every new Qt module is checked against the license table before
+it is added to `find_package`**; the CI script `scripts/check_qt_modules.py` fails if `CMakeLists`
+mentions a module that is not on the whitelist.
 
-## 5. Сторонние библиотеки
+## 5. Third-party libraries
 
-| Назначение | Выбор | Лицензия | Подключение | Замена |
+| Purpose | Choice | License | How it is taken | Alternative |
 |---|---|---|---|---|
-| JSON (только разбор) | nlohmann/json 3.x | MIT | вендор | simdjson |
-| Тесты ядра | Catch2 v3 | BSL-1.0 | вендор/FetchContent | doctest |
-| Тесты GUI | QtTest | LGPL | Qt | — |
-| FFT | pocketfft (C++ header-only) | BSD-3 | вендор | KissFFT |
-| JPEG | libjpeg-turbo (TurboJPEG API) | BSD/IJG | система | stb_image_write |
-| PNG | libpng | libpng | система | lodepng |
-| Python | CPython 3.14 + pybind11 ≥ 3.0 | PSF / BSD | система + FetchContent | — |
-| MIDI | RtMidi | MIT-подобная | система/вендор | прямой ALSA seq |
-| MQTT | libmosquitto (клиент) | EPL-2.0/EDL-1.0 | система | Eclipse Paho C |
-| Modbus | libmodbus | LGPL-2.1+ | система | свой RTU/TCP-кодек |
-| GPIO | libgpiod ≥ 2.0 | LGPL-2.1+ | система | ioctl chardev v2 напрямую |
-| mDNS | Avahi (client) | LGPL-2.1+ | система | минимальный RFC 6762 на `QUdpSocket` |
-| Логический анализатор | `sigrok-cli` (подпроцесс) | GPL, **не линкуется** | рантайм | — |
-| Камеры | `gst-launch-1.0` (подпроцесс) | LGPL, не линкуется | рантайм | GStreamer API + appsink |
-| CV | OpenCV ≥ 4.6 (обязательно, Q-E) | Apache-2.0 | система | — |
-| TOML (`hylib.toml`) | toml++ | MIT | вендор | свой разбор подмножества |
-| Формат строк | `std::format` | — | C++20 | — |
+| JSON (parsing only) | nlohmann/json 3.x | MIT | vendored | simdjson |
+| Core tests | Catch2 v3 | BSL-1.0 | vendored/FetchContent | doctest |
+| GUI tests | QtTest | LGPL | Qt | — |
+| FFT | pocketfft (C++ header-only) | BSD-3 | vendored | KissFFT |
+| JPEG | libjpeg-turbo (TurboJPEG API) | BSD/IJG | system | stb_image_write |
+| PNG | libpng | libpng | system | lodepng |
+| Python | CPython 3.14 + pybind11 ≥ 3.0 | PSF / BSD | system + FetchContent | — |
+| MIDI | RtMidi | MIT-like | system/vendored | ALSA seq directly |
+| MQTT | libmosquitto (client) | EPL-2.0/EDL-1.0 | system | Eclipse Paho C |
+| Modbus | libmodbus | LGPL-2.1+ | system | our own RTU/TCP codec |
+| GPIO | libgpiod ≥ 2.0 | LGPL-2.1+ | system | ioctl chardev v2 directly |
+| mDNS | Avahi (client) | LGPL-2.1+ | system | a minimal RFC 6762 on `QUdpSocket` |
+| Logic analyzer | `sigrok-cli` (subprocess) | GPL, **not linked** | runtime | — |
+| Cameras | `gst-launch-1.0` (subprocess) | LGPL, not linked | runtime | GStreamer API + appsink |
+| CV | OpenCV ≥ 4.6 (required, Q-E) | Apache-2.0 | system | — |
+| TOML (`hylib.toml`) | toml++ | MIT | vendored | our own parser of a subset |
+| String formatting | `std::format` | — | C++20 | — |
 
-Принцип выбора: библиотека должна быть в Debian/Raspberry Pi OS, иметь лицензию, допускающую
-распространение под MIT/Apache-2.0/LGPL, и не требовать FFI-обёрток. Версии вендорных заголовков
-закрепляются в `third_party/VERSIONS.md` вместе с хэшем.
+How a library is chosen: it must be in Debian/Raspberry Pi OS, have a license that allows
+distribution under MIT/Apache-2.0/LGPL, and need no FFI wrappers. Versions of vendored headers
+are pinned in `third_party/VERSIONS.md` together with a hash.
 
-## 6. Владение, ошибки, память
+## 6. Ownership, errors, memory
 
-**Значения.** `Value` неизменяем и копируется за O(1): тяжёлые типы лежат в `std::shared_ptr<const T>`.
-Изменение — «копирование при записи» через `make_mut(shared_ptr<const T>&)`: если `use_count() == 1`, изменить на
-месте (с `const_cast`, спрятанным в этом одном хелпере), иначе скопировать. Указатели и ссылки на внутренности
-`Value` не переживают вызова обработчика.
+**Values.** `Value` is immutable and copied in O(1): heavy types live in `std::shared_ptr<const T>`.
+A change is copy-on-write through `make_mut(shared_ptr<const T>&)`: if `use_count() == 1`, change in
+place (with a `const_cast` hidden in this one helper), otherwise copy. Pointers and references into a
+`Value` do not outlive the handler call.
 
-**Узлы.** `std::unique_ptr<Node>` принадлежит `Slot` в `Engine`. Никто, кроме `Engine`, не хранит `Node*`.
-Асинхронные задачи узла хранят `NodeSender` (id + generation + weak-ссылка на inbox), а не `Node*`.
+**Nodes.** `std::unique_ptr<Node>` belongs to a `Slot` in `Engine`. Nobody but `Engine` keeps a `Node*`.
+A node's asynchronous tasks hold a `NodeSender` (id + generation + a weak reference to the inbox), not a `Node*`.
 
-**Ошибки.**
-- Возврат ошибки — `std::expected<T, std::string>` (фабрики узлов, разбор патча, загрузка библиотек).
-- Исключения допустимы для ошибок программиста и `std::bad_alloc`; **ни одно исключение не покидает**:
-  обработчик узла, колбэк Qt, колбэк C-библиотеки, функцию, экспортируемую плагином, поток. На каждой такой
-  границе стоит `try { … } catch (...) { … }`; в планировщике это даёт `ctx.error()`.
-- Ошибка узла — `ctx.error(msg)` (статус на узле), а не исключение, и не `assert`.
-- `HY_ASSERT(cond)` — для инвариантов; в Release превращается в лог + ошибку узла, а не в `abort`,
-  кроме инвариантов планировщика (там `abort` с дампом состояния).
+**Errors.**
+- Errors are returned as `std::expected<T, std::string>` (node factories, patch parsing, library loading).
+- Exceptions are acceptable for programmer errors and `std::bad_alloc`; **no exception leaves**
+  a node handler, a Qt callback, a C library callback, a function exported by a plugin, or a thread. Every such
+  boundary has `try { … } catch (...) { … }`; in the scheduler this becomes `ctx.error()`.
+- A node error is `ctx.error(msg)` (a status on the node), not an exception and not an `assert`.
+- `HY_ASSERT(cond)` is for invariants; in Release it becomes a log line plus a node error, not an `abort`,
+  except for scheduler invariants (there it is `abort` with a dump of the state).
 
-**Запрещено:** `new`/`delete` вручную, `std::shared_ptr` для владения узлом, `static` изменяемое состояние
-(кроме интернера `Symbol` и реестра `Value`-типов), `std::thread::detach`, `QObject` с родителем из другого
-потока, `reinterpret_cast` вне FFI-слоя `plugin_api`/`python`.
+**Forbidden:** manual `new`/`delete`, `std::shared_ptr` for owning a node, mutable `static` state
+(except the `Symbol` interner and the registry of `Value` types), `std::thread::detach`, a `QObject` with a parent from another
+thread, `reinterpret_cast` outside the FFI layer of `plugin_api`/`python`.
 
-**Числа.** Все преобразования `double → int64` — через явную функцию `to_i64_saturating` 
-(NaN → 0, насыщение на границах): иначе в C++ это неопределённое поведение. Это важно
-для `to_i64_lossy`, индексов `array.get` и счётчиков.
+**Numbers.** Every `double → int64` conversion goes through the explicit function `to_i64_saturating`
+(NaN → 0, saturation at the limits): otherwise it is undefined behaviour in C++. This matters
+for `to_i64_lossy`, `array.get` indices and counters.
 
-## 7. Сборка
+## 7. Build
 
 ```bash
-cmake --preset dev && cmake --build --preset dev && ctest --preset dev    # make check делает это же
+cmake --preset dev && cmake --build --preset dev && ctest --preset dev    # make check does the same
 ```
 
-Пресеты: `dev` (Debug, ASan+UBSan), `tsan`, `release` (`-O2 -g`), `rpi` (aarch64, нативная сборка на Pi или
-кросс-тулчейн), `core-only` (`HY_QT=OFF`), `coverage`.
+Presets: `dev` (Debug, ASan+UBSan), `tsan`, `release` (`-O2 -g`), `rpi` (aarch64, a native build on a Pi or
+a cross toolchain), `core-only` (`HY_QT=OFF`), `coverage`.
 
-- Стандарт: `CMAKE_CXX_STANDARD 23`, расширения выключены. Предупреждения: `-Wall -Wextra -Wpedantic
-  -Wconversion -Wshadow -Werror` (для вендорного кода — `SYSTEM`).
-- `make check` (обёртка): `clang-format --dry-run -Werror`, сборка `dev`, `ctest`, затем `core-only`. Обязателен перед коммитом.
-- Установка: `cmake --install` кладёт `hyd`, `hy-editor`, `python/hydridae`, `libs/`, `docs/` в префикс; пакеты `.deb`
-  через CPack.
-- Пакет сервера (X-14, 2026-12-05): `cmake/HyPackaging.cmake` + `packaging/deb/`.
-  На Pi: `cmake --preset rpi -DHY_PACKAGE_VERSION=…`, `cmake --build build/rpi --target hyd`, `cd build/rpi && cpack`
-  → `hydridae_<версия>_arm64.deb` (зависимости — `dpkg-shlibdeps`). В пакете: `/usr/bin/hyd`, `hydridae.service`
-  (включается и стартует при установке), `/etc/default/hydridae` (conffile), обёртка `/usr/lib/hydridae/hyd-service`.
-  Служба по умолчанию работает от `root`; `HYD_USER=<имя>` в `/etc/default/hydridae` — от другого пользователя
-  (обёртка сбрасывает права через `setpriv` с его группами и `HOME`). Слушает `0.0.0.0:7477`, корень патчей
-  `/var/lib/hydridae`; токен делает `postinst` в `/etc/hydridae/token` (только root), `HYD_TOKEN_FILE=` — без токена;
-  `HYD_TRUST="loopback 192.168.1.0/24"` — откуда входят без токена (X-44; пусто — токен нужен всем).
-  Python в пакете для trixie нет (там Python 3.13, нужен 3.14).
-- Генерация справки: `make docs` = `hyd docs --out docs/nodes.md --patches examples/help`; CI проверяет, что
-  результат не меняет git-дерево (так узел без справки ловится сразу).
+- Standard: `CMAKE_CXX_STANDARD 23`, extensions off. Warnings: `-Wall -Wextra -Wpedantic
+  -Wconversion -Wshadow -Werror` (vendored code is `SYSTEM`).
+- `make check` (a wrapper): `clang-format --dry-run -Werror`, the `dev` build, `ctest`, then `core-only`. Mandatory before a commit.
+- Installation: `cmake --install` puts `hyd`, `hy-editor`, `python/hydridae`, `libs/`, `docs/` into the prefix; `.deb` packages
+  come from CPack.
+- The server package (X-14, 2026-12-05): `cmake/HyPackaging.cmake` + `packaging/deb/`.
+  On a Pi: `cmake --preset rpi -DHY_PACKAGE_VERSION=…`, `cmake --build build/rpi --target hyd`, `cd build/rpi && cpack`
+  → `hydridae_<version>_arm64.deb` (dependencies from `dpkg-shlibdeps`). The package holds `/usr/bin/hyd`, `hydridae.service`
+  (enabled and started on installation), `/etc/default/hydridae` (a conffile), the wrapper `/usr/lib/hydridae/hyd-service`.
+  By default the service runs as `root`; `HYD_USER=<name>` in `/etc/default/hydridae` runs it as another user
+  (the wrapper drops privileges through `setpriv` with that user's groups and `HOME`). It listens on `0.0.0.0:7477`, the patch root is
+  `/var/lib/hydridae`; `postinst` creates the token in `/etc/hydridae/token` (root only), `HYD_TOKEN_FILE=` means no token;
+  `HYD_TRUST="loopback 192.168.1.0/24"` — where clients may enter from without a token (X-44; empty — everyone needs the token).
+  The package for trixie has no Python (trixie ships Python 3.13, 3.14 is needed).
+- Reference generation: `make docs` = `hyd docs --out docs/nodes.md --patches examples/help`; CI checks that
+  the result does not change the git tree (so a node without documentation is caught at once).
 
-## 8. Стиль кода
+## 8. Code style
 
-- `clang-format` (форматирование в стиле Qt: база LLVM, 100 колонок, `IndentWidth: 4`, фигурные скобки функций и классов на отдельной строке (имена — по `.clang-tidy`, не Qt)), `clang-tidy` (`bugprone-*`,
-  `performance-*`, `modernize-*`, `cppcoreguidelines-*` без шума: список в `.clang-tidy`).
-- Типы `PascalCase`, функции и переменные `snake_case`, поля с суффиксом `_`, константы `kConstant`, макросы
-  `HY_…`. Заголовки `.hpp`, реализации `.cpp`; публичные заголовки модуля — `include/hy/<модуль>/`.
-- Один тип узла — одна функция `register_*` и один `NodeDoc`; у каждого узла стандартной библиотеки есть
-  описание, документация портов, пример (help-патч) и тест — требование `CLAUDE.md` сохраняется.
-- Комментарии — только там, где «почему» неочевидно; документация модулей — в `docs/`.
+- `clang-format` (Qt-like formatting: LLVM base, 100 columns, `IndentWidth: 4`, braces of functions and classes on their own line (names follow `.clang-tidy`, not Qt)), `clang-tidy` (`bugprone-*`,
+  `performance-*`, `modernize-*`, `cppcoreguidelines-*` without the noise: the list is in `.clang-tidy`).
+- Types are `PascalCase`, functions and variables `snake_case`, members have the suffix `_`, constants are `kConstant`, macros
+  `HY_…`. Headers are `.hpp`, implementations `.cpp`; public headers of a module are in `include/hy/<module>/`.
+- One node type is one `register_*` function and one `NodeDoc`; every node of the standard library has a
+  description, port documentation, an example (a help patch) and a test.
+- Comments only where the "why" is not obvious; module documentation is in `docs/`.
 
 ## 9. CI
 
-Задания (все **ДОЛЖНЫ** быть зелёными для слияния):
+Jobs (all **MUST** be green to merge):
 
 1. `build-dev` (ASan+UBSan) + `ctest`.
-2. `build-tsan` + подмножество `ctest -L concurrency` (планировщик, hub, сервер, python-воркер, плагины).
-3. `core-only`: сборка без Qt и без устройств, `ctest -L core`.
-4. `format-tidy`: clang-format и clang-tidy на изменённых файлах.
-5. `conformance`: прогон золотых трасс против эталона ([08](08-testing-conformance.md)).
-6. `docs-in-sync`: `hyd docs` не меняет дерево; генерируемая справка совпадает с эталонной.
-7. `aarch64`: нативная сборка и `ctest` на Raspberry Pi (ночная; для PR — кросс-сборка без запуска).
-8. `qt-modules`: проверка белого списка модулей Qt.
+2. `build-tsan` + the subset `ctest -L concurrency` (scheduler, hub, server, Python worker, plugins).
+3. `core-only`: a build without Qt and without devices, `ctest -L core`.
+4. `format-tidy`: clang-format and clang-tidy on the changed files.
+5. `conformance`: the golden traces against the reference ([08](08-testing-conformance.md)).
+6. `docs-in-sync`: `hyd docs` does not change the tree; the generated reference equals the committed one.
+7. `aarch64`: a native build and `ctest` on a Raspberry Pi (nightly; for a PR — a cross build without running).
+8. `qt-modules`: the whitelist of Qt modules.
 
-Реализация: `bitbucket-pipelines.yml` (Bitbucket Pipelines) и `scripts/ci/`. Ночное задание 7 — `custom`-конвейер `aarch64-nightly` на самохостном раннере `linux.arm64`; расписание и раннер настраиваются в Bitbucket, не в файле.
+Implementation: `bitbucket-pipelines.yml` (Bitbucket Pipelines) and `scripts/ci/`. The nightly job 7 is the `custom` pipeline `aarch64-nightly` on a self-hosted `linux.arm64` runner; the schedule and the runner are set up in Bitbucket, not in the file.
 
-## 10. Нефункциональные требования
+## 10. Non-functional requirements
 
-Целевые значения; сравнение — с `tests/perf/baseline.json` ([08 §7](08-testing-conformance.md)):
+Targets; compared with `tests/perf/baseline.json` ([08 §7](08-testing-conformance.md)):
 
-| Показатель | Цель |
+| Metric | Target |
 |---|---|
-| Джиттер `metro 1` без нагрузки (Linux, обычный приоритет) | p99 ≤ 1 мс, max ≤ 5 мс; с `--rt-prio` p99 ≤ 200 мкс (`hy-bench metro-jitter --rt-prio N`) |
-| Пропускная способность каскада | ≥ 5·10⁶ доставок/с на одном ядре (цепочка `+ 1`) |
-| Каскад из 10 000 узлов | ≤ 10 мс |
-| Задержка «ползунок → индикатор» по localhost | ≤ 50 мс p95 |
-| Редактор: панорама и масштаб, 500 узлов | ≥ 60 кадров/с на ноутбуке, ≥ 20 на Raspberry Pi 5 |
-| `hyd serve` на Raspberry Pi 4: простой патч, один клиент | ≤ 15 % одного ядра, ≤ 80 МБ RSS |
-| Память на узел (без состояния узла) | ≤ 512 байт |
-| Старт `hyd run examples/hello.hyp` | ≤ 100 мс (без Python) |
+| Jitter of `metro 1` without load (Linux, ordinary priority) | p99 ≤ 1 ms, max ≤ 5 ms; with `--rt-prio` p99 ≤ 200 µs (`hy-bench metro-jitter --rt-prio N`) |
+| Cascade throughput | ≥ 5·10⁶ deliveries/s on one core (a chain of `+ 1`) |
+| A cascade of 10,000 nodes | ≤ 10 ms |
+| Latency "slider → indicator" over localhost | ≤ 50 ms p95 |
+| Editor: pan and zoom, 500 nodes | ≥ 60 frames/s on a laptop, ≥ 20 on a Raspberry Pi 5 |
+| `hyd serve` on a Raspberry Pi 4: a simple patch, one client | ≤ 15 % of one core, ≤ 80 MB RSS |
+| Memory per node (without the node's state) | ≤ 512 bytes |
+| Start of `hyd run examples/hello.hyp` | ≤ 100 ms (without Python) |

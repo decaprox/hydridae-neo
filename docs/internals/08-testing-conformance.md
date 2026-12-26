@@ -1,119 +1,119 @@
-# 08. Тесты и проверка поведения
+# 08. Tests and checking behaviour
 
-Разделы: 1 принципы · 2 уровни тестов · 3 золотые трассы · 4 корпус · 6 санитайзеры, фаззинг, свойства · 7 производительность · 9 когда изменение готово.
-Номера 5, 8 не используются: на остальные ссылается код.
+Sections: 1 principles · 2 levels of tests · 3 golden traces · 4 corpus · 6 sanitizers, fuzzing, properties · 7 performance · 9 when a change is done.
+The numbers 5 and 8 are not used: the code refers to the others.
 
-## 1. Принципы
+## 1. Principles
 
-1. Проверяется поведение: вывод на корпусе (раздел 4) совпадает с золотыми трассами побайтно.
-2. Тесты детерминированны: виртуальные часы, закреплённые зёрна (`random seed`), фиксированный `wall_base`, никакого `sleep` ради порядка.
-3. Тест, требующий внешней программы или устройства (`socat`, `sigrok-cli`, `gst-launch-1.0`, MIDI, брокер MQTT), при её отсутствии печатает `SKIP: причина` и не падает; отдельное задание CI проверяет, что в «полном» образе пропусков 0 ([07 §7](07-python-plugins-devices.md)).
-4. Никакой тест не трогает реальные камеры, приборы, GPIO, Bluetooth-устройства машины разработчика.
-5. Тесты живут рядом с модулем (`src/<модуль>/tests/`), метки CTest: `core`, `engine`, `nodes`, `proto`, `hub`, `server`, `editor`, `python`, `devices`, `concurrency`, `conformance`, `perf`.
+1. Behaviour is what is checked: the output on the corpus (section 4) equals the golden traces byte for byte.
+2. Tests are deterministic: a virtual clock, fixed seeds (`random seed`), a fixed `wall_base`, no `sleep` for the sake of order.
+3. A test that needs an external program or device (`socat`, `sigrok-cli`, `gst-launch-1.0`, MIDI, an MQTT broker) prints `SKIP: reason` when it is missing and does not fail; a separate CI step checks that the full image has 0 skips ([07 §7](07-python-plugins-devices.md)).
+4. No test touches the real cameras, instruments, GPIO or Bluetooth devices of the developer's machine.
+5. Tests live beside their module (`src/<module>/tests/`); the CTest labels are `core`, `engine`, `nodes`, `proto`, `hub`, `server`, `editor`, `python`, `devices`, `concurrency`, `conformance`, `perf`.
 
-## 2. Уровни
+## 2. Levels
 
-| Уровень | Инструмент | Что проверяет |
+| Level | Tool | What it checks |
 |---|---|---|
-| Юнит | Catch2 | `Symbol`, `Value`, форматтеры чисел, текст бокса, граф, патч (байт-в-байт), `expr`, кодек postcard, фреймеры serial, OSC/MIDI-кодеры, декодер OW18B, разбор `sigrok` |
-| Узлы | Catch2 + `Harness` | каждый узел на виртуальных часах: входы → журнал проб; ошибки, порядок, время |
-| Движок | Catch2 | планировщик, каскад, политики, лимиты, заглушки, `apply_graph`, подпатчи/абстракции/`clone`, шины, библиотеки |
-| Hub/клиент | Catch2 + `LoopbackTransport` | сценарии сервера и клиентской сессии без сокетов |
-| Сервер | Catch2/QtTest + `QWebSocket` | рукопожатие, роли, токен, версия, нагрузка, медленный клиент |
-| Python/плагины | Catch2 | [07 §1, §2](07-python-plugins-devices.md) |
-| Редактор | QtTest, offscreen | [06 §15](06-editor.md) |
-| Соответствие | скрипт + `hyd trace` | золотые трассы (раздел 3) |
-| Производительность | Catch2 benchmark / отдельные исполняемые | раздел 7 |
+| Unit | Catch2 | `Symbol`, `Value`, number formatters, box text, the graph, the patch (byte for byte), `expr`, the postcard codec, serial framers, OSC/MIDI encoders, the OW18B decoder, `sigrok` parsing |
+| Nodes | Catch2 + `Harness` | every node on the virtual clock: inputs → the journal of probes; errors, order, time |
+| Engine | Catch2 | scheduler, cascade, policies, limits, stubs, `apply_graph`, subpatches/abstractions/`clone`, buses, libraries |
+| Hub/client | Catch2 + `LoopbackTransport` | server and client session scenarios without sockets |
+| Server | Catch2/QtTest + `QWebSocket` | handshake, roles, token, version, load, a slow client |
+| Python/plugins | Catch2 | [07 §1, §2](07-python-plugins-devices.md) |
+| Editor | QtTest, offscreen | [06 §15](06-editor.md) |
+| Conformance | a script + `hyd trace` | golden traces (section 3) |
+| Performance | Catch2 benchmark / separate executables | section 7 |
 
-## 3. Золотые трассы
+## 3. Golden traces
 
-### 3.1. Команда `hyd trace`
+### 3.1. The command `hyd trace`
 
-Код — `src/hyd/trace.cpp`.
+The code is `src/hyd/trace.cpp`.
 
 ```
 hyd trace PATCH [--lib DIR]… [--plugin FILE]… [--until MS] [--script FILE] [--probe NODE:OUTLET]… [--wall-base NS]
 ```
 
-- Движок на **виртуальных часах**; `wall_base` — `--wall-base` (по умолчанию 0), чтобы значения, зависящие от времени (`waveform.t0`, `collect`), были повторяемы. Выполнение идёт **от события к событию**: следующее время — минимум из ближайшего события планировщика
-  (`Engine::next_event_time`) и ближайшей строки скрипта; `run_until(t)`; затем события движка забираются и штампуются `now`. До `--until` мс (по умолчанию 1000, включительно). Больше 10⁷ шагов — ошибка «the trace does not settle».
-- **Скрипт** (`--script`) — по событию на строке, `AT_MS КОМАНДА …`; `#` начинает комментарий (если в строке нечётное число `"`, комментариев нет); строки сортируются по времени стабильно. Значения пишутся как аргументы бокса:
-  нет значения — `Bang`, одно слово — это значение (`bang` — `Bang`, а не символ), несколько слов — список, `"…"` — строка, `@` — ошибка.
-  - `AT send NODE INLET ЗНАЧЕНИЕ` — значение во вход узла (`NODE` — число или `#число`); например `250 send 3 0 0.5`, `300 send 5 0 "a text"`, `350 send 5 0 set 1 2`;
-  - `AT ui NODE ЗНАЧЕНИЕ` — ввод пользователя в виджет (`400 ui 7 true`);
-  - `AT attr NODE ИМЯ ЗНАЧЕНИЕ` — `Engine::set_attr`;
-  - `AT load PATH` — заменить патч (пробы добавляются заново).
-  События движка на время `T` происходят **раньше** строк скрипта на время `T`; строки одного времени — в порядке файла.
-- **Пробы** (`--probe N:P`): перед загрузкой в граф патча добавляется узел `__probe` (id — следующий свободный, соединение — последним в порядке fan-out выхода `N:P`), поэтому проба видит и значения, выданные при загрузке (`loadbang`).
-  Проба пишет значение в журнал движка (`ctx.post(to_string(value))`), а трассировщик превращает строку в `probe`; поэтому порядок строк — истинный порядок событий. Проба узла, которого нет — строка `problem`. Проба внутри подпатча не поддерживается.
-- **Вывод** (stdout, UTF-8, `\n`) — по строке на событие, колонки через табуляцию:
+- The engine runs on **the virtual clock**; `wall_base` is `--wall-base` (0 by default), so that values depending on time (`waveform.t0`, `collect`) are repeatable. It runs **from event to event**: the next time is the smaller of the scheduler's nearest event
+  (`Engine::next_event_time`) and the script's nearest line; `run_until(t)`; then the engine's events are taken and stamped with `now`. Up to `--until` ms (1000 by default, inclusive). More than 10⁷ steps is the error "the trace does not settle".
+- **The script** (`--script`) has an event per line, `AT_MS COMMAND …`; `#` starts a comment (if the line has an odd number of `"` there are no comments); the lines are sorted by time, stably. Values are written like the arguments of a box:
+  no value — `Bang`, one word is that value (`bang` is `Bang`, not a symbol), several words are a list, `"…"` is a string, `@` is an error.
+  - `AT send NODE INLET VALUE` — a value to a node's inlet (`NODE` is a number or `#number`); for example `250 send 3 0 0.5`, `300 send 5 0 "a text"`, `350 send 5 0 set 1 2`;
+  - `AT ui NODE VALUE` — the user's input to a widget (`400 ui 7 true`);
+  - `AT attr NODE NAME VALUE` — `Engine::set_attr`;
+  - `AT load PATH` — replace the patch (the probes are added again).
+  The engine's events at time `T` happen **before** the script's lines at time `T`; lines of one time go in the order of the file.
+- **Probes** (`--probe N:P`): before loading, a node `__probe` is added to the patch's graph (its id is the next free one, its connection is the last in the fan-out order of the outlet `N:P`), so a probe also sees the values emitted on loading (`loadbang`).
+  A probe writes the value to the engine's log (`ctx.post(to_string(value))`), and the tracer turns the line into `probe`; so the order of lines is the true order of events. A probe of a node that does not exist is a `problem` line. A probe inside a subpatch is not supported.
+- **The output** (stdout, UTF-8, `\n`) has a line per event, with columns separated by tabs:
 
 ```
 T_MS<TAB>KIND<TAB>WHO<TAB>TEXT
 0.000    problem  -       #3: unknown node type `x`
 0.000    log      #6      even: bang            # print / ctx.post
-0.000    probe    2:0     0                     # значение дошло до пробы
+0.000    probe    2:0     0                     # a value reached the probe
 100.000  error    #2      expected bang or reset, got `5`
-108.000  ok       #2                            # ошибка снята (TEXT пуст)
+108.000  ok       #2                            # the error is cleared (TEXT is empty)
 ```
 
-  `T_MS` — логическое время `Time::as_millis_f64` с тремя знаками (`{:.3}`); `KIND ∈ {log, error, ok, status, probe, problem}`; `WHO` — `#id`, `node:outlet` пробы или `-`; `status` — `TEXT` = статус (пусто — снят).
-  В `TEXT` символы `\`, перевод строки, `\r`, табуляция записываются как `\\`, `\n`, `\r`, `\t`. `problem`: проблемы загрузки (`LoadReport`), `probe …`, `send: no node #N`, `send: node #N has no inlet P`,
-  `ui: #N is not a widget`, `attr: …`, `load: …`. Последняя строка — `# metrics cascades=N deliveries=N aborted=N max_stack=N` (счётчики включают доставки в пробы).
-- Коды выхода: 0 — трасса записана (в ней могут быть строки `error`/`problem`); 2 — нельзя прочитать патч/скрипт, ошибка в скрипте (`файл:строка: …`), неверный аргумент.
-- Недетерминированные источники в корпус не входят: `random` — только с `seed`, `camera` — только `@source test`; узлам устройств, которым нужен асинхронный рантайм, трассировщик его не даёт — они сообщают `engine has no async runtime`.
+  `T_MS` is the logical time `Time::as_millis_f64` with three decimals (`{:.3}`); `KIND ∈ {log, error, ok, status, probe, problem}`; `WHO` is `#id`, the `node:outlet` of a probe or `-`; for `status` `TEXT` is the status (empty — cleared).
+  In `TEXT` the characters `\`, newline, `\r`, tab are written as `\\`, `\n`, `\r`, `\t`. `problem` covers load problems (`LoadReport`), `probe …`, `send: no node #N`, `send: node #N has no inlet P`,
+  `ui: #N is not a widget`, `attr: …`, `load: …`. The last line is `# metrics cascades=N deliveries=N aborted=N max_stack=N` (the counters include deliveries to probes).
+- Exit codes: 0 — the trace is written (it may have `error`/`problem` lines); 2 — the patch/script cannot be read, an error in the script (`file:line: …`), a wrong argument.
+- Non-deterministic sources are not in the corpus: `random` only with `seed`, `camera` only with `@source test`; the tracer gives no asynchronous runtime to device nodes that need one, and they report `engine has no async runtime`.
 
-### 3.2. Как используется
+### 3.2. How they are used
 
-1. Эталон — [tests/golden](../../tests/golden/README.md): 103 трассы (`MANIFEST.tsv` хранит команду каждой записи), проверка — `tests/golden/check.sh`, в CTest — `hyd.golden`.
-2. Любое расхождение — падение. Эталон меняют только при осознанном изменении поведения и в том же коммите правят описание.
+1. The reference is [tests/golden](../../tests/golden/README.md): 103 traces (`MANIFEST.tsv` holds the command of each), checked by `tests/golden/check.sh`, in CTest — `hyd.golden`.
+2. Any difference is a failure. The reference is changed only with a deliberate change of behaviour, and the description is edited in the same commit.
 
-### 3.3. Другие эталоны
+### 3.3. Other references
 
-- **Формат патча.** `hyd fmt --check` на всём корпусе даёт «canonical»; чтение и запись возвращают файл байт в байт.
-- **Протокол и числа.** `tests/vectors/protocol-v5.txt`, `tests/vectors/number-format.txt`.
-- **Справка.** `make docs` воспроизводит `docs/nodes.md` и `examples/help/*.hyp` без diff.
+- **The patch format.** `hyd fmt --check` on the whole corpus gives "canonical"; reading and writing return the file byte for byte.
+- **The protocol and numbers.** `tests/vectors/protocol-v5.txt`, `tests/vectors/number-format.txt`.
+- **The node reference.** `make docs` reproduces `docs/nodes.md` and `examples/help/*.hyp` without a diff.
 
-## 4. Корпус
+## 4. Corpus
 
-| Набор | Использование |
+| Set | Use |
 |---|---|
-| `examples/*.hyp` | `check`, `fmt --check`, `trace` 3 с; без трасс — `camera`, `esp32`, `logic`, `multimeter` (зависят от машины) |
-| `examples/help/*.hyp` | `hyd docs`; `check`, `trace` 1 с со скриптом; без трасс — узлы устройств и камера |
-| `examples/libs/*`, `libs/` | абстракции, `hylib.toml`, версии, циклы, перезагрузка |
+| `examples/*.hyp` | `check`, `fmt --check`, `trace` for 3 s; no traces for `camera`, `esp32`, `logic`, `multimeter` (they depend on the machine) |
+| `examples/help/*.hyp` | `hyd docs`; `check`, `trace` for 1 s with a script; no traces for device nodes and the camera |
+| `examples/libs/*`, `libs/` | abstractions, `hylib.toml`, versions, cycles, reloading |
 
-## 6. Санитайзеры, фаззинг, свойства
+## 6. Sanitizers, fuzzing, properties
 
-- **ASan+UBSan** — основной пресет `dev`; **TSan** — задание `tsan` на метке `concurrency` (планировщик + inbox, hub + сервер, Python-воркер, плагины с `emit_async`, `IoRuntime`).
-  Подавления в `tsan.supp` допускаются только с комментарием «почему» и ссылкой на задачу.
-- **Фаззинг** (libFuzzer) пока не сделан ([TODO](../TODO.md)). Что стоит проверять: декодер postcard (`ClientMsg`, `ServerMsg`), разбор патча (`Patch::from_json_str`), `parse_box`, `Expr::compile`/`Program::compile`, фреймеры SLIP/COBS, разбор `hylib.toml`/требований версий, OSC-декодер. Критерий: без падений и утечек, без зависаний > 1 с на входе.
-- **Свойства** (простая генерация без внешней библиотеки или `rapidcheck`): `decode(encode(x)) == x` для всех сообщений протокола; `parse_box(format_box(b)) == b`; `Snapshot::apply(diff(a, b)) == b`; `reorder` сохраняет множество целей и перенумеровывает `0..n`;
-  `encapsulate` сохраняет множество соединений «снаружи»; `Graph` не переиспользует id.
-- **Статический анализ**: `clang-tidy` (CI) и `-Werror`; `cppcheck` — по желанию.
-- **Покрытие**: пресет `coverage` (gcov/llvm-cov); цель — ≥ 85 % строк в `core`, `expr`, `engine`, `protocol`, `hub`, `nodes_std`; без жёсткого порога на GUI и устройства.
+- **ASan+UBSan** is the main preset `dev`; **TSan** is the job `tsan` on the label `concurrency` (scheduler + inbox, hub + server, the Python worker, plugins with `emit_async`, `IoRuntime`).
+  Suppressions in `tsan.supp` are allowed only with a comment saying why and a link to a task.
+- **Fuzzing** (libFuzzer) is not done yet ([TODO](../TODO.md)). Worth checking: the postcard decoder (`ClientMsg`, `ServerMsg`), patch parsing (`Patch::from_json_str`), `parse_box`, `Expr::compile`/`Program::compile`, the SLIP/COBS framers, parsing `hylib.toml`/version requirements, the OSC decoder. The criterion: no crashes or leaks, no hangs > 1 s on an input.
+- **Properties** (simple generation without an external library, or `rapidcheck`): `decode(encode(x)) == x` for all protocol messages; `parse_box(format_box(b)) == b`; `Snapshot::apply(diff(a, b)) == b`; `reorder` keeps the set of targets and renumbers them `0..n`;
+  `encapsulate` keeps the set of outside connections; `Graph` does not reuse ids.
+- **Static analysis**: `clang-tidy` (CI) and `-Werror`; `cppcheck` is optional.
+- **Coverage**: the preset `coverage` (gcov/llvm-cov); the target is ≥ 85 % of lines in `core`, `expr`, `engine`, `protocol`, `hub`, `nodes_std`; no hard threshold for the GUI and devices.
 
-## 7. Производительность (пресет `perf`, не входит в обычный `ctest`)
+## 7. Performance (the preset `perf`, not part of an ordinary `ctest`)
 
-`tests/perf/baseline.json` хранит числа прежней (Rust) реализации; C++ должен быть не хуже: регрессия > 20 % — ошибка. Запуск — `hy-bench` на пресете `release`. Таблицу читает `tests/perf/check_baseline.py`.
+`tests/perf/baseline.json` holds the numbers of the previous (Rust) implementation; C++ must be no worse: a regression > 20 % is an error. It is run by `hy-bench` on the preset `release`. The table is read by `tests/perf/check_baseline.py`.
 
-| Бенчмарк | Что измеряет |
+| Benchmark | What it measures |
 |---|---|
-| `bench_cascade_chain` | цепочка из 1000 `+ 1`: доставок/с на одном ядре |
-| `bench_fanout` | один выход → 1000 целей; тяжёлое значение (`Array` 1 МБ) — копий нет (счётчик ссылок) |
-| `bench_deep_graph` | 10 000 узлов в каскаде: время одного каскада |
-| `bench_metro_jitter` | `metro 1` 30 с без нагрузки и под нагрузкой (4 фоновых потока): гистограмма `lateness` (корзины 50 мкс…10 мс) |
-| `bench_hub_diff` | `Snapshot::diff` на 5000 узлах с 1 изменением |
-| `bench_postcard` | кодирование/декодирование `Snapshot` на 5000 узлах; `UiStates` с `Waveform` 100 000 точек |
-| `bench_ui_pipeline` | «слайдер → `+` → индикатор» через сервер на localhost: задержка p50/p95/p99 |
-| `bench_editor_paint` | `PatchView::paintEvent` на 500 узлах / 800 соединений: мс на кадр |
-| `bench_video` | `video`: кадров/с и CPU при 640×480@15 |
+| `bench_cascade_chain` | a chain of 1000 `+ 1`: deliveries/s on one core |
+| `bench_fanout` | one outlet → 1000 targets; a heavy value (an `Array` of 1 MB) — no copies (the reference count) |
+| `bench_deep_graph` | 10,000 nodes in a cascade: the time of one cascade |
+| `bench_metro_jitter` | `metro 1` for 30 s without load and under load (4 background threads): the histogram `lateness` (buckets 50 µs…10 ms) |
+| `bench_hub_diff` | `Snapshot::diff` on 5000 nodes with 1 change |
+| `bench_postcard` | encoding/decoding a `Snapshot` of 5000 nodes; `UiStates` with a `Waveform` of 100,000 points |
+| `bench_ui_pipeline` | "slider → `+` → indicator" through the server on localhost: the latency p50/p95/p99 |
+| `bench_editor_paint` | `PatchView::paintEvent` on 500 nodes / 800 connections: ms per frame |
+| `bench_video` | `video`: frames/s and CPU at 640×480@15 |
 
-Целевые значения — [01 §10](01-architecture.md).
+The targets are in [01 §10](01-architecture.md).
 
-## 9. Когда изменение готово
+## 9. When a change is done
 
-1. `make check` зелёный (`dev` с ASan/UBSan и `core-only`); для кода с потоками — ещё `ctest --preset tsan`.
-2. Золотые трассы совпадают, либо их изменение осознанно и описано.
-3. Новый узел: описание, порты, пример (help-патч), тест; `make docs` без diff.
-4. Публичные контракты ([README](README.md)) не изменены, либо изменение оформлено ADR.
-5. Глава, описывающая поведение, обновлена; `make docs-index`.
+1. `make check` is green (`dev` with ASan/UBSan and `core-only`); for code with threads — `ctest --preset tsan` too.
+2. The golden traces match, or their change is deliberate and described.
+3. A new node has a description, ports, an example (a help patch) and a test; `make docs` gives no diff.
+4. The public contracts ([README](README.md)) are not changed, or the change has an ADR.
+5. The chapter that describes the behaviour is updated; `make docs-index`.

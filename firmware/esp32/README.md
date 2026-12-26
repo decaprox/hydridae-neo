@@ -1,34 +1,34 @@
 # ESP32
 
-Две прошивки:
+Two firmwares:
 
-- **`hyserial/hylink.h`** — рантайм для узлов `esp32`, `esp32s3`, `blackpill` и `pico2` (ESP32 на
-  USB-последовательном порту; ESP32-S3 на своём USB или UART0; Black Pill STM32F411 на собственном
-  USB, ветка `ARDUINO_ARCH_STM32`; Pico 2 RP2350 на собственном USB, ветка `ARDUINO_ARCH_RP2040`). Прошивку
-  генерирует и заливает сам движок из конструктора в редакторе (средняя кнопка по узлу); файл
-  встраивается в движок при сборке. Протокол — `src/esp32/include/hy/esp32/wire.hpp`,
-  описание — `docs/internals/07-python-plugins-devices.md` §4.2. Руками его подключать не нужно.
-- **`HydridaeLink/`** — Arduino-библиотека для платы по Wi-Fi (OSC по UDP), ниже.
+- **`hyserial/hylink.h`** is the runtime of the nodes `esp32`, `esp32s3`, `blackpill` and `pico2` (an ESP32 on
+  a USB serial port; an ESP32-S3 on its own USB or UART0; a Black Pill STM32F411 on its own
+  USB, the branch `ARDUINO_ARCH_STM32`; a Pico 2 RP2350 on its own USB, the branch `ARDUINO_ARCH_RP2040`). The firmware
+  is generated and flashed by the engine itself from the designer in the editor (a middle click on the node); the file
+  is embedded into the engine at build time. The protocol is in `src/esp32/include/hy/esp32/wire.hpp`,
+  the description in `docs/internals/07-python-plugins-devices.md` §4.2. There is no need to add it by hand.
+- **`HydridaeLink/`** is an Arduino library for a board on Wi-Fi (OSC over UDP), below.
 
 # ESP32: HydridaeLink
 
-Arduino-библиотека для ESP32: плата обменивается с движком Hydridae OSC-сообщениями по UDP и
-находит его через mDNS.
+An Arduino library for ESP32: the board exchanges OSC messages with the Hydridae engine over UDP and
+finds it through mDNS.
 
-- Плата объявляет себя как `<имя>._osc._udp.local` (TXT `role=device`).
-- Движок находит по `_hydridae._udp` (в патче — `mdns.advertise _hydridae._udp hydridae 9000`).
-- `hy.send("/adc", value)` уходит в движок как `/<имя>/adc value`, разбирать — `route /sensor-1/adc`.
-- `hy.on("/led", handler)` вызывается на входящее `/led …` (или `/<имя>/led …`).
-- Без мультикаста в сети: `hy.setEngine(IPAddress(…), 9000)`.
+- The board announces itself as `<name>._osc._udp.local` (TXT `role=device`).
+- It finds the engine by `_hydridae._udp` (in the patch: `mdns.advertise _hydridae._udp hydridae 9000`).
+- `hy.send("/adc", value)` goes to the engine as `/<name>/adc value`; take it apart with `route /sensor-1/adc`.
+- `hy.on("/led", handler)` is called on an incoming `/led …` (or `/<name>/led …`).
+- Without multicast in the network: `hy.setEngine(IPAddress(…), 9000)`.
 
-Установка: скопировать `HydridaeLink/` в `~/Arduino/libraries/` (или `lib/` проекта PlatformIO).
-Пример: `HydridaeLink/examples/Sensor`, парный патч — `examples/esp32.hyp`.
+Installation: copy `HydridaeLink/` to `~/Arduino/libraries/` (or `lib/` of a PlatformIO project).
+Example: `HydridaeLink/examples/Sensor`, the patch that goes with it is `examples/esp32.hyp`.
 
-## Проверка без платы
-OSC-кодек и типы класса проверяются на хосте (заглушки API ядра ESP32 3.x в `test/`):
+## Checking without a board
+The OSC codec and the types of the class are checked on the host (stubs of the ESP32 core 3.x API in `test/`):
 
 ```bash
 make firmware-test
 ```
 
-На реальной ESP32 библиотека пока **не собиралась** (в окружении разработки нет toolchain).
+The library was **not built** for a real ESP32 yet (the development environment has no toolchain).

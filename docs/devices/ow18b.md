@@ -1,30 +1,30 @@
-# OWON OW18B (BLE мультиметр)
+# OWON OW18B (a BLE multimeter)
 
-Узел: `ow18b` (`src/io_ble`). Также должен работать с OW18E, B35T+, B41T+ (тот же формат).
+The node: `ow18b` (`src/io_ble`). It should also work with OW18E, B35T+, B41T+ (the same format).
 
-## Подключение
-- Включить Bluetooth на мультиметре (кнопка с символом BT). Прибор рекламируется как `BDM`.
-- Без атрибутов узел ищет первое устройство с именем `BDM*` 15 секунд, подключается и
-  переподключается при обрыве. Для нескольких приборов: `ow18b @address AA:BB:CC:DD:EE:FF`
-  (адрес видно через `ble.scan`).
-- Сопряжение (pairing) не нужно. Если BlueZ «держит» прибор от прошлой сессии:
-  `bluetoothctl disconnect <адрес>`.
+## Connecting
+- Turn on Bluetooth on the multimeter (the button with the BT symbol). The instrument advertises itself as `BDM`.
+- Without attributes the node looks for the first device named `BDM*` for 15 seconds, connects and
+  reconnects after a break. For several instruments: `ow18b @address AA:BB:CC:DD:EE:FF`
+  (the address is seen with `ble.scan`).
+- Pairing is not needed. If BlueZ holds the instrument since a previous session:
+  `bluetoothctl disconnect <address>`.
 
-## Протокол (восстановлен сообществом)
-Уведомления на характеристике `0000fff4-0000-1000-8000-00805f9b34fb`, 6 байт = три слова LE:
+## The protocol (reverse-engineered by the community)
+Notifications on the characteristic `0000fff4-0000-1000-8000-00805f9b34fb`, 6 bytes = three LE words:
 
-| Слово | Биты | Значение |
+| Word | Bits | Meaning |
 |---|---|---|
-| 0 | 0..2 | число знаков после запятой |
-| 0 | 3..5 | масштаб: 1 n, 2 µ, 3 m, 4 —, 5 k, 6 M |
-| 0 | 6..9 | функция: 0 V DC, 1 V AC, 2 A DC, 3 A AC, 4 Ω, 5 F, 6 Hz, 7 %, 8 °C, 9 °F, 10 диод, 11 прозвонка, 12 hFE, 13 NCV |
-| 1 | — | флаги (HOLD/REL/AUTO/…): **не расшифрованы**, выдаются как `flags` |
-| 2 | 15 | знак |
-| 2 | 0..14 | значение; `0x7fff` — обрыв/перегрузка (OL) |
+| 0 | 0..2 | the number of decimals |
+| 0 | 3..5 | the scale: 1 n, 2 µ, 3 m, 4 —, 5 k, 6 M |
+| 0 | 6..9 | the function: 0 V DC, 1 V AC, 2 A DC, 3 A AC, 4 Ω, 5 F, 6 Hz, 7 %, 8 °C, 9 °F, 10 diode, 11 continuity, 12 hFE, 13 NCV |
+| 1 | — | flags (HOLD/REL/AUTO/…): **not decoded**, given as `flags` |
+| 2 | 15 | sign |
+| 2 | 0..14 | value; `0x7fff` — open/overload (OL) |
 
-Источники: [sercona/Owon-Multimeters](https://github.com/sercona/Owon-Multimeters) (`code/decode_only.c`,
-контрольный пакет `22 f1 04 00 9f 11` = 45.11 Ω), [rbelnienk/OWON-OW18B-BLE-Connector](https://github.com/rbelnienk/OWON-OW18B-BLE-Connector).
+Sources: [sercona/Owon-Multimeters](https://github.com/sercona/Owon-Multimeters) (`code/decode_only.c`,
+the reference packet `22 f1 04 00 9f 11` = 45.11 Ω), [rbelnienk/OWON-OW18B-BLE-Connector](https://github.com/rbelnienk/OWON-OW18B-BLE-Connector).
 
-## Что проверить на реальном приборе
-- Совпадение значений и единиц во всех режимах (особенно Hz, °C, ёмкость).
-- Раскладку флагов: включить HOLD, REL, ручной диапазон и записать `flags` из выхода `info`.
+## What to check on a real instrument
+- That values and units match in all modes (especially Hz, °C, capacitance).
+- The layout of the flags: turn on HOLD, REL, the manual range and write down `flags` from the outlet `info`.

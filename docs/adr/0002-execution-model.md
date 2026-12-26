@@ -1,91 +1,91 @@
-# ADR-0002: Модель исполнения
+# ADR-0002: The execution model
 
-- Статус: принято
-- Дата: 2026-11-28
-- Связанные вопросы: Q2, Q3
+- Status: accepted
+- Date: 2026-11-28
+- Related questions: Q2, Q3
 
-## Контекст
+## Context
 
-Нужен событийный dataflow с точностью порядка миллисекунды, детерминированный и
-проверяемый тестами. Нужно сочетать семантику Max (горячие и холодные входы, явный порядок)
-и LabVIEW (узел срабатывает, когда готовы все входы). Обработка сигналов на аудио-рейте не нужна.
+An event dataflow is needed with a precision of about a millisecond, deterministic and
+checkable by tests. It has to combine the semantics of Max (hot and cold inlets, an explicit order)
+and LabVIEW (a node fires when all inputs are ready). Signal processing at audio rate is not needed.
 
-## Решение
+## Decision
 
-### Поток планировщика
-- Один поток-планировщик владеет графом и всеми экземплярами узлов. Узлы не делят состояние
-  с другими потоками, поэтому внутри узлов блокировки не нужны (`Node: Send`, но не `Sync`).
-- Всё, что приходит извне (IO, Python, таймеры ОС, команды клиентов), попадает в планировщик
-  через входящую очередь (MPSC).
+### The scheduler thread
+- One scheduler thread owns the graph and all node instances. Nodes share no state
+  with other threads, so no locks are needed inside nodes (`Node: Send`, but not `Sync`).
+- Everything that comes from outside (IO, Python, OS timers, client commands) gets to the scheduler
+  through an inbox (MPSC).
 
-### Время
-- `Time` — логическое время, наносекунды от старта движка (`u64`), монотонное.
-- Очередь событий — двоичная куча по ключу `(time, seq)`. `seq` — сквозной счётчик, поэтому
-  события на одно время обрабатываются в порядке постановки (FIFO).
-- Планировщик спит до времени ближайшего события; последние ~1 мс досыпает коротким ожиданием
-  (стратегия настраивается). Затем выставляет `now = event.time` — именно **плановое**, а не фактическое время.
-  Поэтому `metro` не накапливает дрейф, даже если отдельные события запаздывают.
-- Джиттер = фактическое время − логическое; измеряется и доступен в диагностике.
-- Внешнее событие получает логическое время, равное реальному в момент выборки из входящей очереди,
-  но не меньше текущего `now` (время не идёт назад).
-- Все сообщения одного каскада имеют одно и то же логическое время.
+### Time
+- `Time` is the logical time, nanoseconds since the engine started (`u64`), monotonic.
+- The event queue is a binary heap with the key `(time, seq)`. `seq` is a global counter, so
+  events of one time are handled in the order they were put (FIFO).
+- The scheduler sleeps until the time of the nearest event; the last ~1 ms is a short wait
+  (the strategy is configurable). Then it sets `now = event.time` — the **planned** time, not the actual one.
+  So `metro` accumulates no drift even if some events are late.
+- Jitter = actual time − logical time; it is measured and available in the diagnostics.
+- An external event gets a logical time equal to the real time when it is taken from the inbox,
+  but not less than the current `now` (time does not go back).
+- All messages of one cascade have the same logical time.
 
-### Каскад и порядок доставки
-- Обработчик узла **не вызывает соседей напрямую**: он складывает выходы в `ctx` (`ctx.emit(outlet, value)`).
-- После возврата обработчика его выходы обрабатываются depth-first по явному стеку:
-  выходы — в порядке вызова `emit`, а связи каждого выхода — по полю `order`.
-  Каждая доставка обрабатывается вместе со всем своим поддеревом, прежде чем начнётся следующая.
-- Для обычных графов это даёт тот же порядок, что и в Max: `trigger b b` сначала полностью
-  отрабатывает правый выход, затем левый (порядок задаётся порядком `emit` внутри `trigger`).
-- Отличие от Max: нет повторного входа в узел, пока его обработчик ещё выполняется.
-  Обратная связь в тот же узел доставляется после возврата обработчика.
-  Плюсы: нет переполнения стека, нет проблем с заимствованием в Rust, проще рассуждать о коде.
-- Защита от бесконечных циклов: лимит числа доставок за каскад и лимит глубины стека
-  (настраиваемые). При превышении каскад прерывается, на узле, где это случилось, появляется ошибка.
+### The cascade and the order of delivery
+- A node's handler **does not call its neighbours directly**: it puts outputs into `ctx` (`ctx.emit(outlet, value)`).
+- After the handler returns, its outputs are processed depth-first on an explicit stack:
+  outputs in the order of the `emit` calls, the connections of each outlet by the field `order`.
+  Each delivery is processed with its whole subtree before the next one starts.
+- For ordinary graphs this gives the same order as in Max: `trigger b b` first completes
+  the right outlet, then the left one (the order is that of `emit` inside `trigger`).
+- The difference from Max: a node is not re-entered while its handler is still running.
+  Feedback to the same node is delivered after the handler returns.
+  The advantages: no stack overflow, no borrowing problems in Rust, code is easier to reason about.
+- Protection from endless loops: a limit on the number of deliveries per cascade and a limit on the stack depth
+  (configurable). When exceeded, the cascade is aborted and the node where it happened shows an error.
 
-### Входы и политики срабатывания
-- У каждого входа есть слот с последним значением и флаг «свежее» (пришло после последнего срабатывания).
-- Узел получает `on_input(inlet, value, ctx)`. Реализация по умолчанию кладёт значение в слот и
-  применяет политику узла:
-  - `hot_cold` (по умолчанию): у каждого входа есть флаг hot/cold в `NodeSpec` (по умолчанию горячий только
-    вход 0). Горячий вход вызывает `fire(ctx)`, холодный только запоминает значение;
-  - `all_ready`: `fire` вызывается, когда свежие данные пришли на все обязательные входы; после
-    срабатывания флаги «свежее» сбрасываются;
-  - `any`: любой вход вызывает `fire`.
-- В `fire` узел читает слоты (`ctx.input(i)`) и знает, какой вход вызвал срабатывание.
-- Узел может переопределить `on_input`, чтобы обрабатывать служебные сообщения
-  (`reset`, `set …`, `start`/`stop`) или делать что-то нестандартное (`route`, `gate`).
-- Политику можно переопределить у экземпляра узла атрибутом `@policy`.
+### Inlets and firing policies
+- Every inlet has a slot with the last value and a "fresh" flag (it came after the last firing).
+- A node gets `on_input(inlet, value, ctx)`. The default implementation puts the value into the slot and
+  applies the node's policy:
+  - `hot_cold` (the default): every inlet has a hot/cold flag in `NodeSpec` (only inlet 0 is hot by
+    default). A hot inlet calls `fire(ctx)`, a cold one only remembers the value;
+  - `all_ready`: `fire` is called when fresh data came to all required inlets; after
+    firing the "fresh" flags are cleared;
+  - `any`: any inlet calls `fire`.
+- In `fire` the node reads the slots (`ctx.input(i)`) and knows which inlet caused the firing.
+- A node may override `on_input` to handle service messages
+  (`reset`, `set …`, `start`/`stop`) or to do something non-standard (`route`, `gate`).
+- The policy can be overridden for a node instance by the attribute `@policy`.
 
-### Таймеры
-- `ctx.schedule_at(time, token)` / `ctx.schedule_in(delay, token)` возвращают хендл отмены.
-  Срабатывание приходит в `on_timer(token, ctx)` — это начало нового каскада.
+### Timers
+- `ctx.schedule_at(time, token)` / `ctx.schedule_in(delay, token)` return a cancellation handle.
+  The firing comes to `on_timer(token, ctx)` and is the start of a new cascade.
 
-### Асинхронная работа и IO
-- Узел не блокируется и не делает IO в обработчике.
-- `ctx.spawn(future)` запускает задачу в tokio-рантайме движка. Результат приходит в узел как
-  событие `on_async(result, ctx)` через входящую очередь.
-- Python-узлы и тяжёлые вычисления (CV) устроены так же, только выполняются в worker'ах.
-- Удаление узла отменяет его таймеры и задачи; опоздавшие результаты отбрасываются по
-  поколению экземпляра.
+### Asynchronous work and IO
+- A node does not block and does no IO in a handler.
+- `ctx.spawn(future)` starts a task in the engine's tokio runtime. The result comes to the node as
+  the event `on_async(result, ctx)` through the inbox.
+- Python nodes and heavy computation (CV) are made the same way, only they run in workers.
+- Deleting a node cancels its timers and tasks; late results are dropped by the
+  generation of the instance.
 
-### Живое редактирование
-- Команды изменения графа выполняются только между каскадами, никогда посреди каскада.
-- Экземпляры узлов, не затронутые правкой, сохраняют состояние. Изменение аргументов узла
-  пересоздаёт экземпляр (атрибуты меняются без пересоздания, если узел это поддерживает).
+### Live editing
+- Commands that change the graph run only between cascades, never in the middle of one.
+- Node instances not touched by an edit keep their state. Changing a node's arguments
+  recreates the instance (attributes change without recreating if the node supports it).
 
-### Детерминизм и тесты
-- Часы — трейт: `RealClock` для работы, `VirtualClock` для тестов (`run_until(t)` без сна).
-- Внешние события в тестах подаются со временем. Одинаковый вход даёт одинаковый журнал
-  выходов — на этом строятся тесты узлов и планировщика.
+### Determinism and tests
+- The clock is a trait: `RealClock` for work, `VirtualClock` for tests (`run_until(t)` without sleeping).
+- External events in tests are given with a time. The same input gives the same journal of
+  outputs; the tests of nodes and the scheduler are built on this.
 
-## Последствия
+## Consequences
 
-- `+` Простая, проверяемая модель без блокировок на горячем пути.
-- `+` Сочетает Max и LabVIEW через политику, а не через два разных языка.
-- `−` Один поток планировщика ограничивает пропускную способность графа одним ядром.
-  Тяжёлая работа должна уходить в задачи и worker'ы — это правило для авторов узлов.
-- `−` Отсутствие повторного входа отличает поведение от Max в редких патчах с обратной связью
-  внутри одного каскада; это поведение нужно описать в документации.
-- Если одного ядра станет мало, кандидаты — изолированные подграфы на разных потоках
-  (как «прицепы» к основному графу), но не сейчас.
+- `+` A simple, checkable model without locks on the hot path.
+- `+` It combines Max and LabVIEW through a policy, not through two different languages.
+- `−` One scheduler thread limits the throughput of the graph to one core.
+  Heavy work must go to tasks and workers: this is a rule for authors of nodes.
+- `−` The absence of re-entry makes the behaviour differ from Max in rare patches with feedback
+  inside one cascade; this behaviour has to be described in the documentation.
+- If one core becomes too little, the candidates are isolated subgraphs on different threads
+  (as "trailers" of the main graph), but not now.

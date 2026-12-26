@@ -1,21 +1,21 @@
-# Вендорные библиотеки
+# Vendored libraries
 
-Версии закреплены (01-architecture §5). Контрольные суммы всех файлов — в `SHA256SUMS`; проверка: `make third-party-check` (входит в `make check`).
+The versions are pinned (01-architecture §5). The checksums of all files are in `SHA256SUMS`; the check is `make third-party-check` (a part of `make check`).
 
-| Библиотека | Версия | Источник | Файлы | Лицензия |
+| Library | Version | Source | Files | License |
 |---|---|---|---|---|
-| nlohmann/json | v3.12.0 | https://github.com/nlohmann/json/tree/v3.12.0 | `nlohmann_json/include/nlohmann/json.hpp` (= `single_include/nlohmann/json.hpp`; совпадает с файлом `json.hpp` из архива релиза) | MIT |
-| Catch2 | v3.16.1 | https://github.com/catchorg/Catch2/tree/v3.16.1 | `catch2/catch_amalgamated.hpp`, `catch2/catch_amalgamated.cpp` (из `extras/`) | BSL-1.0 |
+| nlohmann/json | v3.12.0 | https://github.com/nlohmann/json/tree/v3.12.0 | `nlohmann_json/include/nlohmann/json.hpp` (= `single_include/nlohmann/json.hpp`; the same as `json.hpp` of the release archive) | MIT |
+| Catch2 | v3.16.1 | https://github.com/catchorg/Catch2/tree/v3.16.1 | `catch2/catch_amalgamated.hpp`, `catch2/catch_amalgamated.cpp` (from `extras/`) | BSL-1.0 |
 | toml++ | v3.4.0 | https://github.com/marzer/tomlplusplus/tree/v3.4.0 | `tomlplusplus/toml.hpp` (single header) | MIT |
-| pocketfft (C++) | коммит `4d865cba24359b05b37da4e75aee24498c3b78e7`, ветка `cpp` (2026-10-18) | https://github.com/mreineck/pocketfft/tree/4d865cba24359b05b37da4e75aee24498c3b78e7 | `pocketfft/pocketfft_hdronly.h` | BSD-3-Clause |
+| pocketfft (C++) | commit `4d865cba24359b05b37da4e75aee24498c3b78e7`, branch `cpp` (2026-10-18) | https://github.com/mreineck/pocketfft/tree/4d865cba24359b05b37da4e75aee24498c3b78e7 | `pocketfft/pocketfft_hdronly.h` | BSD-3-Clause |
 
-Тексты лицензий лежат рядом с файлами (`LICENSE*`). Файлы получены 2026-11-30 по `https://raw.githubusercontent.com/<репозиторий>/<тег или коммит>/<путь>` и не менялись.
+The license texts are beside the files (`LICENSE*`). The files were taken on 2026-11-30 from `https://raw.githubusercontent.com/<repository>/<tag or commit>/<path>` and were not changed.
 
-## Как обновить библиотеку
+## Updating a library
 
-1. Скачать новые файлы по тегу или коммиту (для `pocketfft` — по полному хэшу коммита, не по имени ветки).
-2. Заменить файлы, пересчитать `SHA256SUMS` (`sha256sum <файлы> > SHA256SUMS` из каталога `third_party/`).
-3. Обновить таблицу выше (версия, источник, дата).
+1. Download the new files by a tag or commit (for `pocketfft` by the full commit hash, not the branch name).
+2. Replace the files and compute `SHA256SUMS` again (`sha256sum <files> > SHA256SUMS` in `third_party/`).
+3. Update the table above (version, source, date).
 4. `make check`.
 
-Остальные библиотеки из 01 §5 (RtMidi, pybind11, …) подключаются в карточках своих модулей.
+The other libraries of 01 §5 (RtMidi, pybind11, …) come from the system's packages.

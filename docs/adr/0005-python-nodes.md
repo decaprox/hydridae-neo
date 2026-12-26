@@ -1,70 +1,70 @@
-# ADR-0005: Python-узлы
+# ADR-0005: Python nodes
 
-- Статус: принято
-- Дата: 2026-11-28
-- Связанные вопросы: Q6
+- Status: accepted
+- Date: 2026-11-28
+- Related questions: Q6
 
-## Контекст
+## Context
 
-Нужны узлы с кодом на Python прямо в патче и библиотеки узлов в `.py`-файлах с hot reload.
-В системе CPython 3.14 со стандартным GIL; free-threaded сборки пока нет.
+Nodes with Python code right in the patch are needed, and libraries of nodes in `.py` files with hot reload.
+The system has CPython 3.14 with the standard GIL; there is no free-threaded build yet.
 
-## Решение
+## Decision
 
-### Встраивание
-- CPython встраивается в процесс движка через PyO3 (`hy-python`). Отдельный процесс — опция на будущее (H-407).
-- Python SDK (`python/hydridae/__init__.py`) вшит в бинарник и регистрируется как модуль `hydridae`
-  при старте, поэтому `import hydridae` работает без установки пакета.
-- Python никогда не держит планировщик ждать ввода-вывода: для этого есть `@async`.
+### Embedding
+- CPython is embedded into the engine's process through PyO3 (`hy-python`). A separate process is an option for the future (H-407).
+- The Python SDK (`python/hydridae/__init__.py`) is built into the binary and registered as the module `hydridae`
+  at start, so `import hydridae` works without installing a package.
+- Python never keeps the scheduler waiting for input-output: `@async` is for that.
 
-### Синхронный и асинхронный режимы
-- **По умолчанию — синхронно.** Узел вызывается на потоке планировщика внутри каскада: выходы
-  уходят дальше в том же каскаде и в том же логическом времени, порядок как у обычных узлов.
-  Это ожидаемое поведение для «формулы на Python». Цена: долгий код задерживает все узлы, в
-  диагностике это видно как джиттер.
-- **`@async`** — вызов уходит в рабочий поток Python, результат возвращается событием (новый каскад),
-  как у IO-узлов (ADR-0002). Для сети, ожиданий, тяжёлых вычислений.
-- Пока у CPython есть GIL, одновременно исполняется один Python-код; асинхронный узел, долго не
-  отпускающий GIL, задерживает и синхронные. Free-threaded CPython снимет это ограничение без
-  изменения модели.
+### The synchronous and asynchronous modes
+- **Synchronous by default.** The node is called on the scheduler thread inside the cascade: its outputs
+  go on in the same cascade and the same logical time, the order is that of ordinary nodes.
+  This is what one expects of "a formula in Python". The price: long code delays all nodes, which
+  the diagnostics show as jitter.
+- **`@async`**: the call goes to the Python worker thread, the result comes back as an event (a new cascade),
+  as for IO nodes (ADR-0002). For the network, waiting, heavy computation.
+- While CPython has the GIL only one piece of Python code runs at a time; an asynchronous node that holds
+  the GIL for long delays synchronous ones too. Free-threaded CPython lifts this limit without
+  changing the model.
 
-### Узел `py` (код в патче)
-- Код хранится в атрибуте `code` (массив строк в патче, ADR-0004) и не показывается в тексте узла.
-- Входы = позиционные параметры функции `fire`: `def fire(x, y)` даёт входы `x` (горячий) и `y` (холодный).
-  Возвращённое значение уходит в выход 0 (`None` — ничего). Число выходов — `@out N`.
-- Необязательные функции: `setup()` при старте, `on_timer(token)`.
-- В пространстве имён доступны: `emit(outlet, value)`, `post(text)`, `error(text)`,
-  `schedule(ms, token=0)`, `now()`, `bang`, `args`, `attrs`, `state` (словарь между вызовами).
-- Изменение кода пересоздаёт узел (состояние сбрасывается).
+### The `py` node (code in the patch)
+- The code is in the attribute `code` (an array of strings in the patch, ADR-0004) and is not shown in the node's text.
+- Inlets = the positional parameters of the function `fire`: `def fire(x, y)` gives the inlets `x` (hot) and `y` (cold).
+  The returned value goes to outlet 0 (`None` — nothing). The number of outlets is `@out N`.
+- Optional functions: `setup()` at start, `on_timer(token)`.
+- The namespace has `emit(outlet, value)`, `post(text)`, `error(text)`,
+  `schedule(ms, token=0)`, `now()`, `bang`, `args`, `attrs`, `state` (a dictionary kept between calls).
+- Changing the code recreates the node (the state is reset).
 
-### Библиотеки (`.py`-файлы)
-- Файлы из путей библиотек (`hyd serve --lib DIR`, по умолчанию `./libs`) загружаются при старте.
-  Класс с декоратором `@hydridae.node` становится типом узла `<файл>.<имя>`.
-- Методы как у `py`: `fire(self, *inputs)`, `setup(self)`, `on_timer(self, token)`; вспомогательные
-  `self.emit/post/error/schedule`. Порты — из декоратора (`inlets=`, `outlets=`) или из сигнатуры `fire`.
-- Hot reload: файл перечитывается при изменении (опрос раз в секунду), узлы его типов пересоздаются.
+### Libraries (`.py` files)
+- Files from the library paths (`hyd serve --lib DIR`, `./libs` by default) are loaded at start.
+  A class with the decorator `@hydridae.node` becomes the node type `<file>.<name>`.
+- The methods are as for `py`: `fire(self, *inputs)`, `setup(self)`, `on_timer(self, token)`; the helpers are
+  `self.emit/post/error/schedule`. Ports come from the decorator (`inlets=`, `outlets=`) or from the signature of `fire`.
+- Hot reload: a file is read again when it changes (polled once a second), the nodes of its types are recreated.
 
-### Значения
+### Values
 | Hydridae | Python |
 |---|---|
 | Bang | `hydridae.bang` |
 | Bool / Int / Float | `bool` / `int` / `float` |
-| Symbol, String | `str` (обратно `str` → Symbol) |
+| Symbol, String | `str` (back: `str` → Symbol) |
 | List / Dict | `list` / `dict` |
-| Array, Waveform.samples | `numpy.ndarray` (если numpy есть; иначе `list`) |
+| Array, Waveform.samples | `numpy.ndarray` (if numpy is present; otherwise `list`) |
 | Quantity / Waveform | `hydridae.Quantity` / `hydridae.Waveform` |
 | Bytes | `bytes` |
 | Image | `numpy.ndarray` H×W(×C), `uint8` |
 
-Сейчас массивы копируются один раз в каждую сторону; передача без копирования — вместе с камерами (фаза 7).
+Arrays are copied once each way; passing without copying comes together with cameras (phase 7).
 
-### Ошибки
-- Исключение в Python — ошибка на узле (последняя строка) и полный traceback в лог; движок работает дальше.
-- Бесконечный цикл в синхронном узле остановит планировщик. Сторожевой таймер с прерыванием Python —
-  будущая задача; пока это ответственность автора кода.
+### Errors
+- An exception in Python is an error on the node (the last line) and the full traceback in the log; the engine keeps working.
+- An endless loop in a synchronous node stops the scheduler. A watchdog that interrupts Python is
+  a future task; until then it is the responsibility of the code's author.
 
-## Последствия
+## Consequences
 
-- `+` «Формулы на Python» работают как обычные узлы, без сюрпризов с порядком.
-- `+` Библиотеки — обычные `.py`-файлы, правятся любым редактором, подхватываются на лету.
-- `−` Синхронный код и GIL делят время с планировщиком: Python не для таймингов в миллисекунды.
+- `+` "Formulas in Python" work like ordinary nodes, without surprises in the order.
+- `+` Libraries are ordinary `.py` files, edited in any editor and picked up on the fly.
+- `−` Synchronous code and the GIL share time with the scheduler: Python is not for millisecond timing.

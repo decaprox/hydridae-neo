@@ -1,29 +1,29 @@
-# Золотые трассы
+# Golden traces
 
-Ожидаемый вывод `hyd trace` для патчей из `examples/` и `examples/help/`: 103 трассы (6 примеров, 97 help-патчей). Движок должен давать **тот же текст побайтно** ([08 §3](../../docs/internals/08-testing-conformance.md)). Первоначально получены прежней реализацией на Rust.
+The expected output of `hyd trace` for the patches in `examples/` and `examples/help/`: 103 traces (6 examples, 97 help patches). The engine must give **the same text byte for byte** ([08 §3](../../docs/internals/08-testing-conformance.md)). They were first produced by the previous implementation in Rust.
 
-- `MANIFEST.tsv` — `id`, `patch`, `until_ms`, `script`, `category`, `notes` (через табуляцию, пустое — `-`). `notes`: `ok`, `needs-python`, `no-runtime` или `excluded: причина`.
-- `examples/<имя>.trace`, `help/<имя>.trace` — вывод; `help/<имя>.script` — входы.
-- `passing-cpp.txt` — какие записи гоняет CTest `hyd.golden`. Убрать запись — значит признать регрессию.
-- `check.sh` — сравнение, `generate.py` — генерация.
+- `MANIFEST.tsv` — `id`, `patch`, `until_ms`, `script`, `category`, `notes` (tab-separated, empty is `-`). `notes`: `ok`, `needs-python`, `no-runtime` or `excluded: reason`.
+- `examples/<name>.trace`, `help/<name>.trace` — the output; `help/<name>.script` — the inputs.
+- `passing-cpp.txt` — the entries that CTest `hyd.golden` runs. Removing an entry means accepting a regression.
+- `check.sh` compares, `generate.py` generates.
 
-## Проверить
+## Check
 
 ```bash
 ctest --preset dev -R hyd.golden
 ```
 
-Или напрямую, из корня репозитория: `tests/golden/check.sh` (`HYD` — путь к `hyd`, `SKIP=needs-python` — без Python, `SKIP_IDS=help/video` — без `hy::cv`, `LIST=файл` — только эти записи). Печатает `DIFF <id>` и начало diff.
+Or directly, from the root of the repository: `tests/golden/check.sh` (`HYD` — the path to `hyd`, `SKIP=needs-python` — without Python, `SKIP_IDS=help/video` — without `hy::cv`, `LIST=file` — only these entries). It prints `DIFF <id>` and the start of the diff.
 
-Одна запись: `hyd trace PATCH --until UNTIL_MS --wall-base 0 --lib libs --lib examples/libs [--script SCRIPT]`.
+One entry: `hyd trace PATCH --until UNTIL_MS --wall-base 0 --lib libs --lib examples/libs [--script SCRIPT]`.
 
-## Когда менять
+## When to change them
 
-Только если поведение изменено осознанно. Обычно достаточно перезаписать разошедшуюся `.trace` командой выше, просмотреть `git diff` и в том же коммите поправить главу. Правка «чтобы прошло» запрещена.
+Only when the behaviour is changed deliberately. Usually it is enough to overwrite the differing `.trace` with the command above, look through `git diff` and correct the chapter in the same commit. Editing a trace just to make the test pass is forbidden.
 
-`generate.py` пересоздаёт весь набор и `MANIFEST.tsv` по текущим примерам (каждый патч трижды; невоспроизводимые исключаются). Записи новых узлов нужно добавить в `passing-cpp.txt`; запись `help/chart` в манифесте ведёт на свою копию `help/chart.hyp`, её вернуть вручную.
+`generate.py` makes the whole set and `MANIFEST.tsv` again from the current examples (every patch three times; those that do not repeat are excluded). Entries of new nodes have to be added to `passing-cpp.txt`; the entry `help/chart` of the manifest points at its own copy `help/chart.hyp`, restore it by hand.
 
-## Что не покрыто
+## What is not covered
 
-- Узлы устройств, сети, MIDI, CV и камера: вывод зависит от машины. У них свои тесты с поддельными устройствами ([07 §7](../../docs/internals/07-python-plugins-devices.md)).
-- Help-скрипты посылают только `bang` или число, поэтому для узлов с массивами трасса проверяет загрузку, порты и ошибки, но не вычисления: их проверяют тесты модуля.
+- Nodes of devices, the network, MIDI, CV and the camera: their output depends on the machine. They have tests of their own with fake devices ([07 §7](../../docs/internals/07-python-plugins-devices.md)).
+- The help scripts send only a `bang` or a number, so for nodes that work on arrays a trace checks loading, ports and errors but not the computation: the module's tests check that.

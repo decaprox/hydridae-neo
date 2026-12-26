@@ -1,16 +1,16 @@
-# ADR-0004: Формат патча и версионирование
+# ADR-0004: The patch format and its versions
 
-- Статус: принято
-- Дата: 2026-11-28
-- Связанные вопросы: Q4
+- Status: accepted
+- Date: 2026-11-28
+- Related questions: Q4
 
-## Решение
+## Decision
 
-- Файл патча — JSON, расширение `.hyp`. Отступ 2 пробела, UTF-8, перевод строки в конце.
-- Порядок ключей стабильный, узлы отсортированы по `id`, связи — по `(from, order)`.
-  Сохранение без изменений даёт тот же файл байт в байт (проверяется round-trip тестом).
+- A patch file is JSON with the extension `.hyp`. An indent of 2 spaces, UTF-8, a newline at the end.
+- The order of keys is stable, nodes are sorted by `id`, connections by `(from, order)`.
+  Saving without changes gives the same file byte for byte (checked by a round-trip test).
 
-### Структура
+### Structure
 
 ```json
 {
@@ -35,29 +35,29 @@
 }
 ```
 
-- `id` — целое `u32`, уникальное в пределах патча (своего уровня вложенности), не переиспользуется.
-- Порты адресуются индексом: `[node_id, port_index]`. Имена портов — только для отображения.
-- `order` — порядок fan-out среди связей одного выхода (ADR-0002); уникален в пределах выхода.
-- `args` — аргументы создания (меняют экземпляр), `attrs` — именованные атрибуты (`@attr` в тексте узла).
-- `panel` у узла — его положение в режиме панели; узлы без `panel` в панели не видны.
-- Многострочный код (Python, `formula`) хранится **массивом строк** — читаемые диффы в git.
-- Текущее значение UI-виджета сохраняется в патч, только если у узла `"persist": true` в `attrs`.
+- `id` is a `u32` integer, unique within the patch (its level of nesting), not reused.
+- Ports are addressed by index: `[node_id, port_index]`. Port names are only for display.
+- `order` is the fan-out order among the connections of one outlet (ADR-0002); unique within the outlet.
+- `args` are creation arguments (they change the instance), `attrs` are named attributes (`@attr` in the node's text).
+- `panel` of a node is its place in panel mode; nodes without `panel` are not seen on the panel.
+- Multi-line code (Python, `formula`) is stored as an **array of strings**, for readable git diffs.
+- The current value of a UI widget is saved in the patch only if the node has `"persist": true` in `attrs`.
 
-### Вложенность (версия 2, см. ADR-0009)
-- Подпатч (`p`) хранит граф прямо в узле: `"patch": { "nodes": [...], "connections": [...] }`; `id` внутри — своё пространство,
-  вложенность произвольна.
-- Абстракция ссылается по имени (`"type": "my.lib/averager"`) и ищется по пути поиска библиотек; её аргументы — `#1`, `#2`.
-- `meta.args` — синтаксис аргументов патча, используемого как абстракция (необязательное поле).
+### Nesting (version 2, see ADR-0009)
+- A subpatch (`p`) keeps its graph right in the node: `"patch": { "nodes": [...], "connections": [...] }`; `id`s inside are a space of their own,
+  nesting is arbitrary.
+- An abstraction is referred to by name (`"type": "my.lib/averager"`) and looked up on the library search path; its arguments are `#1`, `#2`.
+- `meta.args` is the syntax of the arguments of a patch used as an abstraction (an optional field).
 
-### Версии и миграции
-- `version` — целое (сейчас 2: добавлены `patch` у узла и `meta.args`). В `hy-core` для каждой версии есть миграция `vN → vN+1` над `serde_json::Value`.
-- При загрузке миграции применяются по цепочке; сохранение — всегда в последней версии.
-- Патч с `version` новее, чем знает движок, не загружается (понятная ошибка, без попытки угадать).
-- Неизвестный тип узла не ломает загрузку: узел становится «заглушкой» с ошибкой, сохраняя
-  `args`/`attrs`, и записывается обратно без изменений.
+### Versions and migrations
+- `version` is an integer (now 2: `patch` of a node and `meta.args` were added). For every version `hy-core` has a migration `vN → vN+1` over `serde_json::Value`.
+- On loading the migrations are applied in a chain; saving is always in the latest version.
+- A patch with a `version` newer than the engine knows is not loaded (a clear error, no attempt to guess).
+- An unknown node type does not break loading: the node becomes a "stub" with an error, keeps its
+  `args`/`attrs` and is written back unchanged.
 
-## Последствия
+## Consequences
 
-- `+` Дружит с git и с ручной правкой; формат одинаков для файлов и буфера обмена (copy/paste).
-- `+` Патч с отсутствующей библиотекой открывается и не теряет данных.
-- `−` JSON многословен; для больших патчей это допустимо. Текстовый DSL — возможное второе представление позже.
+- `+` Friendly to git and to editing by hand; the format is the same for files and the clipboard (copy/paste).
+- `+` A patch with a missing library opens and loses no data.
+- `−` JSON is verbose; acceptable for large patches. A text DSL is a possible second representation later.

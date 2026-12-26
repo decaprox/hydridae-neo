@@ -3,7 +3,7 @@
 # hy_check_module_rules(ORDER <module>... QT_MODULES <module>...)
 #   ORDER        every module in table order: a module may depend only on modules before it.
 #   QT_MODULES   the modules that may link Qt; every other module must not, neither directly
-#                nor through anything it links ("не линкуются с Qt").
+#                nor through anything it links.
 # Violations are reported all at once (SEND_ERROR), so the build never gets as far as a link
 # line that is already wrong. Also checks, when BUILD_TESTING is on, that every module has a
 # test (hy_add_test in HyTest.cmake).
