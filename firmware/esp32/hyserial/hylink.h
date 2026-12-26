@@ -619,7 +619,7 @@ using PinUart = ::HardwareSerial;
 struct Mhz19
 {
     Stream *port;
-    uint8_t ch_co2, ch_temperature;
+    uint8_t ch_co2, ch_temperature, ch_ready;
     uint8_t uart; // its number, for messages
     uint16_t range;
     bool abc;
@@ -630,6 +630,8 @@ struct Mhz19
     bool waiting;   // for the answer to a reading
     uint8_t to_set; // settings still to send: 2 the range, 1 the ABC
     bool ok;        // it answers: its settings were sent since it began to
+    bool warm;      // it has answered for MHZ19_WARM_MS
+    uint32_t ok_ms; // since when it answers
     bool calibrate; // asked for by the engine
     uint8_t fails;  // readings without an answer, in a row
     uint32_t complained_ms;
@@ -1463,6 +1465,9 @@ inline void text(const char *s)
 constexpr uint32_t MHZ19_ANSWER_MS = 300; // an answer is there in about 20
 constexpr uint32_t MHZ19_GAP_MS = 100;    // after a command that is not answered
 constexpr uint8_t MHZ19_FAILS_MAX = 3;    // then it is taken as gone
+/// The datasheet's preheat time. The sensor has no flag for it, and when it got its power is not
+/// known here: counted from its first answer (it answers while it warms up too).
+constexpr uint32_t MHZ19_WARM_MS = 180000;
 
 /// One pass, never waiting. The range and the ABC are sent once the sensor answers (it may start
 /// later than the board, or lose its power).
@@ -1478,7 +1483,14 @@ inline void mhz19_step(Mhz19 &s, uint32_t now_ms, F &out)
             if (!s.ok) {
                 s.ok = true;
                 s.to_set = 2;
+                s.warm = false;
+                s.ok_ms = now_ms;
             }
+            if (now_ms - s.ok_ms >= MHZ19_WARM_MS)
+                s.warm = true;
+            // before the values, so that a gate it opens lets this one through; every time: the
+            // engine may have come since
+            out.fsample(s.ch_ready, s.warm ? 1.0f : 0.0f);
             out.fsample(s.ch_co2, (float)s.reply.co2());
             out.fsample(s.ch_temperature, (float)s.reply.temperature());
         }
@@ -1487,6 +1499,8 @@ inline void mhz19_step(Mhz19 &s, uint32_t now_ms, F &out)
         s.waiting = false;
         if (s.fails < MHZ19_FAILS_MAX && ++s.fails == MHZ19_FAILS_MAX)
             s.ok = false;
+        if (!s.ok)
+            out.fsample(s.ch_ready, 0.0f);
         if (!s.ok && (s.complained_ms == 0 || now_ms - s.complained_ms > 5000)) {
             s.complained_ms = now_ms | 1;
             char msg[48];

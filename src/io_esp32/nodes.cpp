@@ -703,7 +703,9 @@ private:
             for (const esp32::wire::FSample &s : m.floats)
                 if (s.ch < channels_.size() && outlet_of_[s.ch] >= 0)
                     ctx.emit(static_cast<std::size_t>(outlet_of_[s.ch]),
-                             Value::from(static_cast<double>(s.value)));
+                             esp32::is_flag(cfg_, channels_[s.ch])
+                                 ? Value::from(static_cast<std::int64_t>(s.value != 0))
+                                 : Value::from(static_cast<double>(s.value)));
             return;
         case Type::Text:
             ctx.post(type_ + ": " + m.text);
@@ -761,6 +763,8 @@ std::string wire_reset_symbol(std::uint8_t reason)
 
 PortType port_type(const esp32::Channel &ch, const Config &c)
 {
+    if (esp32::is_flag(c, ch))
+        return PortType::Int;
     using esp32::Mode;
     using SP = esp32::StepperPort;
     if (ch.bridge != esp32::BridgePort::None)
@@ -841,8 +845,10 @@ std::string port_doc(const esp32::Channel &ch, const Config &c)
         if (ch.command >= 0)
             return std::format("{}: anything: {}", t->title,
                                t->command_docs[static_cast<std::size_t>(ch.command)]);
-        return std::format("{} (TX {}, RX {}), {}, {} Hz", t->title, pn(b.tx), pn(b.rx),
-                           t->units[static_cast<std::size_t>(ch.field)], d.rate_hz);
+        const std::string_view doc = t->field_docs[static_cast<std::size_t>(ch.field)];
+        return std::format("{} (TX {}, RX {}), {}, {} Hz{}{}", t->title, pn(b.tx), pn(b.rx),
+                           t->units[static_cast<std::size_t>(ch.field)], d.rate_hz,
+                           doc.empty() ? "" : ": ", doc);
     }
     if (ch.pin < 0) {
         const auto &d =

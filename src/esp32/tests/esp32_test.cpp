@@ -750,20 +750,22 @@ TEST_CASE("MH-Z19B: config, channels, project", "[esp32][mhz19]")
     REQUIRE(parse_config(to_json(*c)) == c);
 
     const auto ch = channels(*c);
-    REQUIRE(ch.size() == 3);
+    REQUIRE(ch.size() == 4);
     CHECK(ch[0].name == "air.co2");
     CHECK(ch[1].name == "air.temperature");
-    CHECK(ch[2].name == "air.calibrate");
-    CHECK((!ch[0].output && !ch[1].output && ch[2].output));
+    CHECK(ch[2].name == "air.ready");
+    CHECK(ch[3].name == "air.calibrate");
+    CHECK((!ch[0].output && !ch[1].output && !ch[2].output && ch[3].output));
     CHECK(ch[1].field == 1);
-    CHECK(ch[2].command == 0);
-    CHECK(to_wire(*c, ch[2], 0) == 1);
+    CHECK((!is_flag(*c, ch[0]) && is_flag(*c, ch[2]) && !is_flag(*c, ch[3])));
+    CHECK(ch[3].command == 0);
+    CHECK(to_wire(*c, ch[3], 0) == 1);
 
     const Project p = generate(*c);
     CHECK(p.main_cpp.contains("static hylink::Sensor sensors[1];")); // not an I2C one
-    CHECK(p.main_cpp.contains("{&Serial1, 0, 1, 1, 2000, false, 2000},"));
+    CHECK(p.main_cpp.contains("{&Serial1, 0, 1, 2, 1, 2000, false, 2000},"));
     CHECK(p.main_cpp.contains("Serial1.begin(9600, SERIAL_8N1, 34, 25); // uart1"));
-    CHECK(p.main_cpp.contains("case 2: co2s[0].calibrate = true; break; // air.calibrate"));
+    CHECK(p.main_cpp.contains("case 3: co2s[0].calibrate = true; break; // air.calibrate"));
     CHECK(generate(default_config()).main_cpp.contains("static hylink::Mhz19 co2s[1];"));
 
     const auto has = [&c](std::string_view s) {
@@ -858,7 +860,7 @@ TEST_CASE("MH-Z19B: the UART's pins on the Black Pill and the Pico 2",
     CHECK(uart_pins_for(p) == std::pair{0, 1});
     const std::string pm = generate(p).main_cpp;
     CHECK(pm.contains("Serial2.setTX(8); // air"));
-    CHECK(pm.contains("{&Serial2, 1, 2, 1, 5000, true, 5000},"));
+    CHECK(pm.contains("{&Serial2, 1, 2, 3, 1, 5000, true, 5000},"));
 }
 
 // ---------------------------------------------------------------------------- the Pico 2

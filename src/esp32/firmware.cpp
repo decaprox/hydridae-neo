@@ -329,9 +329,9 @@ Project generate(const Config &c)
             setup.push_back(std::format("{}.begin({}, SERIAL_8N1, {}, {}); // {}", uart, t->baud,
                                         bus.rx, bus.tx, bus.name));
         }
-        // the MH-Z19B, the only type yet: co2, temperature; calibrate
+        // the MH-Z19B, the only type yet: co2, temperature, ready; calibrate
         const std::size_t k = co2s.size();
-        std::array<int, 2> ids{};
+        std::array<int, 3> ids{};
         for (const Channel &ch : chans) {
             if (ch.bus != static_cast<int>(bi))
                 continue;
@@ -341,9 +341,9 @@ Project generate(const Config &c)
             else
                 ids[static_cast<std::size_t>(ch.field)] = ch.id;
         }
-        co2s.push_back(std::format("{{&{}, {}, {}, {}, {}, {}, {}}}", uart, ids[0], ids[1],
-                                   uarts[bi] - (rp2 ? 1 : 0), d.range, d.abc ? "true" : "false",
-                                   period_us(d.rate_hz) / 1000));
+        co2s.push_back(std::format("{{&{}, {}, {}, {}, {}, {}, {}, {}}}", uart, ids[0], ids[1],
+                                   ids[2], uarts[bi] - (rp2 ? 1 : 0), d.range,
+                                   d.abc ? "true" : "false", period_us(d.rate_hz) / 1000));
     }
 
     std::string m;

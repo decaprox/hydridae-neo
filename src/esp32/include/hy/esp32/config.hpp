@@ -136,6 +136,8 @@ struct SensorType
 std::span<const SensorType> sensor_types() noexcept;
 const SensorType *sensor_type(std::string_view id) noexcept;
 
+inline constexpr std::string_view flag_unit = "0/1";
+
 /// A sensor on a UART the firmware knows how to read.
 struct UartSensorType
 {
@@ -143,7 +145,8 @@ struct UartSensorType
     int baud;                                       // 8N1
     double rate_hz, max_hz;                         // readings a second: the usual, the most
     std::span<const std::string_view> fields;       // one outlet each: "co2"…
-    std::span<const std::string_view> units;        // per field
+    std::span<const std::string_view> units;        // per field; flag_unit: it is 0 or 1
+    std::span<const std::string_view> field_docs;   // per field, empty: nothing to add
     std::span<const std::string_view> commands;     // one inlet each, any value: "calibrate"
     std::span<const std::string_view> command_docs; // per command
 };
@@ -211,6 +214,8 @@ struct Channel
 /// I2C bus: each sensor's fields; a stepper: target, speed, enable, zero, position, home; a
 /// bridge ADC: value, tare; a UART: its sensor's fields, then its commands).
 std::vector<Channel> channels(const Config &c);
+/// A UART sensor's field that is 0 or 1 (`ready` of the MH-Z19B): an int, as a digital input's.
+bool is_flag(const Config &c, const Channel &ch);
 /// The name a pin's port gets (unnamed: "<mode><pin>": "out2", "adc_pa0").
 std::string port_name(const Config &c, const PinConfig &p);
 /// The controller of an I2C bus on a PIO state machine (BusConfig::pio), not a hardware one.
@@ -245,7 +250,7 @@ std::span<const int> link_pins(const Config &c);
 std::string upload_of(const Config &c);
 
 /// FNV-1a of the canonical JSON and the protocol version: the board reports the hash of its
-/// firmware, the node compares it with its own config.
+/// firmware, the node compares it with its own config. A UART sensor's port names are in it too.
 std::uint32_t config_hash(const Config &c);
 
 /// Engine values <-> raw wire values of a channel.

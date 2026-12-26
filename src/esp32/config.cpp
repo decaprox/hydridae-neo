@@ -50,16 +50,19 @@ const std::array<SensorType, 4> all_sensors{{
      bmp180_units},
 }};
 
-constexpr std::array<std::string_view, 2> mhz19b_fields{"co2", "temperature"};
-constexpr std::array<std::string_view, 2> mhz19b_units{"ppm", "°C"};
+constexpr std::array<std::string_view, 3> mhz19b_fields{"co2", "temperature", "ready"};
+constexpr std::array<std::string_view, 3> mhz19b_units{"ppm", "°C", flag_unit};
+constexpr std::array<std::string_view, 3> mhz19b_field_docs{
+    "", "inside its case, whole degrees",
+    "1 once it has answered for 3 minutes (its warm-up), 0 before and while it does not answer"};
 constexpr std::array<std::string_view, 1> mhz19b_commands{"calibrate"};
 constexpr std::array<std::string_view, 1> mhz19b_command_docs{
     "the air now becomes 400 ppm, kept by the sensor (first 20 minutes in fresh air)"};
 
 // The firmware has a reader for each (hylink.h, mhz19_step).
 const std::array<UartSensorType, 1> all_uart_sensors{{
-    {"mhz19b", "MH-Z19B CO2", 9600, 0.2, 1, mhz19b_fields, mhz19b_units, mhz19b_commands,
-     mhz19b_command_docs},
+    {"mhz19b", "MH-Z19B CO2", 9600, 0.2, 1, mhz19b_fields, mhz19b_units, mhz19b_field_docs,
+     mhz19b_commands, mhz19b_command_docs},
 }};
 
 const std::array<BridgeChip, 4> all_bridges{{
@@ -1008,6 +1011,18 @@ std::vector<Channel> channels(const Config &c)
     return out;
 }
 
+bool is_flag(const Config &c, const Channel &ch)
+{
+    if (ch.pin >= 0 || ch.bus < 0 || ch.device < 0 || ch.field < 0)
+        return false;
+    const BusConfig &bus = c.buses[static_cast<std::size_t>(ch.bus)];
+    if (bus.kind != "uart")
+        return false;
+    const UartSensorType *t =
+        uart_sensor_type(bus.devices[static_cast<std::size_t>(ch.device)].type);
+    return t && t->units[static_cast<std::size_t>(ch.field)] == flag_unit;
+}
+
 std::uint32_t config_hash(const Config &c)
 {
     std::uint32_t h = 2166136261u;
@@ -1019,6 +1034,10 @@ std::uint32_t config_hash(const Config &c)
     };
     mix(to_json(c));
     mix(std::format("/v{}", wire::version));
+    // a UART sensor's ports: a board flashed before one was added is told from this
+    for (const Channel &ch : channels(c))
+        if (ch.pin < 0 && c.buses[static_cast<std::size_t>(ch.bus)].kind == "uart")
+            mix("/" + ch.name);
     return h;
 }
 

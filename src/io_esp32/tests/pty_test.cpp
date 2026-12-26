@@ -231,6 +231,8 @@ TEST_CASE("pico2: the same node on a Pico 2", "[esp32][pico2]")
     CHECK(h.engine.ports(a)->inlets[0].name == "scale.tare");
     CHECK(h.engine.ports(a)->outlets[2].name == "air.co2");
     CHECK(h.engine.ports(a)->outlets[3].name == "air.temperature");
+    CHECK(h.engine.ports(a)->outlets[4].name == "air.ready");
+    CHECK(h.engine.ports(a)->outlets[4].ty == PortType::Int);
     CHECK(h.engine.ports(a)->inlets[1].name == "air.calibrate");
 }
 
@@ -306,6 +308,39 @@ TEST_CASE("esp32: hello, values both ways through a pty pair", "[esp32]")
     REQUIRE(button.values() == std::vector{Value::from(1)});
     REQUIRE(pot.values() == std::vector{Value::from(1.0)});
     REQUIRE(lux.values() == std::vector{Value::from(123.5)});
+}
+
+TEST_CASE("esp32: the MH-Z19B's ready is an int, there before the reading", "[esp32][mhz19]")
+{
+    HY_REQUIRE_PROGRAM(socat, "socat");
+    app();
+    PtyPair pair(socat);
+    Peer peer(pair.b);
+    io::QtIoRuntime rt;
+    Engine e(registry(), ClockMode::Real);
+    e.set_runtime(&rt);
+    constexpr const char *json = R"({"baud":115200,"buses":[{"kind":"uart","tx":25,"rx":26,
+        "devices":[{"type":"mhz19b","name":"air"}]}]})";
+    NodeDef def("esp32");
+    def.args = {Value::string(pair.a.string())};
+    def.attrs["code"] = Value::string(json);
+    const NodeId n = e.add_node(def);
+    const auto co2 = testing::probe(e, n, 0);
+    const auto ready = testing::probe(e, n, 2);
+    testing::wait_for(e, 3000ms, [&] { return status_is(e, n, "open"); });
+    esp32::wire::Message info;
+    info.type = esp32::wire::Type::Info;
+    info.info = {esp32::wire::version, esp32::config_hash(*esp32::parse_config(json)), 4};
+    peer.write(board(info));
+    testing::wait_for(e, 3000ms, [&] { return status_is(e, n, "ready"); });
+    REQUIRE(status_is(e, n, "ready"));
+    esp32::wire::Message f;
+    f.type = esp32::wire::Type::Floats;
+    f.floats = {{2, 1.0f}, {0, 544.0f}, {1, 25.0f}};
+    peer.write(board(f));
+    testing::wait_for(e, 3000ms, [&] { return co2.len() >= 1; });
+    REQUIRE(ready.values() == std::vector{Value::from(1)});
+    REQUIRE(co2.values() == std::vector{Value::from(544.0)});
 }
 
 TEST_CASE("esp32: another firmware on the board", "[esp32]")
