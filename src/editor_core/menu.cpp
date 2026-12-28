@@ -141,6 +141,7 @@ std::vector<std::pair<std::string, std::string>> shortcut_list(std::string_view 
             {"double click", "New object / edit text"},
             {"wheel (panel)", "Zoom the sheet around the pointer"},
             {"Shift+click (panel)", "Add a widget to the selection / take it out"},
+            {"drag (panel, arrange)", "Select the widgets a frame touches; Shift adds"},
             {"double click (panel, arrange)", "New note on the sheet / write a note"}};
 }
 

@@ -85,7 +85,8 @@ std::vector<WidgetRow> PanelCanvas::widget_rows() const
 
 std::optional<Rect> PanelCanvas::live_rect(const NodeView &n) const
 {
-    if (drag.kind == Drag::Kind::None || drag.kind == Drag::Kind::Pan)
+    if (drag.kind == Drag::Kind::None || drag.kind == Drag::Kind::Pan ||
+        drag.kind == Drag::Kind::Rubber)
         return std::nullopt;
     if (drag.kind == Drag::Kind::Move) {
         // the whole group goes with the one that was grabbed
@@ -232,16 +233,17 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click, bool shift)
                         return;
                     }
         if (!n) {
-            selected.reset();
-            ed_->clear_selection();
-            drag = {Drag::Kind::Pan, pos, pos, pan, {}, {}};
+            if (!shift) { // with Shift the frame adds to the selection
+                selected.reset();
+                ed_->clear_selection();
+            }
+            drag = {Drag::Kind::Rubber, pos, pos, {}, {}, {}};
             return;
         }
         if (shift) { // add to the selection or take out: no drag
             if (!ed_->selection.erase(n->id))
                 ed_->selection.insert(n->id);
-            const auto ids = selected_nodes();
-            selected = ids.empty() ? std::nullopt : std::optional<NodeId>(ids.back()->id);
+            sync_selected();
             return;
         }
         selected = n->id;
@@ -276,6 +278,22 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click, bool shift)
     gesture_node_ = n->id;
     if (const auto v = gesture_->on_press())
         ed_->session().widget_input(n->id, *v);
+}
+
+void PanelCanvas::sync_selected()
+{
+    const auto nodes = selected_nodes();
+    selected = nodes.empty() ? std::nullopt : std::optional<NodeId>(nodes.back()->id);
+}
+
+void PanelCanvas::select_all()
+{
+    if (!arrange || !ed_->session().can_edit())
+        return;
+    ed_->clear_selection();
+    for (const NodeView *n : panel_nodes())
+        ed_->selection.insert(n->id);
+    sync_selected();
 }
 
 void PanelCanvas::move(Vec2 pos, bool shift)
@@ -322,6 +340,15 @@ void PanelCanvas::release(Vec2 pos)
             ed_->session().set_panels(std::move(items)); // a group moves in one step of undo
         }
         move_snap_ = {};
+    } else if (d.kind == Drag::Kind::Rubber) { // what the frame touches, as in the patch
+        const Rect f{std::min(d.start.x, pos.x), std::min(d.start.y, pos.y),
+                     std::fabs(pos.x - d.start.x), std::fabs(pos.y - d.start.y)};
+        for (const NodeView *n : panel_nodes()) {
+            const Rect b = rect_of(*n);
+            if (b.x <= f.right() && b.right() >= f.x && b.y <= f.bottom() && b.bottom() >= f.y)
+                ed_->selection.insert(n->id);
+        }
+        sync_selected();
     } else if (d.kind == Drag::Kind::WidthLeft || d.kind == Drag::Kind::WidthRight) {
         const NodeView *n = ed_->session().snapshot.node(d.node);
         const bool left = d.kind == Drag::Kind::WidthLeft;

@@ -2423,6 +2423,50 @@ private Q_SLOTS:
         QVERIFY(!bar->isVisible()); // one is not a group
     }
 
+    void ctrl_a_and_a_frame_select_on_the_panel_whatever_the_lock_of_the_patch()
+    {
+        auto w = window();
+        QTRY_VERIFY(w->shell()->width() > 600);
+        const NodeId a = panel_widget(*w, "slider", 300, 140, 100, 22);
+        const NodeId b = panel_widget(*w, "slider", 300, 200, 100, 22);
+        w->editor()->add_object("slider", {0, 0}); // in the patch only
+        w->poll();
+        w->editor()->clear_selection();
+        w->trigger("view.run_mode"); // the patch is locked
+        QAction *all = w->action("edit.select_all");
+        QVERIFY(!all->isEnabled());
+        click_pill(*w, ModePill::Part::Panel);
+        QVERIFY(!all->isEnabled());  // so is the panel
+        w->trigger("view.run_mode"); // arrange
+        QVERIFY(all->isEnabled());
+        PanelView *view = w->panel_view();
+        const std::set<NodeId> both{a, b};
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(w->editor()->selection == both);
+        QVERIFY(view->align_bar()->isVisible());
+        // the frame is seen while it is drawn, and the bar comes at the release
+        const QPoint from(280, 120), to(420, 240);
+        QTest::mousePress(view, Qt::LeftButton, {}, from);
+        QVERIFY(w->editor()->selection.empty());
+        QTest::mouseMove(view, to);
+        const Rgba sel = w->view()->look().selection;
+        const QColor edge = view->grab().toImage().pixelColor(350, 120);
+        const Rgba bg = w->view()->look().bg;
+        QVERIFY(edge != QColor(bg.r, bg.g, bg.b));
+        QVERIFY(std::abs(edge.red() - sel.r) < std::abs(bg.r - sel.r) + 1);
+        QVERIFY(!view->align_bar()->isVisible());
+        QTest::mouseRelease(view, Qt::LeftButton, {}, to);
+        QVERIFY(w->editor()->selection == both);
+        QVERIFY(view->align_bar()->isVisible());
+        // the detached panel, where the menu of the main window does not reach
+        w->trigger("view.detach_panel");
+        w->editor()->clear_selection();
+        QVERIFY(w->panel_canvas()->arrange);
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(w->editor()->selection == both);
+    }
+
     void view_snap_turns_the_snapping_of_the_patch_and_the_panel_on_and_off()
     {
         auto w = window();

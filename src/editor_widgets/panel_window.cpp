@@ -357,6 +357,15 @@ void PanelView::paintEvent(QPaintEvent *)
     }
     p.restore();
     draw_aids(p);
+    if (const auto &d = pc_->drag; d.kind == PanelCanvas::Drag::Kind::Rubber) {
+        QColor fill = qcol(look_.selection);
+        fill.setAlpha(26);
+        p.setBrush(fill);
+        p.setPen(QPen(qcol(look_.selection), static_cast<qreal>(line_thin)));
+        p.drawRect(QRectF(QPointF(static_cast<qreal>(d.start.x), static_cast<qreal>(d.start.y)),
+                          QPointF(static_cast<qreal>(d.now.x), static_cast<qreal>(d.now.y)))
+                       .normalized());
+    }
     // which mode, for the window alone: only while arranging (owner, 2026-12-09: nothing over
     // the panel while it is locked)
     if (hint_ && !present_ && pc_->arrange) {
@@ -561,6 +570,11 @@ void PanelView::mousePressEvent(QMouseEvent *e)
 void PanelView::keyPressEvent(QKeyEvent *e)
 {
     const bool shift = e->modifiers().testFlag(Qt::ShiftModifier);
+    if (e->matches(QKeySequence::SelectAll)) { // the detached window has no menu to do it
+        pc_->select_all();
+        refresh();
+        return;
+    }
     switch (e->key()) {
     case Qt::Key_Escape: // nothing selected
         if (pc_->selected || !ed_->selection.empty()) {
@@ -623,7 +637,7 @@ void PanelView::mouseReleaseEvent(QMouseEvent *e)
         return;
     }
     pc_->release(v2(e->position()));
-    update();
+    refresh(); // the bars follow the selection
 }
 
 void PanelView::open_number_editor()

@@ -88,6 +88,8 @@ public:
     void move(Vec2 pos, bool shift = false);
     void release(Vec2 pos);
     void commit_number_edit(const std::string &text);
+    /// Arrange: selects everything on the panel, and nothing of the patch that is not on it.
+    void select_all();
 
     /// Arrange: put a widget on the panel (below everything) / take it off.
     bool put_on_panel(NodeId id);
@@ -140,7 +142,15 @@ public:
 
     struct Drag
     {
-        enum class Kind { None, Move, Resize, Pan, WidthLeft, WidthRight } kind = Kind::None;
+        enum class Kind {
+            None,
+            Move,
+            Resize,
+            Pan,
+            WidthLeft,
+            WidthRight,
+            Rubber
+        } kind = Kind::None;
         Vec2 start;
         Vec2 now;
         Vec2 base_pos, base_size;
@@ -151,6 +161,8 @@ public:
 
 private:
     const protocol::NodeView *hit(Vec2 pos) const;
+    /// `selected` follows the selection: the topmost of the selected objects.
+    void sync_selected();
     /// The place in the patch of a note made on the panel: where the patch view shows it.
     Vec2 note_place_in_patch() const;
     /// The objects a Move drag carries: the selected group, or the one that was grabbed.

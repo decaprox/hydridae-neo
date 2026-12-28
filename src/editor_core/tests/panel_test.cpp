@@ -260,6 +260,47 @@ TEST_CASE("gestures on a zoomed panel work in panel units", "[panel]")
     REQUIRE(r.ed.selection.empty());
 }
 
+TEST_CASE("Arrange: a frame selects what it touches, select_all takes the panel only", "[panel]")
+{
+    Rig r;
+    const NodeId a = r.widget("slider", 40, 40, 100, 22);
+    const NodeId b = r.widget("slider", 40, 100, 100, 22);
+    const NodeId c = r.widget("slider", 300, 300, 100, 22);
+    r.ed.add_object("slider", {0, 0}); // in the patch only
+    r.step();
+    const NodeId off = *r.ed.selection.begin();
+    const auto drag = [&](Vec2 from, Vec2 to, bool shift = false) {
+        const Vec2 p = r.pc.to_screen(from), q = r.pc.to_screen(to);
+        r.pc.press(p, true, false, shift);
+        r.pc.move(q, shift);
+        r.pc.release(q);
+    };
+    // locked: neither
+    r.pc.select_all();
+    drag({10, 10}, {200, 130});
+    REQUIRE(r.ed.selection == std::set<NodeId>{off});
+    r.pc.arrange = true;
+    drag({200, 130}, {130, 10}); // backwards, over a part of them
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b});
+    REQUIRE(r.pc.selected == std::optional<NodeId>(b));
+    drag({290, 290}, {310, 310}, true); // Shift adds
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b, c});
+    drag({290, 290}, {310, 310}); // without it, anew
+    REQUIRE(r.ed.selection == std::set<NodeId>{c});
+    drag({200, 200}, {210, 210}); // over nothing
+    REQUIRE(r.ed.selection.empty());
+    REQUIRE_FALSE(r.pc.selected.has_value());
+    r.pc.select_all();
+    REQUIRE(r.ed.selection == std::set<NodeId>{a, b, c});
+    // the group is dragged together
+    const Vec2 at = r.centre(a);
+    r.pc.snapping = false;
+    r.pc.press(at, true);
+    r.pc.release({at.x + 5, at.y + 7});
+    r.step();
+    REQUIRE(r.s.snapshot.node(c)->panel->pos == std::array<float, 2>{305, 307});
+}
+
 TEST_CASE("a viewer neither arranges nor, without the engine's permission, operates", "[panel]")
 {
     Rig a;

@@ -1495,6 +1495,9 @@ void MainWindow::update_menus()
     if (QAction *a = action(QStringLiteral("view.run_mode")))
         a->setChecked(mode_ == ModePill::Mode::Panel ? panel_canvas_ && !panel_canvas_->arrange
                                                      : editor_ && editor_->run_mode);
+    if (QAction *a = action(QStringLiteral("edit.select_all"));
+        a && mode_ == ModePill::Mode::Panel) // the lock of the panel counts, not the patch's
+        a->setEnabled(panel_canvas_ && panel_canvas_->arrange && session_ && session_->can_edit());
     for (const char *t : {"Dark", "Light", "System"})
         if (QAction *a = action(QStringLiteral("view.theme.") + QString::fromLatin1(t)))
             a->setChecked(settings_.theme == t);
@@ -1659,7 +1662,12 @@ void MainWindow::trigger(const QString &id)
     } else if (id == QStringLiteral("edit.delete")) {
         e.delete_selection();
     } else if (id == QStringLiteral("edit.select_all")) {
-        e.select_all();
+        if (mode_ == ModePill::Mode::Panel) { // what is on the panel, not the whole patch
+            panel_canvas_->select_all();
+            panel_view_->refresh();
+        } else {
+            e.select_all();
+        }
     } else if (id == QStringLiteral("edit.edit_text")) {
         if (view_)
             view_->canvas().key(Key::Enter, {}, {});

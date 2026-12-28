@@ -106,7 +106,7 @@ Standard nodes: map of files, subtleties of behaviour, expr, widget states
 193-232 · 4.3k · 6. `expr` and `formula`
 233-239 · 1.0k · 7. Reference and tests
 
-### internals/06-editor.md · 353 lines · 86.6k chars · ≈24.7k tok
+### internals/06-editor.md · 353 lines · 86.8k chars · ≈24.8k tok
 The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 10-38 · 2.7k · 1. Decision: Qt Widgets + our own canvas on `QPainter`
   19-38 · 1.8k · 1.1. Layers and classes
@@ -119,7 +119,7 @@ The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 203-211 · 2.1k · 8. Object palette
 212-232 · 13.9k · 9. Inspector
 233-237 · 1.2k · 10. Log and devices window
-238-250 · 5.5k · 11. Panel (front panel)
+238-250 · 5.7k · 11. Panel (front panel)
 251-269 · 6.0k · 12. Menu and shortcuts
 270-329 · 8.0k · 13. Themes, fonts, scale
   304-329 · 4.9k · 13.1. The interface style: a technical drawing / block diagram
@@ -279,4 +279,4 @@ Reference of all nodes (generated; do not read whole)
 3401-3772 · ui: bar@3405 button@3417 chart@3435 display@3453 gauge@3465 histogram@3477 knob@3489 led@3508 logic@3520 menu@3532 message@3551 note@3571 number@3579 plot@3598 radio@3610 scope@3629 slider@3641 table@3660 textedit@3672 textlog@3690 toggle@3702 valve@3722 video@3743 xy@3761
 3773-3891 · wave: wave.concat@3777 wave.dt@3796 wave.info@3815 wave.samples@3837 wave.slice@3855 wave.times@3875
 
-total: 27 files · 500.0k chars · ≈143k tok
+total: 27 files · 500.3k chars · ≈143k tok
