@@ -2,11 +2,13 @@
 #include <filesystem>
 
 #include <QApplication>
+#include <QMenu>
 #include <QtTest/QtTest>
 
 #include "hy/editor_core/math_layout.hpp"
 #include "hy/editor_widgets/align_bar.hpp"
 #include "hy/editor_widgets/palette_view.hpp"
+#include "hy/editor_widgets/panel_window.hpp"
 #include "hy/editor_widgets/patch_view.hpp"
 #include "hy/hub/hub.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
@@ -169,6 +171,69 @@ private Q_SLOTS:
         QTest::keyClick(r.view.number_editor(), Qt::Key_Return);
         r.pump();
         QCOMPARE(state(txt), Value::string("hello there"));
+    }
+
+    // a click on a `menu` opens the list of its items, in run mode and on the panel; an item sends
+    // its index, Esc sends nothing
+    void a_menu_opens_its_list_and_sends_the_index()
+    {
+        Rig r(*this, protocol::Role::Editor);
+        QVERIFY(r.ed.add_object("menu manual hold R&D", {40, 40}));
+        r.pump();
+        const NodeId id = *r.ed.selection.begin();
+        r.s.req(protocol::req::SetPanel{id, PanelPlacement{{10, 10}, {110, 24}}});
+        r.pump();
+        const auto inputs = [&] { return r.s.widget_inputs; };
+        const auto chosen = [&] {
+            const Value *v = r.s.widget_state(id);
+            return v ? v->as_i64().value_or(-1) : -1;
+        };
+        const auto check = [&](QWidget &view, const Rect &b) {
+            const QPoint at(static_cast<int>(b.x + b.w / 2), static_cast<int>(b.y + b.h / 2));
+            const auto list = [&] {
+                for (auto *m : view.findChildren<QMenu *>(QStringLiteral("choicemenu")))
+                    if (m->isVisible())
+                        return m;
+                return static_cast<QMenu *>(nullptr);
+            };
+            const auto before = inputs();
+            QTest::mouseClick(&view, Qt::LeftButton, {}, at);
+            QMenu *m = list();
+            QVERIFY(m != nullptr);
+            QCOMPARE(m->actions().size(), 3);
+            QCOMPARE(m->actions()[2]->text(), QStringLiteral("R&&D"));
+            QTest::keyClick(m, Qt::Key_Escape);
+            QVERIFY(list() == nullptr);
+            QCOMPARE(inputs(), before);
+            for (const int i : {1, 2}) {
+                QTest::mouseClick(&view, Qt::LeftButton, {}, at);
+                m = list();
+                QVERIFY(m != nullptr);
+                QTest::mouseClick(m, Qt::LeftButton, {},
+                                  m->actionGeometry(m->actions()[i]).center());
+                QVERIFY(list() == nullptr);
+                QCOMPARE(chosen(), static_cast<std::int64_t>(i));
+            }
+            QCOMPARE(inputs(), before + 2);
+            QTest::mouseClick(&view, Qt::LeftButton, {}, at);
+            QVERIFY(list() != nullptr);
+            QVERIFY(list()->actions()[2]->isChecked()); // the current one
+            QTest::keyClick(list(), Qt::Key_Escape);
+        };
+        // unlocked, a click selects the box and opens nothing
+        const Rect box = node_rect(*r.s.snapshot.node(id), r.ed.view);
+        QTest::mouseClick(&r.view, Qt::LeftButton, {}, pt({box.x + 20, box.y + 10}));
+        QVERIFY(r.view.findChild<QMenu *>(QStringLiteral("choicemenu")) == nullptr);
+        r.ed.toggle_run_mode();
+        r.pump();
+        check(r.view, box);
+        if (QTest::currentTestFailed())
+            return;
+        PanelCanvas pc(r.ed);
+        PanelView panel(r.ed, pc);
+        panel.resize(640, 480);
+        panel.show();
+        check(panel, pc.rect_of(*r.s.snapshot.node(id)));
     }
 
     // autopatch with the keys: Enter ends the new box and does not go on to edit the parent; Esc

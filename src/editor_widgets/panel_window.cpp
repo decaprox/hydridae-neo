@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/panel_window.hpp"
+#include "hy/editor_widgets/choice_menu.hpp"
 #include "hy/editor_widgets/typed_field.hpp"
 
 #include <cmath>
@@ -125,6 +126,9 @@ void PanelView::resizeEvent(QResizeEvent *)
 void PanelView::refresh()
 {
     pc_->poll(); // a note the user has just made is opened for writing
+    if (const auto id = std::exchange(pc_->choice_open, std::nullopt))
+        if (const NodeView *n = ed_->session().snapshot.node(*id); n && n->panel)
+            open_choice_menu(this, qr(pc_->rect_of(*n)).toAlignedRect(), *n, ed_->session());
     if (pc_->number_edit && !number_)
         open_number_editor();
     if (pc_->note_edit && !note_)

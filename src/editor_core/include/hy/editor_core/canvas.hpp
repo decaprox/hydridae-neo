@@ -128,6 +128,9 @@ public:
     /// mode); the answer is `commit_number_edit`.
     std::optional<NodeId> number_edit;
     void commit_number_edit(const std::string &text);
+    /// Set by a click on a `menu` in run mode: the view opens the list of its items and resets
+    /// this.
+    std::optional<NodeId> choice_open;
     /// Set when the view should edit a `note` in place (double click on it in edit mode); the
     /// answer is `commit_note_edit` with the Markdown, or `cancel_note_edit`.
     std::optional<NodeId> note_edit;

@@ -1,4 +1,5 @@
 #include "hy/editor_widgets/patch_view.hpp"
+#include "hy/editor_widgets/choice_menu.hpp"
 #include "hy/editor_widgets/typed_field.hpp"
 #include "hy/esp32/board.hpp"
 
@@ -170,6 +171,10 @@ void PatchView::refresh()
     update_align_bar();
     if (canvas_.note_edit && !note_)
         open_note_editor();
+    if (const auto id = std::exchange(canvas_.choice_open, std::nullopt))
+        if (const NodeView *n = ed_->session().snapshot.node(*id); n)
+            open_choice_menu(this, qr(node_rect(*n, ed_->view)).toAlignedRect(), *n,
+                             ed_->session());
     if (canvas_.number_edit && !number_)
         open_number_editor();
     update();

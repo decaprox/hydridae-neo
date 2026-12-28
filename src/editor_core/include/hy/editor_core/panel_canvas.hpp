@@ -49,6 +49,8 @@ public:
     std::optional<NodeId> selected;
     /// Set by a double click on a `number` (a number editor over it).
     std::optional<NodeId> number_edit;
+    /// Set by a click on a `menu`: the view opens the list of its items and resets this.
+    std::optional<NodeId> choice_open;
     Vec2 pan{0, 0};
     /// Screen pixels per panel unit, and where the corner of the sheet lies on the screen (before
     /// `pan`). Without `fit` they are 1 and (margin, margin): the coordinates of the old window.

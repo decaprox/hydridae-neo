@@ -264,6 +264,10 @@ void PanelCanvas::press(Vec2 pos, bool left, bool double_click, bool shift)
         number_edit = n->id; // the view opens a field over it
         return;
     }
+    if (n && n->widget && *n->widget == "menu" && ed_->session().can_operate()) {
+        choice_open = n->id; // the view opens the list under it
+        return;
+    }
     if (!n || !n->widget || !mouse_driven(*n->widget) || !ed_->session().can_operate())
         return;
     const Value *state = ed_->session().widget_state(n->id);

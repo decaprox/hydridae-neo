@@ -313,6 +313,10 @@ bool Canvas::begin_widget_gesture(Vec2 pos, bool double_click)
         number_edit = n.id; // the view opens a field over it
         return true;
     }
+    if (n.widget && *n.widget == "menu") {
+        choice_open = n.id; // the view opens the list under it
+        return true;
+    }
     if (!n.widget || !mouse_driven(*n.widget))
         return false;
     const Value *state = ed_->session().widget_state(n.id);
