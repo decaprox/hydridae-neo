@@ -1,0 +1,102 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "array.from example",
+    "description": "Turns a list of numbers into an array: the form that arithmetic, plots and Python work with fast.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### array.from\nTurns a list of numbers into an array: the form that arithmetic, plots and Python work with fast.\n\nIn the log:\n- `array: [1.0 4.0 9.0 16.0]`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        1,
+        4,
+        9,
+        16
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "array.from",
+      "pos": [
+        40.0,
+        336.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "array"
+      ],
+      "pos": [
+        40.0,
+        396.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

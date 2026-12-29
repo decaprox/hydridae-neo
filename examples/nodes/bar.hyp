@@ -1,0 +1,94 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "bar example",
+    "description": "A level at a glance: how full, how strong. @min and @max are its ends.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### bar\nA level at a glance: how full, how strong. `@min` and `@max` are its ends."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        0.3
+      ],
+      "attrs": {
+        "amp": 40,
+        "autostart": true,
+        "offset": 50,
+        "rate": 20
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "bar",
+      "attrs": {
+        "label": "tank, %",
+        "max": 100,
+        "min": 0
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "bar",
+      "attrs": {
+        "label": "the same",
+        "max": 100,
+        "min": 0,
+        "orient": "horizontal"
+      },
+      "pos": [
+        210.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    }
+  ]
+}

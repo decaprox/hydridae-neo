@@ -1,0 +1,129 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "radio example",
+    "description": "A choice with all its options in sight. The number goes out on the left, the word on the right.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          184
+        ],
+        "text": "### radio\nA choice with all its options in sight. The number goes out on the left, the word on the right.\n\nIn the log:\n- `word: slow`\n- `number: 1`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        234.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        "slow"
+      ],
+      "pos": [
+        40.0,
+        294.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "radio",
+      "args": [
+        "fast",
+        "slow",
+        "stop"
+      ],
+      "attrs": {
+        "label": "speed"
+      },
+      "pos": [
+        40.0,
+        354.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "number"
+      ],
+      "pos": [
+        40.0,
+        474.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "word"
+      ],
+      "pos": [
+        210.0,
+        474.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

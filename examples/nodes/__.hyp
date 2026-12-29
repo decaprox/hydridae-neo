@@ -1,0 +1,102 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "/ example",
+    "description": "Divides. The result is always a fraction: 7 / 2 is 3.5, not 3.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          148
+        ],
+        "text": "### /\nDivides. The result is always a fraction: 7 / 2 is 3.5, not 3.\n\nIn the log:\n- `quotient: 3.5`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        198.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        7
+      ],
+      "pos": [
+        40.0,
+        258.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "/",
+      "args": [
+        2
+      ],
+      "pos": [
+        40.0,
+        318.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "quotient"
+      ],
+      "pos": [
+        40.0,
+        378.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "mdns.browse example",
+    "description": "Which OSC devices are on the network. A dict for each one that appears, a name when it goes.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### mdns.browse\nWhich OSC devices are on the network. A dict for each one that appears, a name when it goes."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "mdns.browse",
+      "args": [
+        "_osc._udp"
+      ],
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "attrs": {
+        "label": "found",
+        "size": [
+          260,
+          80
+        ]
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "display",
+      "attrs": {
+        "label": "gone"
+      },
+      "pos": [
+        346.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

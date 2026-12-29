@@ -106,7 +106,7 @@ Standard nodes: map of files, subtleties of behaviour, expr, widget states
 193-232 · 4.3k · 6. `expr` and `formula`
 233-239 · 1.0k · 7. Reference and tests
 
-### internals/06-editor.md · 357 lines · 87.9k chars · ≈25.1k tok
+### internals/06-editor.md · 357 lines · 88.0k chars · ≈25.1k tok
 The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 10-38 · 2.7k · 1. Decision: Qt Widgets + our own canvas on `QPainter`
   19-38 · 1.8k · 1.1. Layers and classes
@@ -120,7 +120,7 @@ The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 212-232 · 13.9k · 9. Inspector
 233-237 · 1.2k · 10. Log and devices window
 238-250 · 5.7k · 11. Panel (front panel)
-251-273 · 6.9k · 12. Menu and shortcuts
+251-273 · 7.0k · 12. Menu and shortcuts
 274-333 · 8.0k · 13. Themes, fonts, scale
   308-333 · 4.9k · 13.1. The interface style: a technical drawing / block diagram
 334-340 · 1.2k · 14. Subpatches in the editor
@@ -148,20 +148,20 @@ Python, plugins (C ABI), devices, cameras and CV
   266-272 · 1.4k · 6.3. The `video` widget
 273-290 · 2.2k · 7. Testing without hardware (mandatory)
 
-### internals/08-testing-conformance.md · 121 lines · 10.5k chars · ≈3.0k tok
+### internals/08-testing-conformance.md · 121 lines · 11.1k chars · ≈3.2k tok
 Tests, hyd trace and golden traces, performance, when a change is done
 6-13 · 0.8k · 1. Principles
 14-27 · 1.0k · 2. Levels
-28-77 · 4.9k · 3. Golden traces
+28-77 · 5.4k · 3. Golden traces
   30-65 · 3.6k · 3.1. The command `hyd trace`
   66-70 · 0.4k · 3.2. How they are used
-  71-77 · 0.9k · 3.3. Other references
+  71-77 · 1.5k · 3.3. Other references
 78-86 · 0.5k · 4. Corpus
 87-96 · 1.3k · 6. Sanitizers, fuzzing, properties
 97-114 · 1.3k · 7. Performance (the preset `perf`, not part of an ordinary `ctest`)
 115-121 · 0.5k · 9. When a change is done
 
-### internals/09-changes.md · 58 lines · 15.7k chars · ≈4.5k tok
+### internals/09-changes.md · 59 lines · 16.1k chars · ≈4.6k tok
 Register of decisions X-nn
 
 ### internals/editor-style.md · 164 lines · 17.6k chars · ≈5.0k tok
@@ -181,10 +181,10 @@ The look of the editor: themes, tokens, thicknesses, windows, dimension lines, n
   93-121 · 1.6k · 4.11. Themes and colour (`T1`)
   122-164 · 4.3k · 4.12. The drawing language (`V1`, `T1`)
 
-### guide/README.md · 24 lines · 1.4k chars · ≈0.4k tok
+### guide/README.md · 25 lines · 1.6k chars · ≈0.4k tok
 The user guide: contents
 
-### TODO.md · 28 lines · 1.5k chars · ≈0.4k tok
+### TODO.md · 29 lines · 1.7k chars · ≈0.5k tok
 Not done and not verified
 
 ### adr/0001-engine-client-separation.md · 96 lines · 5.9k chars · ≈1.7k tok
@@ -315,26 +315,46 @@ Tutorial: find a frequency in a signal
 ### guide/15-library.md · 63 lines · 2.7k chars · ≈0.8k tok
 Tutorial: a box of your own
 
-### nodes.md · 3891 lines · 98.8k chars · ≈28.2k tok
+### nodes.md · 3893 lines · 98.9k chars · ≈28.3k tok
 Reference of all nodes (generated; do not read whole)
 (entry ends at the next entry's start − 1)
-7-26 · Categories
-27-292 · array: array.deriv@31 array.fft@49 array.from@67 array.get@85 array.integ@104 array.len@122 array.peaks@140 array.resample@159 array.slice@178 array.stats@198 array.tolist@220 collect@238 ring@256 waveform@274
-293-1129 · cv: camera@297 cv.absdiff@315 cv.adaptive@334 cv.bgsub@352 cv.bilateral@371 cv.blend@389 cv.blur@408 cv.canny@427 cv.channel@446 cv.circles@464 cv.clahe@482 cv.contours@500 cv.convert@519 cv.corners@537 cv.coverage@555 cv.crop@573 cv.diff@592 cv.dilate@611 cv.draw@630 cv.edges@649 cv.equalize@667 cv.erode@685 cv.flip@704 cv.flow@722 cv.gaussian@740 cv.gray@759 cv.histogram@777 cv.inrange@795 cv.laplacian@813 cv.lines@831 cv.mask@849 cv.match@868 cv.median@887 cv.morph@906 cv.otsu@925 cv.qr@944 cv.resize@962 cv.rotate@982 cv.sharpen@1000 cv.sobel@1019 cv.stats@1037 cv.text@1057 cv.threshold@1075 image.record@1094 image.save@1112
-1130-1374 · device: blackpill@1134 ble.scan@1153 esp32@1171 esp32s3@1190 gpio.in@1203 gpio.lines@1215 gpio.out@1233 modbus@1245 ow18b@1253 pico2@1273 scpi@1292 serial@1300 serial.ports@1319 sigrok.capture@1337 sigrok.scan@1357
-1375-1587 · dict: dict@1379 dict.from@1400 dict.get@1419 dict.has@1439 dict.keys@1458 dict.len@1476 dict.merge@1494 dict.pairs@1513 dict.remove@1531 dict.set@1550 dict.values@1570
-1588-1961 · flow: case@1592 change@1611 counter@1629 for@1649 gate@1671 get@1692 iter@1712 join@1732 pack@1751 pack.bin@1770 receive@1778 route@1798 select@1817 send@1838 trigger@1853 unpack@1874 unpack.bin@1893 uzi@1901 value@1922 while@1942
-1962-2061 · gen: gen.phase@1966 gen.sin@1985 gen.square@2004 gen.tri@2024 gen.waveform@2043
-2062-2145 · io: bang@2066 csv.read@2086 csv.write@2104 loadbang@2116 print@2134
-2146-2358 · list: list.append@2150 list.concat@2169 list.find@2188 list.get@2207 list.len@2226 list.prepend@2244 list.range@2263 list.reverse@2283 list.set@2301 list.slice@2321 list.sort@2341
-2359-2956 · math: !=@2363 %@2382 &&@2401 *@2420 +@2439 -@2458 /@2477 <@2496 <=@2515 ==@2534 >@2553 >=@2572 clip@2591 deriv@2611 ema@2629 expr@2648 formula@2666 integ@2684 line@2702 max@2721 mean@2740 median@2759 min@2778 minmax@2797 pid@2817 pow@2839 random@2858 rms@2878 scale@2897 std@2919 ||@2938
-2957-3034 · midi: midi.ports@2961 midiin@2980 midiout@2999 midiparse@3011
-3035-3175 · net: http.request@3039 http.server@3058 mdns.advertise@3078 mdns.browse@3086 mqtt.pub@3099 mqtt.sub@3118 osc.recv@3132 osc.send@3144 ws.client@3157
-3176-3254 · python: lab.ema@3180 lab.sine@3199 lab.stats@3218 py@3237
-3255-3300 · store: float@3259 int@3280
-3301-3356 · structure: clone@3305 inlet@3313 outlet@3331 p@3349
-3357-3400 · time: delay@3361 metro@3382
-3401-3772 · ui: bar@3405 button@3417 chart@3435 display@3453 gauge@3465 histogram@3477 knob@3489 led@3508 logic@3520 menu@3532 message@3551 note@3571 number@3579 plot@3598 radio@3610 scope@3629 slider@3641 table@3660 textedit@3672 textlog@3690 toggle@3702 valve@3722 video@3743 xy@3761
-3773-3891 · wave: wave.concat@3777 wave.dt@3796 wave.info@3815 wave.samples@3837 wave.slice@3855 wave.times@3875
+9-28 · Categories
+29-294 · array: array.deriv@33 array.fft@51 array.from@69 array.get@87 array.integ@106 array.len@124 array.peaks@142 array.resample@161 array.slice@180 array.stats@200 array.tolist@222 collect@240 ring@258 waveform@276
+295-1131 · cv: camera@299 cv.absdiff@317 cv.adaptive@336 cv.bgsub@354 cv.bilateral@373 cv.blend@391 cv.blur@410 cv.canny@429 cv.channel@448 cv.circles@466 cv.clahe@484 cv.contours@502 cv.convert@521 cv.corners@539 cv.coverage@557 cv.crop@575 cv.diff@594 cv.dilate@613 cv.draw@632 cv.edges@651 cv.equalize@669 cv.erode@687 cv.flip@706 cv.flow@724 cv.gaussian@742 cv.gray@761 cv.histogram@779 cv.inrange@797 cv.laplacian@815 cv.lines@833 cv.mask@851 cv.match@870 cv.median@889 cv.morph@908 cv.otsu@927 cv.qr@946 cv.resize@964 cv.rotate@984 cv.sharpen@1002 cv.sobel@1021 cv.stats@1039 cv.text@1059 cv.threshold@1077 image.record@1096 image.save@1114
+1132-1376 · device: blackpill@1136 ble.scan@1155 esp32@1173 esp32s3@1192 gpio.in@1205 gpio.lines@1217 gpio.out@1235 modbus@1247 ow18b@1255 pico2@1275 scpi@1294 serial@1302 serial.ports@1321 sigrok.capture@1339 sigrok.scan@1359
+1377-1589 · dict: dict@1381 dict.from@1402 dict.get@1421 dict.has@1441 dict.keys@1460 dict.len@1478 dict.merge@1496 dict.pairs@1515 dict.remove@1533 dict.set@1552 dict.values@1572
+1590-1963 · flow: case@1594 change@1613 counter@1631 for@1651 gate@1673 get@1694 iter@1714 join@1734 pack@1753 pack.bin@1772 receive@1780 route@1800 select@1819 send@1840 trigger@1855 unpack@1876 unpack.bin@1895 uzi@1903 value@1924 while@1944
+1964-2063 · gen: gen.phase@1968 gen.sin@1987 gen.square@2006 gen.tri@2026 gen.waveform@2045
+2064-2147 · io: bang@2068 csv.read@2088 csv.write@2106 loadbang@2118 print@2136
+2148-2360 · list: list.append@2152 list.concat@2171 list.find@2190 list.get@2209 list.len@2228 list.prepend@2246 list.range@2265 list.reverse@2285 list.set@2303 list.slice@2323 list.sort@2343
+2361-2958 · math: !=@2365 %@2384 &&@2403 *@2422 +@2441 -@2460 /@2479 <@2498 <=@2517 ==@2536 >@2555 >=@2574 clip@2593 deriv@2613 ema@2631 expr@2650 formula@2668 integ@2686 line@2704 max@2723 mean@2742 median@2761 min@2780 minmax@2799 pid@2819 pow@2841 random@2860 rms@2880 scale@2899 std@2921 ||@2940
+2959-3036 · midi: midi.ports@2963 midiin@2982 midiout@3001 midiparse@3013
+3037-3177 · net: http.request@3041 http.server@3060 mdns.advertise@3080 mdns.browse@3088 mqtt.pub@3101 mqtt.sub@3120 osc.recv@3134 osc.send@3146 ws.client@3159
+3178-3256 · python: lab.ema@3182 lab.sine@3201 lab.stats@3220 py@3239
+3257-3302 · store: float@3261 int@3282
+3303-3358 · structure: clone@3307 inlet@3315 outlet@3333 p@3351
+3359-3402 · time: delay@3363 metro@3384
+3403-3774 · ui: bar@3407 button@3419 chart@3437 display@3455 gauge@3467 histogram@3479 knob@3491 led@3510 logic@3522 menu@3534 message@3553 note@3573 number@3581 plot@3600 radio@3612 scope@3631 slider@3643 table@3662 textedit@3674 textlog@3692 toggle@3704 valve@3724 video@3745 xy@3763
+3775-3893 · wave: wave.concat@3779 wave.dt@3798 wave.info@3817 wave.samples@3839 wave.slice@3857 wave.times@3877
 
-total: 43 files · 559.3k chars · ≈160k tok
+### guide/nodes/README.md · 358 lines · 18.5k chars · ≈5.3k tok
+User guide: all nodes by category and by task; a page for each beside it
+31-42 · 0.4k · Start, print and files
+43-73 · 1.5k · Widgets
+74-100 · 1.4k · Order and routing
+101-138 · 2.1k · Numbers
+139-147 · 0.2k · Time
+148-156 · 0.2k · Memory
+157-168 · 0.5k · Signal generators
+169-186 · 0.8k · Lists
+187-204 · 0.8k · Records (dicts)
+205-225 · 1.1k · Arrays and spectra
+226-238 · 0.5k · Waveforms
+239-260 · 1.3k · Instruments and boards
+261-312 · 3.3k · Camera and pictures
+313-328 · 0.8k · Network
+329-339 · 0.4k · MIDI
+340-350 · 0.4k · Python
+351-358 · 0.3k · Patches inside patches
+
+total: 44 files · 579.2k chars · ≈165k tok

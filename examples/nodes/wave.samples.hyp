@@ -1,0 +1,85 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "wave.samples example",
+    "description": "The bare samples without their time.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          220
+        ],
+        "text": "### wave.samples\nThe bare samples without their time.\n\nIn the log:\n- `samples: [0.0 0.1 0.2 0.30000000000000004 0.4]`\n- `samples: [0.5 0.6 0.7 0.7999999999999999 0.8999999999999999]`\n- `samples: [0.9999999999999999 0.09999999999999987 0.19999999999999987 0.2999999999999999 0.3999999999999999]`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.phase",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "autostart": true,
+        "block": 5,
+        "rate": 10
+      },
+      "pos": [
+        40.0,
+        270.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "wave.samples",
+      "pos": [
+        40.0,
+        330.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "samples"
+      ],
+      "pos": [
+        40.0,
+        390.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "note example",
+    "description": "Words on the patch: what it is for, how to use it. Markdown makes headings, bold and lists.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### note\nWords on the patch: what it is for, how to use it. Markdown makes headings, **bold** and lists."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "note",
+      "attrs": {
+        "size": [
+          360,
+          170
+        ],
+        "text": "# Leak test\nPress **start** and wait for the green lamp.\n\n- pump down to 1 mbar\n- close the valve\n- watch the pressure for a minute"
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "note",
+      "attrs": {
+        "size": [
+          220,
+          40
+        ],
+        "text": "A quiet remark: `@tone dim`",
+        "tone": "dim"
+      },
+      "pos": [
+        465.0,
+        162.0
+      ]
+    }
+  ],
+  "connections": []
+}

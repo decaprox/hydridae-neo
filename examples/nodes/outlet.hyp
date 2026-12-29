@@ -1,0 +1,252 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "outlet example",
+    "description": "Inside a subpatch, outlet is where results leave. Two of them make a box with two outlets.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          184
+        ],
+        "text": "### outlet\nInside a subpatch, `outlet` is where results leave. Two of them make a box with two outlets.\n\nIn the log:\n- `rest: 1.0`\n- `half: 3.5`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        234.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        7
+      ],
+      "pos": [
+        40.0,
+        294.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "p",
+      "args": [
+        "divide by 2"
+      ],
+      "pos": [
+        40.0,
+        354.0
+      ],
+      "patch": {
+        "nodes": [
+          {
+            "id": 1,
+            "type": "inlet",
+            "args": [
+              "number"
+            ],
+            "pos": [
+              40.0,
+              30.0
+            ]
+          },
+          {
+            "id": 2,
+            "type": "t",
+            "args": [
+              "f",
+              "f"
+            ],
+            "pos": [
+              40.0,
+              80.0
+            ]
+          },
+          {
+            "id": 3,
+            "type": "/",
+            "args": [
+              2
+            ],
+            "pos": [
+              40.0,
+              130.0
+            ]
+          },
+          {
+            "id": 4,
+            "type": "%",
+            "args": [
+              2
+            ],
+            "pos": [
+              200.0,
+              130.0
+            ]
+          },
+          {
+            "id": 5,
+            "type": "outlet",
+            "args": [
+              "half"
+            ],
+            "pos": [
+              40.0,
+              190.0
+            ]
+          },
+          {
+            "id": 6,
+            "type": "outlet",
+            "args": [
+              "rest"
+            ],
+            "pos": [
+              200.0,
+              190.0
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              0
+            ],
+            "to": [
+              2,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              2,
+              0
+            ],
+            "to": [
+              3,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              2,
+              1
+            ],
+            "to": [
+              4,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              3,
+              0
+            ],
+            "to": [
+              5,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              4,
+              0
+            ],
+            "to": [
+              6,
+              0
+            ],
+            "order": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "half"
+      ],
+      "pos": [
+        40.0,
+        414.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "rest"
+      ],
+      "pos": [
+        210.0,
+        414.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

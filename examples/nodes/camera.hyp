@@ -1,0 +1,90 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "camera example",
+    "description": "Pictures from a camera. @source test needs none: it draws a moving ball. For a real one: @source /dev/video0.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### camera\nPictures from a camera. `@source test` needs none: it draws a moving ball. For a real one: `@source /dev/video0`."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "toggle",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "label": "run"
+      },
+      "pos": [
+        414.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "camera",
+      "attrs": {
+        "fps": 10,
+        "height": 240,
+        "pattern": "ball",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "video",
+      "attrs": {
+        "label": "camera"
+      },
+      "pos": [
+        40.0,
+        282.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

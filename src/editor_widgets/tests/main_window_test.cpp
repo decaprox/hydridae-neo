@@ -4129,9 +4129,14 @@ private Q_SLOTS:
 
     void every_node_type_has_help()
     {
-        const auto has = [](const Patch &p, std::string_view type) {
-            return std::ranges::any_of(p.graph.nodes(),
-                                       [&](const auto &n) { return n.second.ty == type; });
+        const auto in = [](const auto &self, const Graph &g, std::string_view type) -> bool {
+            return std::ranges::any_of(
+                g.nodes(), [&](const auto &n) { // inlet, outlet: inside a `p`
+                    return n.second.ty == type || (n.second.sub && self(self, *n.second.sub, type));
+                });
+        };
+        const auto has = [&](const Patch &p, std::string_view type) {
+            return in(in, p.graph, type);
         };
         Registry r;
         nodes_std::register_all(r);

@@ -8,9 +8,11 @@
   between boxes of a line (`[a] → [b]`, outlet 0 to inlet 0) connect;
 - every patch of examples/guide/ is mentioned, loads and runs without node errors;
 - every patch of examples/nodes/ has the node it is named after, and prints what its note says;
+- the pages of docs/guide/nodes/ are complete and up to date (build_nodes.py);
 - the SCPI tutorial measures the pretend supply.
 
-A patch with nodes this build does not have (Python, cameras, devices) is skipped and named.
+A patch with nodes this build does not have (Python, cameras, devices) is skipped and named. A patch
+with a camera, a device or a network node is only loaded, never run: it must not touch real hardware.
 Usage: check_guide.py HYD [ROOT]
 """
 import json
@@ -22,6 +24,9 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_nodes  # noqa: E402
 
 ENV = {k: v for k, v in os.environ.items() if k not in ("HYDRIDAE_LIB_PATH", "HYDRIDAE_PLUGINS")}
 FENCE = re.compile(r"(?:<!-- trace: (\S+) (\d+)(?: (\S+))? -->\n)?```(\w*)\n(.*?)```", re.S)
@@ -47,7 +52,7 @@ def missing_types(patch):
 def anchors(md: Path):
     text = re.sub(r"```.*?```", "", md.read_text(), flags=re.S)
     return {re.sub(r"[^\w\- ]", "", h.lower()).strip().replace(" ", "-")
-            for h in re.findall(r"^#+ (.+)$", text, re.M)}
+            for h in re.findall(r"^#+ (.+)$", text, re.M)} | set(re.findall(r'<a id="(.+?)"', text))
 
 
 def check_links(md: Path):
@@ -132,25 +137,31 @@ def check_boxes(md, block):
         problems.append(f"{md.name}: {nodes}: {said or r.stderr}")
 
 
+def all_nodes(nodes):
+    for n in nodes:
+        yield n
+        yield from all_nodes(n.get("patch", {}).get("nodes", []))
+
+
 def check_patch(patch: Path, guide_text):
     name = patch.relative_to(ROOT)
     if patch.parent.name == "guide" and str(name) not in guide_text:
         problems.append(f"{name}: the guide does not mention it")
-    if missing := missing_types(patch):
+    r = hyd("check", patch, *LIBS)
+    if missing := re.findall(r"unknown node type `(.+?)`", r.stdout + r.stderr):
         skipped.append(f"{name}: no {', '.join(missing)} in this build")
         return
-    if (r := hyd("check", patch, *LIBS)).returncode:
+    if r.returncode:
         problems.append(f"{name}: {r.stdout}{r.stderr}")
     nodes = json.loads(patch.read_text())["nodes"]
-    if any(n["type"] in ("esp32", "camera", "scpi") for n in nodes):
-        return  # what they do depends on the machine
+    if patch.parent.name == "nodes" and not any(build_nodes.file_of(n["type"]) == patch.stem for n in all_nodes(nodes)):
+        problems.append(f"{name}: there is no `{patch.stem}` in it")
+    if any(n["type"] in HARDWARE for n in all_nodes(nodes)):
+        return
     log, errors = trace(patch, 1000)
     if errors:
         problems.append(f"{name}: {errors}")
     if patch.parent.name == "nodes":
-        node = patch.stem if patch.stem != "op_plus" else "+"
-        if not any(n["type"] == node for n in nodes):
-            problems.append(f"{name}: there is no `{node}` in it")
         note = next(n for n in nodes if n["type"] == "note")["attrs"]["text"]
         said = re.findall(r"^- `(.*)`$", note, re.M)
         if said != log[:len(said)] or bool(log) != bool(said):
@@ -197,6 +208,8 @@ def main():
                 jobs.append((check_trace, md, patch, ms, script, block))
             elif kind == "hyd":
                 jobs.append((check_boxes, md, block))
+    problems.extend(build_nodes.check())
+    jobs += [(check_links, md) for md in sorted((ROOT / "docs/guide/nodes").glob("*.md"))]
     for d in ("guide", "nodes"):
         jobs += [(check_patch, p, text) for p in sorted((ROOT / "examples" / d).glob("*.hyp"))]
     with ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
@@ -214,5 +227,6 @@ if __name__ == "__main__":
     HYD = str(Path(sys.argv[1]).resolve())
     ROOT = Path(sys.argv[2] if len(sys.argv) > 2 else ".").resolve()
     LIBS = [a for d in ("libs", "examples/libs", "examples/guide/libs") for a in ("--lib", ROOT / d)]
+    HARDWARE = {"camera"} | {n for n, d in build_nodes.read_nodes().items() if d["category"] in ("device", "midi", "net")}
     REFERENCE = (ROOT / "docs/nodes.md").read_text()
     sys.exit(main())

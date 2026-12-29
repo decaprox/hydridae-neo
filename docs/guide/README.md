@@ -14,10 +14,11 @@ For people who know their instruments and want them to work together. You do not
    - [Find a frequency in a signal](14-vibration.md)
    - [A box of your own](15-library.md)
    - [Your own node in Python](07-python.md)
-4. [Recipes](08-recipes.md): short answers to "how do I…".
-5. [The editor and the panel](09-editor.md): keys, gestures, presets.
-6. [In the laboratory](10-laboratory.md): an engine that runs by itself, access over the network, security.
-7. [When it does not work](11-troubleshooting.md), and what was tried on real hardware.
+4. **[Nodes](nodes/README.md)**: every node with a picture, an example, its settings and what is good to know.
+5. [Recipes](08-recipes.md): short answers to "how do I…".
+6. [The editor and the panel](09-editor.md): keys, gestures, presets.
+7. [In the laboratory](10-laboratory.md): an engine that runs by itself, access over the network, security.
+8. [When it does not work](11-troubleshooting.md), and what was tried on real hardware.
 
 Every node is described in the [node reference](../nodes.md). In the editor, select a node and press `F1` for an example of it.
 

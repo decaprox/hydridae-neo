@@ -1,0 +1,112 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "> example",
+    "description": "An alarm level: the lamp is on while the signal is above 0.5.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### >\nAn alarm level: the lamp is on while the signal is above 0.5."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        0.5
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 30
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "chart",
+      "attrs": {
+        "label": "signal",
+        "max": 1,
+        "min": -1,
+        "span": 6
+      },
+      "pos": [
+        380.0,
+        144.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": ">",
+      "args": [
+        0.5
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "led",
+      "attrs": {
+        "label": "high"
+      },
+      "pos": [
+        40.0,
+        264.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "wave.slice example",
+    "description": "Cuts a piece by time, in seconds from the start.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### wave.slice\nCuts a piece by time, in seconds from the start."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "autostart": true,
+        "block": 200,
+        "rate": 200
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "plot",
+      "attrs": {
+        "label": "one second"
+      },
+      "pos": [
+        380.0,
+        144.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "wave.slice",
+      "args": [
+        0.25,
+        0.75
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "plot",
+      "attrs": {
+        "label": "from 0.25 to 0.75 s"
+      },
+      "pos": [
+        380.0,
+        312.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

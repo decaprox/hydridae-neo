@@ -1,0 +1,111 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "array.slice example",
+    "description": "A part of an array by the numbers of its samples. Here the first 50 of 200, a quarter of a second.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### array.slice\nA part of an array by the numbers of its samples. Here the first 50 of 200, a quarter of a second."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "autostart": true,
+        "block": 200,
+        "rate": 200
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "plot",
+      "attrs": {
+        "label": "200 samples"
+      },
+      "pos": [
+        380.0,
+        162.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "array.slice",
+      "args": [
+        0,
+        50
+      ],
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "plot",
+      "attrs": {
+        "label": "the first 50"
+      },
+      "pos": [
+        380.0,
+        330.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

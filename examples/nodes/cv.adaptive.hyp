@@ -1,0 +1,138 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.adaptive example",
+    "description": "A threshold for uneven light: every pixel is compared with its surroundings, not with one level.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### cv.adaptive\nA threshold for uneven light: every pixel is compared with its surroundings, not with one level."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "camera",
+      "attrs": {
+        "fps": 10,
+        "height": 240,
+        "pattern": "gradient",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "cv.text",
+      "args": [
+        "HYDRIDAE"
+      ],
+      "attrs": {
+        "color": "red",
+        "scale": 1.5,
+        "x": 30,
+        "y": 130
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "video",
+      "attrs": {
+        "label": "before"
+      },
+      "pos": [
+        40.0,
+        402.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "cv.adaptive",
+      "args": [
+        31,
+        5
+      ],
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "video",
+      "attrs": {
+        "label": "after"
+      },
+      "pos": [
+        363.0,
+        402.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

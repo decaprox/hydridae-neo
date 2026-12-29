@@ -1,0 +1,82 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "list.range example",
+    "description": "Makes a list of numbers: 5 of them, from 0, by 0.25. The points of a sweep, for instance.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### list.range\nMakes a list of numbers: 5 of them, from 0, by 0.25. The points of a sweep, for instance.\n\nIn the log:\n- `points: 0.0 0.25 0.5 0.75 1.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "list.range",
+      "args": [
+        5,
+        0,
+        0.25
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "points"
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

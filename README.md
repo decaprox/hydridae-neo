@@ -48,7 +48,7 @@ build/release/bin/hy-editor 127.0.0.1:7477
 ## Documentation
 
 - **[User guide](docs/guide/README.md)**: the first 15 minutes, how a patch thinks, tutorials, recipes
-- [Node reference](docs/nodes.md); in the editor `F1` shows an example of the selected node
+- **[Nodes](docs/guide/nodes/README.md)**: a page with a picture and an example for each of the 212 nodes; in the editor `F1` opens the example of the selected node ([the bare list](docs/nodes.md))
 - [How it works inside](docs/internals/README.md), [design decisions](docs/adr), [what is not done](docs/TODO.md)
 
 ## Changing it

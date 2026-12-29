@@ -1,0 +1,92 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "lab.sine example",
+    "description": "A node written in Python, in libs/lab.py: a sine at the moment of every bang.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### lab.sine\nA node written in Python, in `libs/lab.py`: a sine at the moment of every bang."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "metro",
+      "args": [
+        50
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "lab.sine",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "amp": 2
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "chart",
+      "attrs": {
+        "label": "sine from Python",
+        "max": 2.2,
+        "min": -2.2,
+        "span": 4
+      },
+      "pos": [
+        40.0,
+        282.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

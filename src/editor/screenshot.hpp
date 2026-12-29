@@ -18,9 +18,16 @@ struct ScreenshotOptions
     QCommandLineOption delay;  // ms
     QCommandLineOption size;   // WxH of the window
     QCommandLineOption select; // the id of a node to select
+    QCommandLineOption
+        press; // NODE:INLET,… get `true` at the start: a button pressed for the picture
+
+    QCommandLineOption plain; // leave out the status and error lines under the boxes
 
     ScreenshotOptions();
-    QList<QCommandLineOption> all() const { return {file, what, delay, size, select}; }
+    QList<QCommandLineOption> all() const
+    {
+        return {file, what, delay, size, select, press, plain};
+    }
     void start(QApplication &app, editor_widgets::MainWindow &window,
                const QCommandLineParser &parser) const;
 };

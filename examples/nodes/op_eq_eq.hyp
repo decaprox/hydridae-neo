@@ -1,0 +1,123 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "== example",
+    "description": "True when both numbers are equal.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          184
+        ],
+        "text": "### ==\nTrue when both numbers are equal.\n\nIn the log:\n- `is 3: false`\n- `is 3: true`\n- `is 3: false`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        234.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        2,
+        3,
+        4
+      ],
+      "pos": [
+        40.0,
+        294.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "iter",
+      "pos": [
+        40.0,
+        354.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "==",
+      "args": [
+        3
+      ],
+      "pos": [
+        40.0,
+        414.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "is 3"
+      ],
+      "pos": [
+        40.0,
+        474.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

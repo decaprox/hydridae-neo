@@ -1,0 +1,120 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "button example",
+    "description": "Press it and a bang goes out. A bang on its inlet presses it too, so it also shows that something happened.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### button\nPress it and a bang goes out. A bang on its inlet presses it too, so it also shows that something happened."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "button",
+      "attrs": {
+        "label": "measure"
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "metro",
+      "args": [
+        700
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        210.0,
+        162.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "counter",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "button",
+      "attrs": {
+        "label": "tick"
+      },
+      "pos": [
+        210.0,
+        222.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "display",
+      "attrs": {
+        "decimals": 0,
+        "label": "measured"
+      },
+      "pos": [
+        40.0,
+        282.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

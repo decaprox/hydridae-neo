@@ -1,0 +1,87 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "ble.scan example",
+    "description": "The Bluetooth devices around, for five seconds.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### ble.scan\nThe Bluetooth devices around, for five seconds."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "button",
+      "attrs": {
+        "label": "look"
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "ble.scan",
+      "args": [
+        5
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "attrs": {
+        "label": "devices",
+        "size": [
+          260,
+          90
+        ]
+      },
+      "pos": [
+        40.0,
+        264.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

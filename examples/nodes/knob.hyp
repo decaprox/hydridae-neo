@@ -1,0 +1,134 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "knob example",
+    "description": "A knob: drag it up and down. Good for values you turn to while you look at something else.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### knob\nA knob: drag it up and down. Good for values you turn to while you look at something else."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        3.3
+      ],
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "knob",
+      "attrs": {
+        "label": "frequency",
+        "max": 10,
+        "min": 0,
+        "unit": "Hz"
+      },
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "gen.sin",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 100
+      },
+      "pos": [
+        210.0,
+        342.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "chart",
+      "attrs": {
+        "label": "output",
+        "max": 1,
+        "min": -1,
+        "span": 2
+      },
+      "pos": [
+        210.0,
+        402.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

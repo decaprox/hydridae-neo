@@ -1,0 +1,62 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "gpio.out example",
+    "description": "A pin of a Raspberry Pi as an output.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### gpio.out\nA pin of a Raspberry Pi as an output."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "toggle",
+      "attrs": {
+        "label": "relay"
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gpio.out",
+      "args": [
+        "gpiochip0",
+        27
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

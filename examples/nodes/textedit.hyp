@@ -1,0 +1,136 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "textedit example",
+    "description": "A line to type into. The text goes out on Enter.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          148
+        ],
+        "text": "### textedit\nA line to type into. The text goes out on Enter.\n\nIn the log:\n- `name: \"sample-7\"`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        198.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        258.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        "sample-7"
+      ],
+      "pos": [
+        210.0,
+        312.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "textedit",
+      "attrs": {
+        "label": "name of the sample"
+      },
+      "pos": [
+        40.0,
+        378.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "name"
+      ],
+      "pos": [
+        40.0,
+        438.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

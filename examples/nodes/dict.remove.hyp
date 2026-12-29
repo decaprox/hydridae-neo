@@ -1,0 +1,128 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "dict.remove example",
+    "description": "The dict without one key.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          148
+        ],
+        "text": "### dict.remove\nThe dict without one key.\n\nIn the log:\n- `dict: {volts: 1.5}`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        198.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        258.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "dict",
+      "args": [
+        "volts",
+        1.5,
+        "amps",
+        0.2
+      ],
+      "pos": [
+        40.0,
+        318.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "dict.remove",
+      "args": [
+        "amps"
+      ],
+      "pos": [
+        40.0,
+        378.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "dict"
+      ],
+      "pos": [
+        40.0,
+        438.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

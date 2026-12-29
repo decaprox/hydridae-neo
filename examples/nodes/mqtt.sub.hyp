@@ -1,0 +1,110 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "mqtt.sub example",
+    "description": "Everything published under lab/: the # stands for any topic below. The topic says what it is.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### mqtt.sub\nEverything published under `lab/`: the `#` stands for any topic below. The topic says what it is."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "mqtt.sub",
+      "args": [
+        "lab/#"
+      ],
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "display",
+      "attrs": {
+        "decimals": 1,
+        "label": "value"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "display",
+      "attrs": {
+        "label": "topic",
+        "size": [
+          210,
+          34
+        ]
+      },
+      "pos": [
+        244.0,
+        222.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "display",
+      "attrs": {
+        "label": "status"
+      },
+      "pos": [
+        472.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        2
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

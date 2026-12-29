@@ -1,0 +1,87 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "video example",
+    "description": "Shows a picture or a camera. Drag a rectangle on it: its place goes out, for cv.crop or cv.stats.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### video\nShows a picture or a camera. Drag a rectangle on it: its place goes out, for `cv.crop` or `cv.stats`."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "camera",
+      "attrs": {
+        "fps": 15,
+        "height": 240,
+        "pattern": "smpte",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "video",
+      "attrs": {
+        "label": "camera"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "display",
+      "attrs": {
+        "label": "dragged x y w h"
+      },
+      "pos": [
+        380.0,
+        282.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

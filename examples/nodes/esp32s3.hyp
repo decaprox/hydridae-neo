@@ -1,0 +1,116 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "esp32s3 example",
+    "description": "The same for an ESP32-S3: a dimmed LED is an inlet, an analog input is an outlet. It connects by its own USB port.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### esp32s3\nThe same for an ESP32-S3: a dimmed LED is an inlet, an analog input is an outlet. It connects by its own USB port."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "slider",
+      "args": [
+        0.3
+      ],
+      "attrs": {
+        "label": "LED brightness"
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "esp32s3",
+      "args": [
+        "/dev/ttyACM0"
+      ],
+      "attrs": {
+        "code": "{\"module\":\"esp32-s3-devkitc-1\",\"pins\":[{\"gpio\":4,\"mode\":\"pwm\",\"name\":\"led\"},{\"gpio\":5,\"mode\":\"adc\",\"name\":\"pot\",\"units\":\"volts\",\"rate\":50}]}"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "chart",
+      "attrs": {
+        "label": "analog input",
+        "max": 3.3,
+        "min": 0,
+        "span": 10,
+        "unit": "V"
+      },
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "led",
+      "attrs": {
+        "color": "green",
+        "label": "link"
+      },
+      "pos": [
+        414.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

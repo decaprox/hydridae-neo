@@ -1,0 +1,106 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "table example",
+    "description": "A list as rows. Lists inside a list become columns.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### table\nA list as rows. Lists inside a list become columns."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "camera",
+      "attrs": {
+        "fps": 10,
+        "height": 240,
+        "pattern": "ball",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "cv.threshold",
+      "args": [
+        128
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "cv.contours",
+      "pos": [
+        40.0,
+        264.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "attrs": {
+        "label": "what was found"
+      },
+      "pos": [
+        40.0,
+        324.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

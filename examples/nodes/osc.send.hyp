@@ -1,0 +1,199 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "osc.send example",
+    "description": "Sends a number over the network to a program that knows OSC. The first word is the address.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### osc.send\nSends a number over the network to a program that knows OSC. The first word is the address."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "slider",
+      "args": [
+        0.7
+      ],
+      "attrs": {
+        "label": "level"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "loadbang",
+      "pos": [
+        278.0,
+        162.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "delay",
+      "args": [
+        500
+      ],
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "pack",
+      "args": [
+        "/level",
+        0
+      ],
+      "pos": [
+        40.0,
+        342.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "t",
+      "args": [
+        "b",
+        "f"
+      ],
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "osc.send",
+      "args": [
+        "127.0.0.1",
+        9001
+      ],
+      "pos": [
+        40.0,
+        402.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "osc.recv",
+      "args": [
+        9001
+      ],
+      "attrs": {
+        "bind": "127.0.0.1"
+      },
+      "pos": [
+        380.0,
+        222.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "display",
+      "attrs": {
+        "label": "the other side gets"
+      },
+      "pos": [
+        380.0,
+        282.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        1
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -67,7 +67,8 @@ make docs          # docs/nodes.md and examples/help/<node>.hyp
 ```
 
 - Check the generated help patch: `build/dev/bin/hyd check examples/help/<node>.hyp`. If the default inputs do not suit the node, see `src/engine/tests/docs_test.cpp` for how they are chosen.
-- For a node people will use often, write an example `examples/nodes/<node>.hyp` (`F1` in the editor shows it): a `note` with what it does and, under "In the log:", the lines it prints as "- `…`". `make guide-check` compares them.
+- The page of the user guide: write the text in `docs/node_texts/<category>.md` (the format is at the top of `docs/tools/build_nodes.py`; every attribute needs a line), then `make guide-node-shots NODES="<node>"`, look at the picture, and `make guide-nodes`. `hyd.guide` fails without them.
+- Write the example `examples/nodes/<node>.hyp` (`F1` in the editor shows it): a `note` with what it does and, under "In the log:", the lines it prints as "- `…`". `make guide-check` compares them.
 - Add the node to the map in 05 §2, and to 05 §4 whatever the reference does not say (order, limits, exact error texts). Then `make docs-index`.
 - `make fmt`, then `make check`.
 

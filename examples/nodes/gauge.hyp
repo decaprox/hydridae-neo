@@ -1,0 +1,71 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "gauge example",
+    "description": "A needle: you see from across the room whether it is where it should be.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### gauge\nA needle: you see from across the room whether it is where it should be."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        0.2
+      ],
+      "attrs": {
+        "amp": 2,
+        "autostart": true,
+        "offset": 5,
+        "rate": 20
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "attrs": {
+        "decimals": 2,
+        "label": "pressure",
+        "max": 10,
+        "min": 0,
+        "unit": "bar"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

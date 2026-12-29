@@ -20,7 +20,7 @@ OUT = DOCS / "INDEX.md"
 HEADER = TOOLS / "index_header.md"
 SUMMARIES = TOOLS / "index_summaries.tsv"
 
-SKIP_DIRS = {"tools"}  # tooling is not indexed
+SKIP_DIRS = {"tools", "node_texts"}  # tooling, and what the pages of the nodes are made of
 SKIP_FILES = {"CLAUDE.md"}
 SECTION_MIN_CHARS = 6000        # smaller files get a single line, no sections
 COMPACT_MIN_H3 = 60             # reference-style files: "name@line" lists
@@ -85,7 +85,7 @@ def collect_files():
     files = []
     for p in DOCS.rglob("*.md"):
         rel = p.relative_to(DOCS)
-        if p == OUT or rel.parts[0] in SKIP_DIRS:
+        if p == OUT or rel.parts[0] in SKIP_DIRS or (rel.parent.name == "nodes" and rel.name != "README.md"):
             continue
         if p.name.startswith(".#") or not p.is_file():
             continue  # an editor's lock file (Emacs: .#name.md, a dangling link)

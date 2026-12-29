@@ -1,0 +1,107 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "array.integ example",
+    "description": "The area under a curve so far, at every point. For a waveform the time counts, in seconds.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### array.integ\nThe area under a curve so far, at every point. For a waveform the time counts, in seconds."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "autostart": true,
+        "block": 200,
+        "rate": 200
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "plot",
+      "attrs": {
+        "label": "signal"
+      },
+      "pos": [
+        380.0,
+        162.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "array.integ",
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "plot",
+      "attrs": {
+        "label": "area so far"
+      },
+      "pos": [
+        380.0,
+        330.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

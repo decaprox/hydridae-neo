@@ -1,0 +1,126 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "lab.ema example",
+    "description": "A node written in Python and kept in libs/lab.py: a smoothing filter, like ema.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### lab.ema\nA node written in Python and kept in `libs/lab.py`: a smoothing filter, like `ema`."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "metro",
+      "args": [
+        50
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "random",
+      "args": [
+        0,
+        1
+      ],
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "lab.ema",
+      "args": [
+        0.1
+      ],
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "chart",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "label": "raw and smooth",
+        "max": 1,
+        "min": 0,
+        "span": 5
+      },
+      "pos": [
+        380.0,
+        162.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -59,6 +59,8 @@ ScreenshotOptions::ScreenshotOptions()
     , delay(hidden("shot-delay", "MS", "1500"))
     , size(hidden("shot-size", "WxH", "1200x900"))
     , select(hidden("shot-select", "ID"))
+    , press(hidden("shot-press", "NODE:INLET,…"))
+    , plain(hidden("shot-plain", ""))
 {}
 
 void ScreenshotOptions::start(QApplication &app, editor_widgets::MainWindow &window,
@@ -69,6 +71,8 @@ void ScreenshotOptions::start(QApplication &app, editor_widgets::MainWindow &win
         window.resize(wh[0].toInt(), wh[1].toInt());
     window.trigger(QStringLiteral("view.theme.Light"));
     const QString to = parser.value(file), kind = parser.value(what), id = parser.value(select);
+    const QStringList pressed = parser.value(press).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    const bool bare = parser.isSet(plain);
     const int wait = parser.value(delay).toInt();
     auto *t = new QTimer(&app);
     auto since = std::make_shared<QElapsedTimer>(); // the welcome
@@ -85,6 +89,11 @@ void ScreenshotOptions::start(QApplication &app, editor_widgets::MainWindow &win
             since->start();
             if (kind == QStringLiteral("panel"))
                 window.set_mode(editor_widgets::ModePill::Mode::Panel);
+            for (const QString &p : pressed)
+                window.session()->req(protocol::req::SendValue{
+                    PortRef{NodeId{p.section(QLatin1Char(':'), 0, 0).toUInt()},
+                            p.section(QLatin1Char(':'), 1, 1).toUShort()},
+                    Value::from(true)});
             if (!id.isEmpty())
                 window.editor()->select_only(NodeId{id.toUInt()});
             else if (kind == QStringLiteral("patch"))
@@ -94,6 +103,11 @@ void ScreenshotOptions::start(QApplication &app, editor_widgets::MainWindow &win
         if (since->elapsed() < wait)
             return;
         t->stop();
+        if (bare)
+            for (auto &n : window.session()->snapshot.nodes) {
+                n.status.reset();
+                n.error.reset();
+            }
         app.exit(picture(window, kind).save(to) ? 0 : 3);
     });
     t->start(20);

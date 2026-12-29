@@ -1,0 +1,161 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "dict.merge example",
+    "description": "Puts one dict over another. Where both have a key, the right one wins.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### dict.merge\nPuts one dict over another. Where both have a key, the right one wins.\n\nIn the log:\n- `dict: {amps: 0.9, mode: DC, volts: 1.5}`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "dict",
+      "args": [
+        "volts",
+        1.5,
+        "amps",
+        0.2
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "dict.merge",
+      "pos": [
+        40.0,
+        396.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "dict"
+      ],
+      "pos": [
+        40.0,
+        456.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "dict",
+      "args": [
+        "amps",
+        0.9,
+        "mode",
+        "DC"
+      ],
+      "pos": [
+        380.0,
+        336.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 0
+    }
+  ]
+}

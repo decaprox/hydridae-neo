@@ -1,0 +1,107 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "gen.square example",
+    "description": "High and low, half of the time each. @duty changes the share.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### gen.square\nHigh and low, half of the time each. `@duty` changes the share."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.square",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "autostart": true,
+        "duty": 0.25,
+        "rate": 50
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "chart",
+      "attrs": {
+        "label": "gen.square",
+        "max": 1.2,
+        "min": -1.2,
+        "span": 4
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "gen.square",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "autostart": true,
+        "block": 100,
+        "rate": 100
+      },
+      "pos": [
+        389.9,
+        162.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "plot",
+      "attrs": {
+        "label": "the same as a block"
+      },
+      "pos": [
+        380.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

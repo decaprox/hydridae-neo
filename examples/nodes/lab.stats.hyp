@@ -1,0 +1,146 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "lab.stats example",
+    "description": "A node written in Python, in libs/lab.py: the mean and the deviation of the last values.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          256
+        ],
+        "text": "### lab.stats\nA node written in Python, in `libs/lab.py`: the mean and the deviation of the last values.\n\nIn the log:\n- `deviation: 0.0`\n- `mean: 1.0`\n- `deviation: 0.5`\n- `mean: 1.5`\n- `deviation: 0.816496580927726`\n- `mean: 2.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        306.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "pos": [
+        40.0,
+        366.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "iter",
+      "pos": [
+        40.0,
+        426.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "lab.stats",
+      "args": [
+        4
+      ],
+      "pos": [
+        40.0,
+        486.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "mean"
+      ],
+      "pos": [
+        40.0,
+        546.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "deviation"
+      ],
+      "pos": [
+        210.0,
+        546.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        1
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

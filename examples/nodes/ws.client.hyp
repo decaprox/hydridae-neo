@@ -1,0 +1,128 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "ws.client example",
+    "description": "A connection both ways that stays open. What the other side sends comes out at once.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### ws.client\nA connection both ways that stays open. What the other side sends comes out at once."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "button",
+      "attrs": {
+        "label": "hello"
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        "hello"
+      ],
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "ws.client",
+      "args": [
+        "ws://127.0.0.1:8765/"
+      ],
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "textlog",
+      "attrs": {
+        "label": "received",
+        "lines": 4
+      },
+      "pos": [
+        40.0,
+        342.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "display",
+      "attrs": {
+        "label": "status"
+      },
+      "pos": [
+        346.0,
+        342.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

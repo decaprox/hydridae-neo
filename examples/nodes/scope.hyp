@@ -1,0 +1,99 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "scope example",
+    "description": "An oscilloscope: with @trigger the picture stands still. Two channels here.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### scope\nAn oscilloscope: with `@trigger` the picture stands still. Two channels here."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        5
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 1000
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gen.square",
+      "args": [
+        5
+      ],
+      "attrs": {
+        "amp": 0.5,
+        "autostart": true,
+        "rate": 1000
+      },
+      "pos": [
+        312.0,
+        162.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "scope",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "label": "two channels",
+        "max": 1.2,
+        "min": -1.2,
+        "samples": 500,
+        "trigger": 0
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        1
+      ],
+      "order": 0
+    }
+  ]
+}

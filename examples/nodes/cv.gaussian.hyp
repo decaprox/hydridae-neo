@@ -1,0 +1,109 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.gaussian example",
+    "description": "A softer blur: near neighbours count more than far ones.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### cv.gaussian\nA softer blur: near neighbours count more than far ones."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "camera",
+      "attrs": {
+        "fps": 10,
+        "height": 240,
+        "pattern": "checkers-8",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "video",
+      "attrs": {
+        "label": "before"
+      },
+      "pos": [
+        40.0,
+        324.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "cv.gaussian",
+      "args": [
+        25
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "video",
+      "attrs": {
+        "label": "after"
+      },
+      "pos": [
+        363.0,
+        324.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

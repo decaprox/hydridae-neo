@@ -1,0 +1,130 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.diff example",
+    "description": "What has changed since the last frame, and how much: the simplest motion detector.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### cv.diff\nWhat has changed since the last frame, and how much: the simplest motion detector."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "camera",
+      "attrs": {
+        "fps": 10,
+        "height": 240,
+        "pattern": "ball",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "video",
+      "attrs": {
+        "label": "before"
+      },
+      "pos": [
+        40.0,
+        342.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "cv.diff",
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "video",
+      "attrs": {
+        "label": "after"
+      },
+      "pos": [
+        363.0,
+        342.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "chart",
+      "attrs": {
+        "label": "how much moves",
+        "min": 0,
+        "span": 6
+      },
+      "pos": [
+        677.0,
+        342.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

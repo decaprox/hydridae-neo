@@ -1,0 +1,127 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "sigrok.capture example",
+    "description": "Records 200 samples of four channels when you press the button. The demo device needs no hardware.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### sigrok.capture\nRecords 200 samples of four channels when you press the button. The `demo` device needs no hardware."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "button",
+      "attrs": {
+        "label": "capture"
+      },
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "sigrok.capture",
+      "attrs": {
+        "channels": "D0,D1,D2,D3",
+        "driver": "demo",
+        "samplerate": "1m",
+        "samples": 200
+      },
+      "pos": [
+        40.0,
+        270.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "logic",
+      "attrs": {
+        "label": "capture"
+      },
+      "pos": [
+        40.0,
+        330.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "display",
+      "attrs": {
+        "label": "status"
+      },
+      "pos": [
+        686.0,
+        330.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        2
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

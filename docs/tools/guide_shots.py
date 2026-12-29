@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Makes the pictures of the user guide (docs/guide/images/) with the real engine and editor.
+"""Makes the pictures of the user guide with the real engine and editor.
 
 Usage: guide_shots.py [BIN_DIR] [NAME…]      (default build/release/bin, all pictures)
+       guide_shots.py [BIN_DIR] nodes [TYPE…]   the pictures of the node reference (all types)
 
-Each picture has its own `hyd serve` on a free port, with a session and settings of its own, so
-nothing of the user's is read or written. Without a screen: the offscreen platform of Qt.
+Every picture is made in a sandbox (bubblewrap, `bwrap`): no network but its own loopback, no
+devices, no Bluetooth, nothing written outside a temporary folder. So a patch that opens a port or
+drives a pin cannot reach real hardware, and pretend instruments may use the usual ports. The
+session and settings are its own. Without a screen: the offscreen platform of Qt.
 """
 import json
 import os
@@ -47,82 +50,155 @@ SHOTS = {
 }
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+IMAGES = ROOT / "docs/guide/images"
+NODES = ROOT / "examples/nodes"
+NODE_IMAGES = ROOT / "docs/guide/nodes/images"
+SIMS = ROOT / "docs/tools/pretend_devices.py"
+# what somebody has pressed before the picture is taken: labels of buttons and switches
+PRESSED = {"start", "heat", "record", "relay", "read", "look", "ask", "save", "play", "hello", "measure"}
+PORT = 7477
+# there is no such device in the sandbox: without the message that says so (the page says it)
+UNPLUGGED = {"blackpill", "ble.scan", "esp32", "esp32s3", "gpio.in", "gpio.lines", "gpio.out", "mdns.advertise",
+             "mdns.browse", "midi.ports", "midiin", "midiout", "ow18b", "pico2"}
 
 
-def prepared(name, tmp):
-    """The patch as the picture needs it: the sweep starts by itself against the pretend supply."""
-    patch = ROOT / SHOTS[name][0]
-    doc, extra = json.loads(patch.read_text()), None
-    if "sweep" in name:
-        port = free_port()
-        extra = subprocess.Popen([sys.executable, "-I", ROOT / G / "sim/scpi_diode.py", str(port)],
-                                 stdout=subprocess.PIPE)
-        extra.stdout.readline()
-        start = next(n["id"] for n in doc["nodes"] if n["type"] == "button")
-        next(n for n in doc["nodes"] if n["type"] == "scpi")["args"] = [f"tcp:127.0.0.1:{port}"]
-        doc["nodes"].append({"id": 999, "type": "loadbang", "pos": [150.0, 130.0]})
-        doc["connections"].append({"from": [999, 0], "to": [start, 0], "order": 0})
-    if "logger" in name:  # it records
-        next(n for n in doc["nodes"] if n["type"] == "valve")["args"] = [1]
-    if name in ("heater-panel", "steps-panel"):  # somebody has turned it on
-        label = "heat" if "heater" in name else "start"
-        node = next(n["id"] for n in doc["nodes"] if n.get("attrs", {}).get("label") == label)
-        doc["nodes"].append({"id": 999, "type": "loadbang", "pos": [150.0, 130.0]})
-        doc["connections"].append({"from": [999, 0], "to": [node, 0], "order": 0})
+def annotate(doc, patch, bins):
+    """Node pictures: without the note that repeats the page; `print` shows what it has logged."""
+    if patch.stem != "note":
+        gone = next(n["id"] for n in doc["nodes"] if n["type"] == "note")
+        doc["nodes"] = [n for n in doc["nodes"] if n["id"] != gone]
+    prints = [n for n in doc["nodes"] if n["type"] == "print"]
+    if not prints:
+        return
+    out = subprocess.run([bins / "hyd", "trace", patch, "--until", "1000", "--wall-base", "0", "--lib",
+                          ROOT / "libs", "--lib", ROOT / "examples/libs"], capture_output=True, text=True)
+    rows = [r.split("\t", 3) for r in out.stdout.splitlines() if "\tlog\t" in r]
+    for n in prints:
+        prefix = str(n.get("args", ["print"])[0]) + ": "
+        said = [r[3].removeprefix(prefix) for r in rows if r[2] == f"#{n['id']}"]
+        if len(said) > 6:
+            said = said[:5] + ["…"]
+        said = [t if len(t) <= 40 else t[:39] + "…" for t in said]
+        if said:
+            doc["nodes"].append({
+                "id": 1000 + n["id"], "type": "note", "pos": [n["pos"][0], n["pos"][1] + 22.0],
+                "attrs": {"text": "\n".join("`" + t + "`" for t in said), "tone": "weak",
+                          "size": [max(80, 9 * max(map(len, said)) + 40), 18 * len(said) + 28]}})
+
+
+def delay_of(doc):
+    types = {n["type"] for n in doc["nodes"]}
+    if "pid" in types:
+        return 14000
+    if types & {"chart", "histogram", "xy", "textlog"}:
+        return 6000
+    if any(t.startswith(("cv.", "http.", "mqtt.", "image.", "sigrok.")) or t in ("camera", "video") for t in types):
+        return 4000
+    return 2000
+
+
+def pressed(doc):
+    out = []
+    for n in doc["nodes"]:
+        if n["type"] in ("button", "toggle", "valve") and n.get("attrs", {}).get("label") in PRESSED:
+            out.append(f"{n['id']}:{1 if n['type'] == 'valve' else 0}")
+    return ",".join(out)
+
+
+def wait_port(port):
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.2).close()
+            return
+        except OSError:
+            time.sleep(0.05)
+
+
+def shoot(kind, name, bins, tmp):
+    """Inside the sandbox: one picture, tmp/shot.png."""
+    what, size, delay, select = "patch", "1400x1100", 0, ""
+    if kind == "nodes":
+        patch = NODES / f"{name}.hyp"
+    else:
+        file, what, size, delay, select = SHOTS[name]
+        patch = ROOT / file
+    doc = json.loads(patch.read_text())
+    if kind == "nodes":
+        annotate(doc, patch, bins)
+        delay = delay_of(doc)
     if name == "editor":  # clear of the palette
         for n in doc["nodes"]:
             n["pos"][0] += 200.0
-    out = Path(tmp) / patch.name
-    out.write_text(json.dumps(doc))
-    return out, extra
+    press = "" if name in ("heater", "steps") else pressed(doc)
+    (tmp / "patch.hyp").write_text(json.dumps(doc))
+    (tmp / "readings.csv").write_text("time,volts\n" + "".join(
+        f"{i / 10},{1.5 + 0.4 * (i % 20 < 10) + 0.01 * (i * 7 % 13)}\n" for i in range(60)))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HYD", "WAYLAND", "DISPLAY", "DBUS"))}
+    env |= {"XDG_CONFIG_HOME": str(tmp), "XDG_STATE_HOME": str(tmp), "QT_QPA_PLATFORM": "offscreen",
+            "QT_SCALE_FACTOR": "2", "LC_ALL": "C.UTF-8", "USER": "guide"}
+    sims = subprocess.Popen([sys.executable, SIMS], stdout=subprocess.PIPE)
+    sims.stdout.readline()  # they listen
+    libs = [a for d in ("libs", "examples/libs", "examples/guide/libs") for a in ("--lib", ROOT / d)]
+    engine = subprocess.Popen([bins / "hyd", *libs, "serve", "patch.hyp", "--fresh", "--root", tmp,
+                               "--listen", f"127.0.0.1:{PORT}"], cwd=tmp, env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_port(PORT)
+        cmd = [bins / "hy-editor", f"127.0.0.1:{PORT}", "--screenshot", tmp / "shot.png", "--shot", what,
+               "--shot-size", size, "--shot-delay", str(delay)]
+        cmd += ["--shot-select", select] if select else []
+        cmd += ["--shot-press", press] if press else []
+        cmd += ["--shot-plain"] if name in UNPLUGGED and kind == "nodes" else []
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
+        if r.returncode:
+            print(r.stderr[-300:], file=sys.stderr)
+        return r.returncode
+    finally:
+        for p in (engine, sims):
+            p.terminate()
+            p.wait()
 
 
-def shoot(name, bins):
-    _, what, size, delay, select = SHOTS[name]
+def boxed(kind, name, bins):
     with tempfile.TemporaryDirectory() as tmp:
-        patch, extra = prepared(name, tmp)
-        port = free_port()
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("HYD", "WAYLAND", "DISPLAY"))}
-        env |= {"XDG_CONFIG_HOME": tmp, "XDG_STATE_HOME": tmp, "QT_QPA_PLATFORM": "offscreen",
-                "QT_SCALE_FACTOR": "2", "LC_ALL": "C.UTF-8", "USER": "guide"}
-        engine = subprocess.Popen([bins / "hyd", "--lib", ROOT / G / "libs", "serve", patch, "--fresh", "--root", tmp, "--listen",
-                                   f"127.0.0.1:{port}"], cwd=tmp, env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            for _ in range(100):
-                try:
-                    socket.create_connection(("127.0.0.1", port), 0.2).close()
-                    break
-                except OSError:
-                    time.sleep(0.1)
-            out = Path(tmp) / "shot.png"
-            cmd = [bins / "hy-editor", f"127.0.0.1:{port}", "--screenshot", out, "--shot", what,
-                   "--shot-size", size, "--shot-delay", str(delay)]
-            if select:
-                cmd += ["--shot-select", select]
-            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
-            if r.returncode or not out.exists():
-                return f"{name}: the editor left with {r.returncode}: {r.stderr[-300:]}"
-            shutil.copyfile(out, ROOT / "docs/guide/images" / f"{name}.png")
-        finally:
-            for p in (engine, extra):
-                if p:
-                    p.terminate()
-                    p.wait()
+        r = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run",
+                            "--tmpfs", "/tmp", "--bind", tmp, "/tmp/shot", "--unshare-net", "--unshare-pid",
+                            "--die-with-parent", sys.executable, __file__, "--inside", kind, name, bins],
+                           capture_output=True, text=True, timeout=120)
+        shot = Path(tmp) / "shot.png"
+        if r.returncode or not shot.exists():
+            return f"{name}: {r.returncode}: {r.stderr[-300:]}"
+        out = (NODE_IMAGES if kind == "nodes" else IMAGES) / f"{name}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        save(shot, out)
     return None
+
+
+def save(shot, out):
+    """With a palette the pictures take a quarter of the space."""
+    try:
+        from PIL import Image
+    except ImportError:
+        shutil.copyfile(shot, out)
+        return
+    with Image.open(shot) as im:
+        im.convert("RGB").quantize(256, dither=Image.Dither.NONE).save(out, optimize=True)
 
 
 def main():
     args = sys.argv[1:]
-    bins = Path(args.pop(0) if args and "/" in args[0] else ROOT / "build/release/bin").resolve()
-    (ROOT / "docs/guide/images").mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(4) as pool:
-        failed = [e for e in pool.map(lambda n: shoot(n, bins), args or SHOTS) if e]
-    print("\n".join(failed) or f"{len(args or SHOTS)} pictures")
+    if args[:1] == ["--inside"]:
+        return shoot(args[1], args[2], Path(args[3]), Path("/tmp/shot"))
+    if not shutil.which("bwrap"):
+        sys.exit("guide_shots.py needs bubblewrap: apt install bubblewrap")
+    bins = Path(args.pop(0) if args and "/" in args[0] and args[0] != "/" else ROOT / "build/release/bin").resolve()
+    kind = "guide"
+    if args[:1] == ["nodes"]:
+        kind, args = "nodes", args[1:]
+    names = args or (sorted(p.stem for p in NODES.glob("*.hyp")) if kind == "nodes" else list(SHOTS))
+    with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+        failed = [e for e in pool.map(lambda n: boxed(kind, n, bins), names) if e]
+    print("\n".join(failed + [f"{len(names) - len(failed)} pictures"]))
     return bool(failed)
 
 

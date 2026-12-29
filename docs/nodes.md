@@ -4,6 +4,8 @@
 
 Inlets are *hot* (a value fires the node) or *cold* (the value is only stored), see [How a patch thinks](guide/02-how-a-patch-thinks.md). Outlets fire right to left. Arguments in `[brackets]` are optional, in `<angles>` required; `@name value` sets an attribute.
 
+This is the bare list, made from the code. With pictures, examples and advice: [Nodes](guide/nodes/README.md).
+
 ## Categories
 
 - [array](#array) (14)

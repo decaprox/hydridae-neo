@@ -1,0 +1,154 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "csv.read example",
+    "description": "Reads a table from a file. As a dict, every column is an array under its name. The path is from the folder of the engine.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### csv.read\nReads a table from a file. As a dict, every column is an array under its name. The path is from the folder of the engine."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "button",
+      "attrs": {
+        "label": "read"
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "csv.read",
+      "args": [
+        "readings.csv"
+      ],
+      "attrs": {
+        "as": "dict"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "t",
+      "args": [
+        "a",
+        "a"
+      ],
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "get",
+      "args": [
+        "volts"
+      ],
+      "pos": [
+        40.0,
+        342.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "plot",
+      "attrs": {
+        "label": "volts"
+      },
+      "pos": [
+        40.0,
+        402.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "textlog",
+      "attrs": {
+        "label": "what came",
+        "lines": 3
+      },
+      "pos": [
+        380.0,
+        342.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

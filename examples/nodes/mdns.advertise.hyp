@@ -1,0 +1,75 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "mdns.advertise example",
+    "description": "Tells the network that this engine listens for OSC on port 9000, so that a board can find it by name.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### mdns.advertise\nTells the network that this engine listens for OSC on port 9000, so that a board can find it by name."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "mdns.advertise",
+      "args": [
+        "_osc._udp",
+        "bench-engine",
+        9000,
+        "room=12"
+      ],
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "osc.recv",
+      "args": [
+        9000
+      ],
+      "pos": [
+        40.0,
+        222.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "display",
+      "attrs": {
+        "label": "received"
+      },
+      "pos": [
+        40.0,
+        282.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

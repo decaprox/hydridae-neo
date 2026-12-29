@@ -1,0 +1,66 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "gpio.in example",
+    "description": "A pin of a Raspberry Pi as an input: true and false, at once when it changes. A button to ground needs the pull-up.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### gpio.in\nA pin of a Raspberry Pi as an input: true and false, at once when it changes. A button to ground needs the pull-up."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gpio.in",
+      "args": [
+        "gpiochip0",
+        17
+      ],
+      "attrs": {
+        "bias": "pull-up",
+        "debounce": 5
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "led",
+      "attrs": {
+        "label": "pin 17"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

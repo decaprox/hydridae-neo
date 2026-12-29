@@ -41,4 +41,4 @@ ctest --preset dev -R 'esp32|firmware|io_<x>|hyd' 2>&1 | tail -20
 make docs
 ```
 
-Describe it in 07 §4 (add "Not tried on hardware" when that is so) and add a line to `docs/internals/09-changes.md`. Then `make docs-index`, `make fmt`, `make check`, and `ctest --preset tsan` when there are threads.
+Write the page of the node for the user guide (text, example, picture: skill `add-node`, §4). Describe it in 07 §4 (add "Not tried on hardware" when that is so) and add a line to `docs/internals/09-changes.md`. Then `make docs-index`, `make fmt`, `make check`, and `ctest --preset tsan` when there are threads.

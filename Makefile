@@ -56,11 +56,16 @@ docs-index-check:
 	python3 -I docs/tools/gen_index.py --check
 
 # The user guide: its check against the program, its pictures, its web site (build/site).
-.PHONY: guide-check guide-shots site
+.PHONY: guide-check guide-shots guide-nodes guide-node-shots site
 guide-check:
 	python3 -I docs/tools/check_guide.py $(HYD)
 guide-shots:
 	python3 docs/tools/guide_shots.py
+# The pages of the nodes (docs/node_texts → docs/guide/nodes) and their pictures (NODES="a b": only these).
+guide-nodes:
+	python3 docs/tools/build_nodes.py
+guide-node-shots:
+	python3 docs/tools/guide_shots.py nodes $(NODES)
 site:
 	python3 docs/tools/build_site.py
 

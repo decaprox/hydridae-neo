@@ -1,0 +1,170 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "wave.concat example",
+    "description": "Puts one waveform after another.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### wave.concat\nPuts one waveform after another."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "metro",
+      "args": [
+        1000
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "gen.sin",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "block": 100,
+        "rate": 100
+      },
+      "pos": [
+        40.0,
+        264.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "gen.square",
+      "args": [
+        4
+      ],
+      "attrs": {
+        "amp": 0.5,
+        "block": 100,
+        "rate": 100
+      },
+      "pos": [
+        295.0,
+        264.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "wave.concat",
+      "pos": [
+        40.0,
+        324.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "plot",
+      "attrs": {
+        "label": "one after the other"
+      },
+      "pos": [
+        40.0,
+        384.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

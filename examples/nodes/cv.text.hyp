@@ -1,0 +1,115 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "cv.text example",
+    "description": "Writes on a picture: a name or a value that is saved with it.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### cv.text\nWrites on a picture: a name or a value that is saved with it."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "camera",
+      "attrs": {
+        "fps": 10,
+        "height": 240,
+        "pattern": "smpte",
+        "source": "test",
+        "width": 320
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "video",
+      "attrs": {
+        "label": "before"
+      },
+      "pos": [
+        40.0,
+        324.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "cv.text",
+      "args": [
+        "sample 7"
+      ],
+      "attrs": {
+        "color": "yellow",
+        "scale": 1.5,
+        "x": 60,
+        "y": 130
+      },
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "video",
+      "attrs": {
+        "label": "after"
+      },
+      "pos": [
+        363.0,
+        324.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "array.get example",
+    "description": "One sample by its number. -1 is the last one.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          148
+        ],
+        "text": "### array.get\nOne sample by its number. -1 is the last one.\n\nIn the log:\n- `last: 16.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        198.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        1,
+        4,
+        9,
+        16
+      ],
+      "pos": [
+        40.0,
+        258.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "array.get",
+      "args": [
+        -1
+      ],
+      "pos": [
+        40.0,
+        318.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "last"
+      ],
+      "pos": [
+        40.0,
+        378.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

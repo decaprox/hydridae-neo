@@ -10,6 +10,7 @@ internals/07-python-plugins-devices.md	Python, plugins (C ABI), devices, cameras
 internals/08-testing-conformance.md	Tests, hyd trace and golden traces, performance, when a change is done
 internals/09-changes.md	Register of decisions X-nn
 guide/README.md	The user guide: contents
+guide/nodes/README.md	User guide: all nodes by category and by task; a page for each beside it
 guide/01-first-steps.md	User guide: start, first patch, panel
 guide/02-how-a-patch-thinks.md	User guide: hot and cold inlets, order, messages, time, loops
 nodes.md	Reference of all nodes (generated; do not read whole)

@@ -1,0 +1,112 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "ring example",
+    "description": "The last N numbers, whenever you ask. Here a picture of the last 100 is drawn twice a second.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### ring\nThe last N numbers, whenever you ask. Here a picture of the last 100 is drawn twice a second."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.tri",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 50
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "ring",
+      "args": [
+        100
+      ],
+      "pos": [
+        40.0,
+        282.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "metro",
+      "args": [
+        500
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        287.7,
+        162.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "plot",
+      "attrs": {
+        "label": "the last 100"
+      },
+      "pos": [
+        40.0,
+        342.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}
