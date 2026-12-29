@@ -1,0 +1,278 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "02 order",
+    "description": "The same square twice: without a trigger it is wrong",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "loadbang",
+      "pos": [
+        160.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        160.0,
+        80.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        6
+      ],
+      "pos": [
+        160.0,
+        130.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        5
+      ],
+      "pos": [
+        260.0,
+        130.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "*",
+      "pos": [
+        40.0,
+        220.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "wrong"
+      ],
+      "pos": [
+        40.0,
+        270.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "t",
+      "args": [
+        "f",
+        "f"
+      ],
+      "pos": [
+        260.0,
+        220.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "*",
+      "pos": [
+        260.0,
+        270.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "print",
+      "args": [
+        "right"
+      ],
+      "pos": [
+        260.0,
+        320.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "note",
+      "attrs": {
+        "size": [
+          200,
+          140
+        ],
+        "text": "### Two wires from one outlet\nThe left inlet got the number first and multiplied by the **old** right one."
+      },
+      "pos": [
+        40.0,
+        320.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "note",
+      "attrs": {
+        "size": [
+          220,
+          110
+        ],
+        "text": "### A trigger\nThe cold inlet first, then the hot one. You can see it."
+      },
+      "pos": [
+        260.0,
+        370.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 2
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 2
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        1
+      ],
+      "to": [
+        8,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

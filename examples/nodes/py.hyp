@@ -1,0 +1,108 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "py example",
+    "description": "Your own node: the parameters of fire are the inlets, the returned value goes out. The code is in the inspector; a middle click opens it large.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          184
+        ],
+        "text": "### py\nYour own node: the parameters of `fire` are the inlets, the returned value goes out. The code is in the inspector; a middle click opens it large.\n\nIn the log:\n- `kelvin: 298.15`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        234.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        25
+      ],
+      "pos": [
+        40.0,
+        294.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "py",
+      "args": [
+        "to_kelvin"
+      ],
+      "attrs": {
+        "code": [
+          "def fire(celsius):",
+          "    return celsius + 273.15"
+        ]
+      },
+      "pos": [
+        40.0,
+        354.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "kelvin"
+      ],
+      "pos": [
+        40.0,
+        414.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

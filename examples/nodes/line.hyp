@@ -1,0 +1,104 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "line example",
+    "description": "A smooth move instead of a jump: 10 500 goes to 10 in 500 ms, a step every 100 ms here.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          256
+        ],
+        "text": "### line\nA smooth move instead of a jump: `10 500` goes to 10 in 500 ms, a step every 100 ms here.\n\nIn the log:\n- `value: 0.0`\n- `value: 2.0`\n- `value: 4.0`\n- `value: 6.0`\n- `value: 8.0`\n- `value: 10.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        306.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        10,
+        500
+      ],
+      "pos": [
+        40.0,
+        366.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "line",
+      "args": [
+        0,
+        100
+      ],
+      "pos": [
+        40.0,
+        426.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "value"
+      ],
+      "pos": [
+        40.0,
+        486.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

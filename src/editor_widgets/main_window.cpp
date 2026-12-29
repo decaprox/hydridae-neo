@@ -4,6 +4,7 @@
 #include "hy/editor_widgets/command_line.hpp"
 #include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/firmware_designer.hpp"
+#include "hy/editor_widgets/node_help.hpp"
 #include "hy/editor_widgets/python_lsp.hpp"
 #include "hy/editor_widgets/reference_window.hpp"
 
@@ -17,6 +18,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
@@ -35,6 +37,7 @@
 #include <QTime>
 #include <QToolButton>
 #include <QToolTip>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
@@ -1602,6 +1605,11 @@ void MainWindow::trigger(const QString &id)
             set_lock_key(d.key());
         return;
     }
+    if (id == QStringLiteral("help.guide")) {
+        QDesktopServices::openUrl(QUrl(QStringLiteral(
+            "https://github.com/decaprox/hydridae-neo/blob/main/docs/guide/README.md")));
+        return;
+    }
     if (id == QStringLiteral("help.shortcuts")) {
         QString text;
         for (const auto &[keys, what] : shortcut_list(settings_.lock_key))
@@ -1620,6 +1628,10 @@ void MainWindow::trigger(const QString &id)
     if (!editor_)
         return;
     Editor &e = *editor_;
+    if (id == QStringLiteral("help.node")) {
+        open_node_help();
+        return;
+    }
     if (id == QStringLiteral("file.open_reference")) {
         if (!session_->supports_panel_batch()) {
             session_->note("open for reference: this engine cannot send patch files", true);
@@ -1884,6 +1896,33 @@ void MainWindow::open_reference(const std::string &path, const std::string &json
                                   session_->node_types, std::move(hints), theme(), this);
     w->show();
     session_->note("open for reference: " + path);
+}
+
+void MainWindow::open_node_help()
+{
+    if (!editor_ || !session_ || editor_->selection.size() != 1)
+        return;
+    const protocol::NodeView *n = session_->snapshot.node(*editor_->selection.begin());
+    if (!n)
+        return;
+    const NodeDoc *doc = nullptr;
+    for (const NodeDoc &d : session_->node_types)
+        if (d.name == n->ty || std::ranges::contains(d.aliases, n->ty))
+            doc = &d;
+    auto patch = doc ? node_help(*doc) : std::nullopt;
+    if (!patch) {
+        session_->note("no help for `" + n->ty + "`", true);
+        return;
+    }
+    client::NodeHints hints;
+    hints.learn(session_->snapshot);
+    for (const std::string_view k : widget_order())
+        hints.widget_kinds.emplace(k);
+    auto *w = new ReferenceWindow(std::move(*patch), QString::fromStdString(doc->name),
+                                  session_->node_types, std::move(hints), theme(), this);
+    w->setWindowTitle(QStringLiteral("Help: %1 (an example to copy from)")
+                          .arg(QString::fromStdString(doc->name)));
+    w->show();
 }
 
 void MainWindow::poll()

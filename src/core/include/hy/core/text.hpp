@@ -43,6 +43,11 @@ std::expected<BoxText, TextError> parse_box(std::string_view text);
 /// Inverse of parse_box up to whitespace.
 std::string format_box(std::string_view ty, std::span<const Value> args, const Attrs &attrs);
 
+/// A name for a node type that is safe as a file name, different for every type: `array.fft`
+/// stays, `<=` becomes `op_lt_eq`, `lib/abs` becomes `lib__abs` (the files of examples/help/ and
+/// examples/nodes/).
+std::string node_file_name(std::string_view node);
+
 /// Symbol argument at `i`, if there is one.
 std::optional<Symbol> arg_symbol(std::span<const Value> args, std::size_t i);
 

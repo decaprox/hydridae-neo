@@ -1,0 +1,292 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "while example",
+    "description": "Repeats while the answer is true: here a number doubles until it is over 100.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          256
+        ],
+        "text": "### while\nRepeats while the answer is true: here a number doubles until it is over 100.\n\nIn the log:\n- `n: 6.0`\n- `n: 12.0`\n- `n: 24.0`\n- `n: 48.0`\n- `n: 96.0`\n- `n: 192.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        306.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "while",
+      "args": [
+        100
+      ],
+      "pos": [
+        40.0,
+        366.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "finished"
+      ],
+      "pos": [
+        380.0,
+        426.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "value",
+      "args": [
+        "n"
+      ],
+      "pos": [
+        40.0,
+        426.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "message",
+      "args": [
+        3
+      ],
+      "pos": [
+        380.0,
+        306.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "value",
+      "args": [
+        "n"
+      ],
+      "pos": [
+        380.0,
+        366.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "*",
+      "args": [
+        2
+      ],
+      "pos": [
+        40.0,
+        486.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "t",
+      "args": [
+        "f",
+        "f",
+        "f"
+      ],
+      "pos": [
+        40.0,
+        546.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "value",
+      "args": [
+        "n"
+      ],
+      "pos": [
+        210.0,
+        606.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "<",
+      "args": [
+        100
+      ],
+      "pos": [
+        40.0,
+        606.0
+      ]
+    },
+    {
+      "id": 12,
+      "type": "print",
+      "args": [
+        "n"
+      ],
+      "pos": [
+        380.0,
+        606.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        306.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        13,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        0
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        1
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        2
+      ],
+      "to": [
+        12,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        11,
+        0
+      ],
+      "to": [
+        3,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        13,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        13,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

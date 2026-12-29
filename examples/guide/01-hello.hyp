@@ -1,0 +1,72 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "01 hello",
+    "description": "A metronome counts, the log shows the numbers",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "metro",
+      "args": [
+        500
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "counter",
+      "args": [
+        1,
+        4
+      ],
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "count"
+      ],
+      "pos": [
+        40.0,
+        140.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

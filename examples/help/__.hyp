@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "/ help",
-    "description": "Divides left by right",
+    "description": "Divides left by right. The left inlet computes; the right one stores the second number, which is also the argument.",
     "saved_with": ""
   },
   "nodes": [

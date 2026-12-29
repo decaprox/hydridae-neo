@@ -1,0 +1,66 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "plot example",
+    "description": "Draws a whole array at once: a waveform, a spectrum, a list of numbers.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          112
+        ],
+        "text": "### plot\nDraws a whole array at once: a waveform, a spectrum, a list of numbers."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        4
+      ],
+      "attrs": {
+        "autostart": true,
+        "block": 100,
+        "rate": 100
+      },
+      "pos": [
+        40.0,
+        162.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "plot",
+      "attrs": {
+        "label": "one second"
+      },
+      "pos": [
+        40.0,
+        222.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

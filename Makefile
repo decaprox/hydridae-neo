@@ -55,6 +55,15 @@ docs-index:
 docs-index-check:
 	python3 -I docs/tools/gen_index.py --check
 
+# The user guide: its check against the program, its pictures, its web site (build/site).
+.PHONY: guide-check guide-shots site
+guide-check:
+	python3 -I docs/tools/check_guide.py $(HYD)
+guide-shots:
+	python3 docs/tools/guide_shots.py
+site:
+	python3 docs/tools/build_site.py
+
 # Host checks of the ESP32 library (OSC codec test + type check against ESP32 API stand-ins).
 firmware-test:
 	mkdir -p build/firmware

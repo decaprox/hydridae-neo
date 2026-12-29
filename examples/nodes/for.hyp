@@ -1,0 +1,104 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "for example",
+    "description": "Sends the numbers from start to end at once, then a bang. For steps that take time use metro and counter.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          220
+        ],
+        "text": "### for\nSends the numbers from start to end at once, then a bang. For steps that take time use `metro` and `counter`.\n\nIn the log:\n- `i: 0`\n- `i: 5`\n- `i: 10`\n- `done: bang`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        270.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "for",
+      "args": [
+        0,
+        10,
+        5
+      ],
+      "pos": [
+        40.0,
+        330.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "i"
+      ],
+      "pos": [
+        40.0,
+        390.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "done"
+      ],
+      "pos": [
+        210.0,
+        390.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "int help",
-    "description": "Stores a int. Left: number stores and outputs, bang outputs. Right: stores.",
+    "description": "Remembers an integer. Left: a number is stored and sent, a bang sends the stored one. Right: a number is stored without sending.",
     "saved_with": ""
   },
   "nodes": [

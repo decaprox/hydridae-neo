@@ -1,0 +1,150 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "unpack example",
+    "description": "Takes a list apart, one item per outlet, right to left.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          184
+        ],
+        "text": "### unpack\nTakes a list apart, one item per outlet, right to left.\n\nIn the log:\n- `third: 30`\n- `second: 20`\n- `first: 10`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        234.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        10,
+        20,
+        30
+      ],
+      "pos": [
+        40.0,
+        294.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "unpack",
+      "args": [
+        0,
+        0,
+        0
+      ],
+      "pos": [
+        40.0,
+        354.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "first"
+      ],
+      "pos": [
+        40.0,
+        414.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "second"
+      ],
+      "pos": [
+        210.0,
+        414.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "third"
+      ],
+      "pos": [
+        380.0,
+        414.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        2
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

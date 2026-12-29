@@ -1,0 +1,111 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "gen.sin example",
+    "description": "A sine wave: 2 Hz, 10 numbers a second. The right inlet is the frequency.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          256
+        ],
+        "text": "### gen.sin\nA sine wave: 2 Hz, 10 numbers a second. The right inlet is the frequency.\n\nIn the log:\n- `wave: 0.0`\n- `wave: 0.95`\n- `wave: 0.59`\n- `wave: -0.59`\n- `wave: -0.95`\n- `wave: 0.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 10
+      },
+      "pos": [
+        40.0,
+        306.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "expr",
+      "args": [
+        "round(x * 100) / 100"
+      ],
+      "pos": [
+        40.0,
+        366.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "wave"
+      ],
+      "pos": [
+        40.0,
+        426.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "chart",
+      "attrs": {
+        "max": 1,
+        "min": -1,
+        "span": 5
+      },
+      "pos": [
+        210.0,
+        426.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

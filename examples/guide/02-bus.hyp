@@ -1,0 +1,160 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "02 send and receive",
+    "description": "A value goes to many places without wires",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "metro",
+      "args": [
+        200
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "counter",
+      "args": [
+        1,
+        3
+      ],
+      "pos": [
+        40.0,
+        80.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "send",
+      "args": [
+        "level"
+      ],
+      "pos": [
+        40.0,
+        130.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "receive",
+      "args": [
+        "level"
+      ],
+      "pos": [
+        220.0,
+        30.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "here"
+      ],
+      "pos": [
+        220.0,
+        80.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "receive",
+      "args": [
+        "level"
+      ],
+      "pos": [
+        360.0,
+        30.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "*",
+      "args": [
+        10
+      ],
+      "pos": [
+        360.0,
+        80.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "there"
+      ],
+      "pos": [
+        360.0,
+        130.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

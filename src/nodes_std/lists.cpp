@@ -8,6 +8,7 @@
 
 #include "common.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
+#include "hy/nodes_std/port_help.hpp"
 #include "signal.hpp"
 
 namespace hy::nodes_std {
@@ -79,11 +80,11 @@ Instance list_node(std::span<const Value> args, std::vector<std::pair<const char
                           "repeats");
     std::vector<Value> values;
     for (std::size_t i = 0; i < params.size(); ++i) {
-        p = p.cold(params[i].first, PortType::Any, "");
+        p = p.cold(params[i].first, PortType::Any, port_help(params[i].first));
         values.push_back(i < args.size() ? args[i] : params[i].second);
     }
     for (const auto &[name, ty] : outlets)
-        p = p.outlet(name, ty, "");
+        p = p.outlet(name, ty, port_help(name));
     return Instance::make<ListOp>(std::move(p), std::move(values), std::move(fn), bang_runs);
 }
 
@@ -157,11 +158,11 @@ Instance wave_node(std::span<const Value> args, std::vector<std::pair<const char
                           "repeats");
     std::vector<Value> values;
     for (std::size_t i = 0; i < params.size(); ++i) {
-        p = p.cold(params[i].first, PortType::Any, "");
+        p = p.cold(params[i].first, PortType::Any, port_help(params[i].first));
         values.push_back(i < args.size() ? args[i] : params[i].second);
     }
     for (const auto &[name, ty] : outlets)
-        p = p.outlet(name, ty, "");
+        p = p.outlet(name, ty, port_help(name));
     return Instance::make<WaveOp>(std::move(p), std::move(values), std::move(fn));
 }
 

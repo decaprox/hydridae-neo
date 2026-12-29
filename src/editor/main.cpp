@@ -7,6 +7,8 @@
 #include <QCommandLineParser>
 #include <QTimer>
 
+#include "screenshot.hpp"
+
 #include "hy/editor_core/settings.hpp"
 #include "hy/editor_widgets/main_window.hpp"
 
@@ -32,12 +34,16 @@ int main(int argc, char **argv)
     // for scripts and tests: leave with 0 once the engine has welcomed us (3 after 5 s)
     QCommandLineOption check(QStringLiteral("quit-after-welcome"));
     check.setFlags(QCommandLineOption::HiddenFromHelp);
+    const hy::editor_app::ScreenshotOptions shot;
     parser.addOptions({panel, present, token, check});
+    parser.addOptions(shot.all());
     parser.process(app);
 
     hy::editor::Settings settings =
         hy::editor::Settings::load(hy::editor::Settings::default_path());
-    const bool persist = !parser.isSet(check);
+    if (parser.isSet(shot.file))
+        settings = {}; // the same picture on every computer
+    const bool persist = !parser.isSet(check) && !parser.isSet(shot.file);
     hy::editor_widgets::MainWindow window(settings, persist);
     window.show();
     const QStringList args = parser.positionalArguments();
@@ -54,6 +60,9 @@ int main(int argc, char **argv)
         });
         t->start(50);
     }
+
+    if (parser.isSet(shot.file))
+        shot.start(app, window, parser);
 
     if (parser.isSet(check)) {
         auto *t = new QTimer(&app);

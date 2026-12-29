@@ -23,6 +23,7 @@
 #include "hy/cv/image_op.hpp"
 #include "hy/cv/ops.hpp"
 #include "hy/cv/ops_table.hpp"
+#include "port_help.hpp"
 
 extern char **environ;
 
@@ -55,11 +56,11 @@ std::optional<double> attr_num(const Attrs &attrs, const char *name)
 Ports image_ports(std::initializer_list<std::pair<const char *, PortType>> cold,
                   std::initializer_list<std::pair<const char *, PortType>> outs)
 {
-    Ports p = Ports{}.hot("image", PortType::Image, "");
+    Ports p = Ports{}.hot("image", PortType::Image, port_help("image"));
     for (const auto &[n, t] : cold)
-        p = std::move(p).cold(n, t, "");
+        p = std::move(p).cold(n, t, port_help(n));
     for (const auto &[n, t] : outs)
-        p = std::move(p).outlet(n, t, "");
+        p = std::move(p).outlet(n, t, port_help(n));
     return p;
 }
 
@@ -711,7 +712,7 @@ void register_nodes(Registry &r)
               const double q = std::clamp(attr_num(attrs, "quality").value_or(70.0), 10.0, 100.0);
               return Instance::make<Video>(
                          Ports{}
-                             .hot("image", PortType::Image, "")
+                             .hot("image", PortType::Image, port_help("image"))
                              .outlet("roi", PortType::List, "rectangle drawn by the user"),
                          static_cast<std::size_t>(w), static_cast<int>(q))
                   .with_widget("video");
@@ -887,9 +888,10 @@ void register_nodes(Registry &r)
              const Attrs &attrs) -> std::expected<Instance, std::string> {
               if (args.empty())
                   return std::unexpected("path expected, e.g. shots/frame-{n}.jpg");
-              return Instance::make<Save>(
-                  Ports{}.hot("image", PortType::Image, "").outlet("path", PortType::String, ""),
-                  text_of(args[0]), attr_num(attrs, "every"));
+              return Instance::make<Save>(Ports{}
+                                              .hot("image", PortType::Image, port_help("image"))
+                                              .outlet("path", PortType::String, "the file written"),
+                                          text_of(args[0]), attr_num(attrs, "every"));
           });
     NodeDoc record("image.record", "cv",
                    "Time-lapse: saves a frame every @every seconds (default 10) as "
@@ -900,10 +902,11 @@ void register_nodes(Registry &r)
              const Attrs &attrs) -> std::expected<Instance, std::string> {
               if (args.empty())
                   return std::unexpected("directory expected");
-              return Instance::make<Save>(
-                  Ports{}.hot("image", PortType::Image, "").outlet("path", PortType::String, ""),
-                  to_string(args[0]) + "/frame-{n}.jpg",
-                  std::max(attr_num(attrs, "every").value_or(10.0), 0.0));
+              return Instance::make<Save>(Ports{}
+                                              .hot("image", PortType::Image, port_help("image"))
+                                              .outlet("path", PortType::String, "the file written"),
+                                          to_string(args[0]) + "/frame-{n}.jpg",
+                                          std::max(attr_num(attrs, "every").value_or(10.0), 0.0));
           });
     register_table(r); // ADR-0013: the rest of cv.*
 }

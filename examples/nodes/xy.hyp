@@ -1,0 +1,115 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "xy example",
+    "description": "Points x y: a curve of one value against another.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          94
+        ],
+        "text": "### xy\nPoints `x y`: a curve of one value against another."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        1
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 50
+      },
+      "pos": [
+        40.0,
+        144.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gen.sin",
+      "args": [
+        1.5
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 50
+      },
+      "pos": [
+        210.0,
+        144.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "pack",
+      "args": [
+        0,
+        0
+      ],
+      "pos": [
+        40.0,
+        204.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "xy",
+      "attrs": {
+        "max": 1,
+        "min": -1
+      },
+      "pos": [
+        40.0,
+        264.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

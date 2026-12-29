@@ -388,7 +388,9 @@ void register_mdns_nodes(Registry &registry)
             if (args.empty())
                 return std::unexpected("service type expected, e.g. _osc._udp");
             return Instance::make<Browse>(
-                Ports{}.outlet("found", PortType::Dict, "").outlet("removed", PortType::String, ""),
+                Ports{}
+                    .outlet("found", PortType::Dict, "{name, host, port, addresses, txt}")
+                    .outlet("removed", PortType::String, "name of the service that has gone"),
                 dns::service_type(text_arg(args[0])));
         });
     NodeDoc adv("mdns.advertise", "net",

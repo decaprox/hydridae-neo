@@ -379,7 +379,9 @@ void register_bin(Registry &r)
               if (!f)
                   return std::unexpected(f.error());
               return Instance::make<UnpackBin>(
-                  Ports().hot("bytes", PortType::Any, "").outlet("values", PortType::List, ""),
+                  Ports()
+                      .hot("bytes", PortType::Any, "binary data")
+                      .outlet("values", PortType::List, "list of numbers"),
                   std::move(*f));
           });
     r.add(NodeDoc("pack.bin", "flow",
@@ -389,9 +391,10 @@ void register_bin(Registry &r)
               auto f = fmt_arg(args);
               if (!f)
                   return std::unexpected(f.error());
-              return Instance::make<PackBin>(
-                  Ports().hot("values", PortType::Any, "").outlet("bytes", PortType::Bytes, ""),
-                  std::move(*f));
+              return Instance::make<PackBin>(Ports()
+                                                 .hot("values", PortType::Any, "list of numbers")
+                                                 .outlet("bytes", PortType::Bytes, "binary data"),
+                                             std::move(*f));
           });
 }
 

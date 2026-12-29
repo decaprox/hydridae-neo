@@ -218,7 +218,7 @@ void register_time(Registry &r)
                   Ports()
                       .hot("on/off", PortType::Any, "bang, start, stop, 0/1")
                       .cold("interval", PortType::Number, "interval, ms")
-                      .outlet("tick", PortType::Bang, ""),
+                      .outlet("tick", PortType::Bang, "bang every interval"),
                   std::max(millis(*ms), min_period),
                   autostart != attrs.end() && autostart->second.is_truthy());
           });
@@ -235,7 +235,7 @@ void register_time(Registry &r)
             return Instance::make<Delay>(Ports()
                                              .hot("in", PortType::Any, "bang, stop, or time in ms")
                                              .cold("time", PortType::Number, "delay time, ms")
-                                             .outlet("bang", PortType::Bang, ""),
+                                             .outlet("bang", PortType::Bang, "the bang, later"),
                                          millis(*ms));
         });
 }

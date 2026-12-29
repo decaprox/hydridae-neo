@@ -319,8 +319,9 @@ void register_nodes(Registry &registry)
                      auto b = bias(attrs);
                      if (!b)
                          return std::unexpected(b.error());
-                     return Instance::make<GpioIn>(Ports{}.outlet("level", PortType::Bool, ""),
-                                                   std::move(*chip), args[1], *b, debounce);
+                     return Instance::make<GpioIn>(
+                         Ports{}.outlet("level", PortType::Bool, "true or false"), std::move(*chip),
+                         args[1], *b, debounce);
                  });
     NodeDoc out("gpio.out", "device",
                 "GPIO output: non-zero / true input drives the line active. Second argument: "
@@ -338,13 +339,15 @@ void register_nodes(Registry &registry)
                                            std::move(*chip), args[1],
                                            args.size() > 2 && args[2].is_truthy());
         });
-    registry.add(
-        NodeDoc("gpio.lines", "device",
-                "Lists GPIO lines of all chips: {chip, offset, name, used, consumer}."),
-        [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
-            return Instance::make<Lines>(
-                Ports{}.hot("bang", PortType::Any, "").outlet("lines", PortType::List, ""));
-        });
+    registry.add(NodeDoc("gpio.lines", "device",
+                         "Lists GPIO lines of all chips: {chip, offset, name, used, consumer}."),
+                 [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
+                     return Instance::make<Lines>(
+                         Ports{}
+                             .hot("bang", PortType::Any, "list the lines")
+                             .outlet("lines", PortType::List,
+                                     "list of {chip, offset, name, used, consumer}"));
+                 });
 }
 
 } // namespace hy::io_gpio

@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "float help",
-    "description": "Stores a float. Left: number stores and outputs, bang outputs. Right: stores.",
+    "description": "Remembers a number. Left: a number is stored and sent, a bang sends the stored one. Right: a number is stored without sending.",
     "saved_with": ""
   },
   "nodes": [

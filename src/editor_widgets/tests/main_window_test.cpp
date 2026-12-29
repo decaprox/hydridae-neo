@@ -37,6 +37,7 @@
 #include "hy/editor_widgets/command_line.hpp"
 #include "hy/editor_widgets/file_tools.hpp"
 #include "hy/editor_widgets/main_window.hpp"
+#include "hy/editor_widgets/node_help.hpp"
 #include "hy/editor_widgets/patch_preview.hpp"
 #include "hy/editor_widgets/plot_view.hpp"
 #include "hy/editor_widgets/presets_popup.hpp"
@@ -4099,6 +4100,52 @@ private Q_SLOTS:
         QCOMPARE(Patch::from_json_str(*text)->graph.nodes().size(),
                  w->session()->snapshot.nodes.size());
         ref->close();
+    }
+
+    void f1_opens_an_example_of_the_selected_node()
+    {
+        auto w = window();
+        w->editor()->selection.clear();
+        w->trigger(QStringLiteral("help.node")); // nothing selected: nothing opens
+        QVERIFY(w->findChildren<ReferenceWindow *>().isEmpty());
+        QCOMPARE(w->action("help.node")->shortcut(), QKeySequence(Qt::Key_F1));
+
+        const auto help = node_help(NodeDoc("metro", "time", ""));
+        QVERIFY(help.has_value());
+        QGuiApplication::clipboard()->setText(QString::fromStdString(*help->to_json_string()));
+        w->trigger(QStringLiteral("edit.paste"));
+        w->poll();
+        const auto &nodes = w->session()->snapshot.nodes;
+        QVERIFY(!nodes.empty());
+        w->editor()->select_only(nodes.front().id);
+        w->poll();
+        w->trigger(QStringLiteral("help.node"));
+        const auto found = w->findChildren<ReferenceWindow *>();
+        QCOMPARE(found.size(), 1);
+        QVERIFY(found.first()->windowTitle().startsWith(QStringLiteral("Help: ")));
+        QVERIFY(!found.first()->session().can_edit());
+        found.first()->close();
+    }
+
+    void every_node_type_has_help()
+    {
+        const auto has = [](const Patch &p, std::string_view type) {
+            return std::ranges::any_of(p.graph.nodes(),
+                                       [&](const auto &n) { return n.second.ty == type; });
+        };
+        Registry r;
+        nodes_std::register_all(r);
+        for (const NodeDoc *d : r.docs()) {
+            const auto p = node_help(*d);
+            QVERIFY2(p.has_value(), d->name.c_str());
+            QVERIFY2(has(*p, d->name), d->name.c_str());
+            QVERIFY2(has(*p, "note"), d->name.c_str()); // what it does, in words
+        }
+        // written by hand (more than the generated source, node and print)
+        QVERIFY(node_help(r.get("route")->doc())->graph.size() > 6);
+        // a type the editor was not built with: the note says what the engine knows
+        const auto own = node_help(NodeDoc("mylib/filter", "mine", "Filters."));
+        QVERIFY(own.has_value() && has(*own, "mylib/filter") && has(*own, "note"));
     }
 };
 

@@ -462,7 +462,7 @@ void register_nodes(Registry &registry)
                      return Instance::make<Modbus>(
                          Ports{}
                              .hot("request", PortType::Any, "read/write/coil list")
-                             .outlet("result", PortType::Any, "")
+                             .outlet("result", PortType::Any, "the answer: a number or a list")
                              .outlet("request", PortType::String, "which request this answers"),
                          std::move(*r), static_cast<int>(unit),
                          std::chrono::milliseconds(static_cast<std::int64_t>(ms)));

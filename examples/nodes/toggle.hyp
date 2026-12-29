@@ -1,0 +1,77 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "toggle example",
+    "description": "A switch: on is true, off is false. A bang flips it.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          148
+        ],
+        "text": "### toggle\nA switch: on is true, off is false. A bang flips it.\n\nIn the log:\n- `state: true`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        198.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "toggle",
+      "pos": [
+        40.0,
+        258.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "state"
+      ],
+      "pos": [
+        40.0,
+        318.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -6,6 +6,7 @@
 
 #include "common.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
+#include "hy/nodes_std/port_help.hpp"
 #include "signal.hpp"
 
 namespace hy::nodes_std {
@@ -480,9 +481,9 @@ void register_dsp(Registry &r)
               params.push_back(clip);
               Ports p = Ports().hot("in", PortType::Any, "number or array");
               for (const char *n : {"in-lo", "in-hi", "out-lo", "out-hi"})
-                  p = p.cold(n, PortType::Number, "");
-              return Instance::make<Mapper>(p.outlet("out", PortType::Any, ""), std::move(params),
-                                            &scale);
+                  p = p.cold(n, PortType::Number, port_help(n));
+              return Instance::make<Mapper>(p.outlet("out", PortType::Any, "the result"),
+                                            std::move(params), &scale);
           });
     r.add(doc("clip", "Limits numbers (or arrays) to [lo, hi].", "<lo> <hi>"),
           [](std::span<const Value> args, const Attrs &) -> Created {
@@ -494,9 +495,9 @@ void register_dsp(Registry &r)
                   return std::unexpected(hi.error());
               return Instance::make<Mapper>(Ports()
                                                 .hot("in", PortType::Any, "number or array")
-                                                .cold("lo", PortType::Number, "")
-                                                .cold("hi", PortType::Number, "")
-                                                .outlet("out", PortType::Any, ""),
+                                                .cold("lo", PortType::Number, "lower limit")
+                                                .cold("hi", PortType::Number, "upper limit")
+                                                .outlet("out", PortType::Any, "the result"),
                                             std::vector<double>{*lo, *hi}, &clip_fn);
           });
     struct StatDef
@@ -521,8 +522,9 @@ void register_dsp(Registry &r)
                                 .hot("in", PortType::Any, "number, or clear")
                                 .cold("N", PortType::Number, "window length");
                   p = d.stat == Stat::MinMax
-                          ? p.outlet("min", PortType::Float, "").outlet("max", PortType::Float, "")
-                          : p.outlet("out", PortType::Float, "");
+                          ? p.outlet("min", PortType::Float, "smallest in the window")
+                                .outlet("max", PortType::Float, "largest in the window")
+                          : p.outlet("out", PortType::Float, "the result");
                   return Instance::make<Window>(std::move(p), d.stat,
                                                 static_cast<std::size_t>(std::max<std::int64_t>(
                                                     as_i64(std::fmax(*n, 1.0)), 1)));
@@ -537,7 +539,7 @@ void register_dsp(Registry &r)
               return Instance::make<Ema>(Ports()
                                              .hot("in", PortType::Any, "number or reset")
                                              .cold("alpha", PortType::Number, "0..1")
-                                             .outlet("out", PortType::Float, ""),
+                                             .outlet("out", PortType::Float, "the result"),
                                          std::clamp(*alpha, 0.0, 1.0));
           });
     r.add(doc("pid",
@@ -562,11 +564,11 @@ void register_dsp(Registry &r)
               return Instance::make<Pid>(
                   Ports()
                       .hot("measurement", PortType::Any, "process value, or reset")
-                      .cold("setpoint", PortType::Number, "")
-                      .cold("kp", PortType::Number, "")
-                      .cold("ki", PortType::Number, "")
-                      .cold("kd", PortType::Number, "")
-                      .outlet("output", PortType::Float, ""),
+                      .cold("setpoint", PortType::Number, "the value to hold")
+                      .cold("kp", PortType::Number, "proportional gain")
+                      .cold("ki", PortType::Number, "integral gain")
+                      .cold("kd", PortType::Number, "derivative gain")
+                      .outlet("output", PortType::Float, "what to give the actuator"),
                   *kp, *ki, *kd, attr("min"), attr("max"));
           });
     r.add(doc("line",
@@ -584,7 +586,7 @@ void register_dsp(Registry &r)
                   Ports()
                       .hot("in", PortType::Any, "`target ms`, number, or stop")
                       .cold("grain", PortType::Number, "output interval, ms")
-                      .outlet("out", PortType::Float, ""),
+                      .outlet("out", PortType::Float, "the result"),
                   *v, std::max(millis(*grain), nanoseconds(std::chrono::milliseconds(1))));
           });
     r.add(doc("random",
@@ -601,9 +603,9 @@ void register_dsp(Registry &r)
               const auto it = attrs.find("int");
               return Instance::make<Random>(Ports()
                                                 .hot("bang", PortType::Any, "bang, or `seed N`")
-                                                .cold("lo", PortType::Number, "")
-                                                .cold("hi", PortType::Number, "")
-                                                .outlet("out", PortType::Number, ""),
+                                                .cold("lo", PortType::Number, "lower limit")
+                                                .cold("hi", PortType::Number, "upper limit")
+                                                .outlet("out", PortType::Number, "the result"),
                                             clock_seed(), *lo, *hi,
                                             it != attrs.end() && it->second.is_truthy())
                   .with_policy(Policy::HotCold);
@@ -623,7 +625,7 @@ void register_dsp(Registry &r)
         r.add(doc(d.name, d.desc, ""), [d](std::span<const Value>, const Attrs &) -> Created {
             return Instance::make<Calculus>(Ports()
                                                 .hot("in", PortType::Any, "number or reset")
-                                                .outlet("out", PortType::Float, ""),
+                                                .outlet("out", PortType::Float, "the result"),
                                             d.integrate);
         });
     }

@@ -73,6 +73,7 @@ T_MS<TAB>KIND<TAB>WHO<TAB>TEXT
 - **The patch format.** `hyd fmt --check` on the whole corpus gives "canonical"; reading and writing return the file byte for byte.
 - **The protocol and numbers.** `tests/vectors/protocol-v5.txt`, `tests/vectors/number-format.txt`.
 - **The node reference.** `make docs` reproduces `docs/nodes.md` and `examples/help/*.hyp` without a diff.
+- **The user guide.** `hyd.guide` (`docs/tools/check_guide.py`, `make guide-check`): the links of `docs/guide/`; the logs quoted after `<!-- trace: PATCH MS -->`; the boxes and wires of ` ```hyd ` blocks; every patch of `examples/guide/` and `examples/nodes/` loads and runs without errors, and those of `examples/nodes/` log what their note says; the SCPI tutorial against `examples/guide/sim/scpi_diode.py`. Pictures: `make guide-shots`; the site with a search: `make site`.
 
 ## 4. Corpus
 
@@ -80,6 +81,7 @@ T_MS<TAB>KIND<TAB>WHO<TAB>TEXT
 |---|---|
 | `examples/*.hyp` | `check`, `fmt --check`, `trace` for 3 s; no traces for `camera`, `esp32`, `logic`, `multimeter` (they depend on the machine) |
 | `examples/help/*.hyp` | `hyd docs`; `check`, `trace` for 1 s with a script; no traces for device nodes and the camera |
+| `examples/guide/*.hyp`, `examples/nodes/*.hyp` | `hyd.guide`: `check`, `trace` for 1 s |
 | `examples/libs/*`, `libs/` | abstractions, `hylib.toml`, versions, cycles, reloading |
 
 ## 6. Sanitizers, fuzzing, properties

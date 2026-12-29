@@ -1,0 +1,159 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "pack example",
+    "description": "Collects values into one list. Only the left inlet sends, so fill the right one first.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### pack\nCollects values into one list. Only the left inlet sends, so fill the right one first.\n\nIn the log:\n- `list: 1.5 0.2`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        1.5
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "message",
+      "args": [
+        0.2
+      ],
+      "pos": [
+        210.0,
+        336.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "pack",
+      "args": [
+        0,
+        0
+      ],
+      "pos": [
+        40.0,
+        396.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "list"
+      ],
+      "pos": [
+        40.0,
+        456.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

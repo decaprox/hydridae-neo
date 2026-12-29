@@ -1,0 +1,145 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "minmax example",
+    "description": "The smallest and the largest of the last N numbers.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          238
+        ],
+        "text": "### minmax\nThe smallest and the largest of the last N numbers.\n\nIn the log:\n- `max: 4.0`\n- `min: 4.0`\n- `max: 4.0`\n- `min: 1.0`\n- `max: 9.0`\n- `min: 1.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        288.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        4,
+        1,
+        9
+      ],
+      "pos": [
+        40.0,
+        348.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "iter",
+      "pos": [
+        40.0,
+        408.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "minmax",
+      "args": [
+        10
+      ],
+      "pos": [
+        40.0,
+        468.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "min"
+      ],
+      "pos": [
+        40.0,
+        528.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "max"
+      ],
+      "pos": [
+        210.0,
+        528.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        1
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

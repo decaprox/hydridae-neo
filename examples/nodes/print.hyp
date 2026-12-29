@@ -1,0 +1,82 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "print example",
+    "description": "Writes everything it gets to the log, with its name in front. The simplest way to see what goes along a wire.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### print\nWrites everything it gets to the log, with its name in front. The simplest way to see what goes along a wire.\n\nIn the log:\n- `here: 1 two 3.5`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        1,
+        "two",
+        3.5
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "here"
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

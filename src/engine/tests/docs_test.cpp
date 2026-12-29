@@ -1,6 +1,7 @@
 // Port of the unit tests of rust:crates/hy-engine/src/docs.rs, plus the shape of the generated
 // reference on a small registry.
 #include "catch_amalgamated.hpp"
+#include "hy/core/text.hpp"
 #include "hy/engine/docs.hpp"
 
 using namespace hy;
@@ -13,6 +14,12 @@ TEST_CASE("sample arguments follow the required placeholders", "[docs]")
     REQUIRE(docs::sample_args("<count> <abstraction> [args…]").size() == 2);
     REQUIRE(docs::sample_args("[<x>] <y>").size() == 1); // an optional group is skipped
     REQUIRE(docs::sample_args("<broken").empty());
+}
+
+TEST_CASE("every file name comes from core", "[docs]")
+{
+    REQUIRE(docs::file_name("&&") == node_file_name("&&"));
+    REQUIRE(node_file_name("lab.ema") == "lab.ema");
 }
 
 TEST_CASE("file names are safe and different", "[docs]")

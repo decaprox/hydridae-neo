@@ -13,6 +13,7 @@
 
 #include "hy/cv/image_op.hpp"
 #include "hy/cv/ops.hpp"
+#include "port_help.hpp"
 
 namespace hy::cv {
 
@@ -854,14 +855,14 @@ std::size_t register_table(Registry &registry)
     for (Row &row : rows()) {
         NodeDoc d(row.name, "cv", row.description);
         d.args = row.args;
-        Ports p = Ports{}.hot("image", PortType::Image, "");
+        Ports p = Ports{}.hot("image", PortType::Image, port_help("image"));
         std::vector<Inlet> inlets;
         for (const Cold &c : row.cold) {
-            p = std::move(p).cold(c.name, c.ty, "");
+            p = std::move(p).cold(c.name, c.ty, port_help(c.name));
             inlets.push_back(c.inlet);
         }
         for (const auto &[name, ty] : row.outs)
-            p = std::move(p).outlet(name, ty, "");
+            p = std::move(p).outlet(name, ty, port_help(name));
         registry.add(std::move(d),
                      [p, inlets, make = std::move(row.make)](
                          Args args, const Attrs &attrs) -> std::expected<Instance, std::string> {

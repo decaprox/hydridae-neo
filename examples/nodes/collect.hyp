@@ -1,0 +1,146 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "collect example",
+    "description": "Collects numbers into a waveform for the spectrum or statistics. The time between samples is measured.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          220
+        ],
+        "text": "### collect\nCollects numbers into a waveform for the spectrum or statistics. The time between samples is measured.\n\nIn the log:\n- `seconds between them: 0.01`\n- `samples: 50`\n- `seconds between them: 0.01`\n- `samples: 50`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "metro",
+      "args": [
+        10
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        270.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "counter",
+      "pos": [
+        40.0,
+        330.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "collect",
+      "args": [
+        50
+      ],
+      "pos": [
+        40.0,
+        390.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "wave.info",
+      "pos": [
+        40.0,
+        450.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "samples"
+      ],
+      "pos": [
+        40.0,
+        510.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "seconds between them"
+      ],
+      "pos": [
+        210.0,
+        510.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        1
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "chart example",
+    "description": "Numbers against time. It keeps the last @span seconds; @min and @max fix the scale. Two series here: two inlets.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          148
+        ],
+        "text": "### chart\nNumbers against time. It keeps the last `@span` seconds; `@min` and `@max` fix the scale. Two series here: two inlets.\nIn a locked patch: the wheel zooms, a right click saves the data as CSV."
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "gen.sin",
+      "args": [
+        0.5
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 30
+      },
+      "pos": [
+        40.0,
+        198.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gen.tri",
+      "args": [
+        0.2
+      ],
+      "attrs": {
+        "autostart": true,
+        "rate": 30
+      },
+      "pos": [
+        210.0,
+        198.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "chart",
+      "args": [
+        2
+      ],
+      "attrs": {
+        "label": "two signals",
+        "max": 1.2,
+        "min": -1.2,
+        "span": 10
+      },
+      "pos": [
+        40.0,
+        258.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        1
+      ],
+      "order": 0
+    }
+  ]
+}

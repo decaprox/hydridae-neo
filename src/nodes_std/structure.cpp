@@ -18,8 +18,9 @@ void register_structure(Registry &r)
 {
     const auto through = [](std::span<const Value>,
                             const Attrs &) -> std::expected<Instance, std::string> {
-        return Instance::make<Through>(
-                   Ports().hot("in", PortType::Any, "").outlet("out", PortType::Any, ""))
+        return Instance::make<Through>(Ports()
+                                           .hot("in", PortType::Any, "any value")
+                                           .outlet("out", PortType::Any, "the same value"))
             .with_policy(Policy::Any);
     };
     r.add(

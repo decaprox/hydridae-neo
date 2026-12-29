@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "pow help",
-    "description": "Raises left to the power of right",
+    "description": "Raises left to the power of right. The left inlet computes; the right one stores the second number, which is also the argument.",
     "saved_with": ""
   },
   "nodes": [

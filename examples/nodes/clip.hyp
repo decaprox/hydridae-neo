@@ -1,0 +1,193 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "clip example",
+    "description": "Keeps a number between two limits. It works on whole arrays too.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          202
+        ],
+        "text": "### clip\nKeeps a number between two limits. It works on whole arrays too.\n\nIn the log:\n- `kept: 10.0`\n- `kept: 5.0`\n- `kept: 0.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        252.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        312.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        -5
+      ],
+      "pos": [
+        40.0,
+        372.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "message",
+      "args": [
+        5
+      ],
+      "pos": [
+        210.0,
+        372.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "message",
+      "args": [
+        50
+      ],
+      "pos": [
+        380.0,
+        372.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "clip",
+      "args": [
+        0,
+        10
+      ],
+      "pos": [
+        40.0,
+        432.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "kept"
+      ],
+      "pos": [
+        40.0,
+        492.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        2
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

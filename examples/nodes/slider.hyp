@@ -1,0 +1,84 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "slider example",
+    "description": "A value to set by hand. It sends when you move it. The right inlet changes it without sending.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### slider\nA value to set by hand. It sends when you move it. The right inlet changes it without sending.\n\nIn the log:\n- `setpoint: 5.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "slider",
+      "args": [
+        5
+      ],
+      "attrs": {
+        "max": 10,
+        "min": 0
+      },
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "setpoint"
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -8,6 +8,7 @@
 
 #include "common.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
+#include "hy/nodes_std/port_help.hpp"
 
 namespace hy::nodes_std {
 namespace {
@@ -78,11 +79,11 @@ Instance dict_node(std::span<const Value> args, std::vector<std::pair<const char
     Ports p = Ports().hot("dict", PortType::Any, "a dict; bang repeats");
     std::vector<Value> values;
     for (std::size_t i = 0; i < params.size(); ++i) {
-        p = p.cold(params[i].first, PortType::Any, "");
+        p = p.cold(params[i].first, PortType::Any, port_help(params[i].first));
         values.push_back(i < args.size() ? args[i] : params[i].second);
     }
     for (const auto &[name, ty] : outlets)
-        p = p.outlet(name, ty, "");
+        p = p.outlet(name, ty, port_help(name));
     return Instance::make<DictOp>(std::move(p), std::move(values), std::move(fn));
 }
 
@@ -205,8 +206,8 @@ void register_dicts(Registry &r)
                   Ports()
                       .hot("in", any, "dict, bang, set key value, remove key, get key, clear")
                       .cold("dict", any, "replaces the dict without sending it")
-                      .outlet("dict", PortType::Dict, "")
-                      .outlet("value", any, "")
+                      .outlet("dict", PortType::Dict, "the dict")
+                      .outlet("value", any, "answer to `get key`")
                       .outlet("missing", any, "the key asked for that is not there"),
                   std::move(*m));
           });
@@ -357,7 +358,7 @@ void register_dicts(Registry &r)
                   Ports()
                       .hot("in", any, "pairs, key value…, or the values for the keys on the right")
                       .cold("keys", any, "a list of keys")
-                      .outlet("dict", PortType::Dict, ""));
+                      .outlet("dict", PortType::Dict, "the dict"));
           });
 }
 

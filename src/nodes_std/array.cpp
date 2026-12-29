@@ -12,6 +12,7 @@
 
 #include "common.hpp"
 #include "hy/nodes_std/nodes_std.hpp"
+#include "hy/nodes_std/port_help.hpp"
 #include "signal.hpp"
 
 namespace hy::nodes_std {
@@ -80,9 +81,9 @@ Instance array_node(std::vector<double> params, std::initializer_list<const char
     Ports p =
         Ports().hot("array", PortType::Any, "array, waveform or list of numbers; bang repeats");
     for (const char *n : names)
-        p = p.cold(n, PortType::Number, "");
+        p = p.cold(n, PortType::Number, port_help(n));
     for (const auto &[n, t] : outlets)
-        p = p.outlet(n, t, "");
+        p = p.outlet(n, t, port_help(n));
     return Instance::make<ArrayOp>(std::move(p), std::move(params), std::move(op));
 }
 
@@ -575,7 +576,8 @@ void register_array(Registry &r)
                       hop = std::min(as_usize(std::fmax(*x, 1.0)), n);
               return Instance::make<Collect>(Ports()
                                                  .hot("in", PortType::Any, "number or clear")
-                                                 .outlet("waveform", PortType::Waveform, ""),
+                                                 .outlet("waveform", PortType::Waveform,
+                                                         "the last N numbers with their time base"),
                                              n, hop, unit_attr(attrs));
           });
     r.add(doc("ring",
@@ -589,7 +591,7 @@ void register_array(Registry &r)
               return Instance::make<Ring>(
                   Ports()
                       .hot("in", PortType::Any, "number stores, bang outputs, clear empties")
-                      .outlet("array", PortType::Array, ""),
+                      .outlet("array", PortType::Array, "the last N numbers, oldest first"),
                   as_usize(std::fmax(*nn, 1.0)));
           });
 }

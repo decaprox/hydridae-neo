@@ -1,0 +1,201 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "pid example",
+    "description": "Holds a value at a setpoint. The model on the right is a heater: it warms by the output and cools to 20.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          274
+        ],
+        "text": "### pid\nHolds a value at a setpoint. The model on the right is a heater: it warms by the output and cools to 20.\nLeft inlet: the measurement. Second: the setpoint, 50 here.\n\nIn the log:\n- `temperature: 20.0`\n- `temperature: 25.0`\n- `temperature: 29.8`\n- `temperature: 33.8`\n- `temperature: 37.3`\n- `temperature: 40.2`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        380.0,
+        324.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        50
+      ],
+      "pos": [
+        380.0,
+        384.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "metro",
+      "args": [
+        100
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        324.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "py",
+      "args": [
+        "heater"
+      ],
+      "attrs": {
+        "code": [
+          "def setup():",
+          "    state[\"t\"] = 20.0",
+          "",
+          "def fire(tick, power=0):",
+          "    state[\"t\"] += (power or 0) * 0.5 - (state[\"t\"] - 20) * 0.05",
+          "    return round(state[\"t\"], 1)"
+        ]
+      },
+      "pos": [
+        40.0,
+        384.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "pid",
+      "args": [
+        0.4,
+        0.5,
+        0
+      ],
+      "attrs": {
+        "max": 10,
+        "min": 0
+      },
+      "pos": [
+        40.0,
+        444.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "temperature"
+      ],
+      "pos": [
+        210.0,
+        444.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "chart",
+      "attrs": {
+        "label": "temperature",
+        "max": 60,
+        "min": 0,
+        "span": 20
+      },
+      "pos": [
+        210.0,
+        504.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        6,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 2
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        5,
+        1
+      ],
+      "order": 0
+    }
+  ]
+}

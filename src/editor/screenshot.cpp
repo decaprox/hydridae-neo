@@ -1,0 +1,102 @@
+#include "screenshot.hpp"
+
+#include <algorithm>
+#include <memory>
+
+#include <QElapsedTimer>
+#include <QTimer>
+
+#include "hy/editor_core/editor.hpp"
+#include "hy/editor_core/layout_tools.hpp"
+#include "hy/editor_core/panel_canvas.hpp"
+#include "hy/editor_widgets/panel_window.hpp"
+#include "hy/editor_widgets/patch_view.hpp"
+
+namespace hy::editor_app {
+
+namespace {
+
+QCommandLineOption hidden(const char *name, const char *value, const char *def = "")
+{
+    QCommandLineOption o(QString::fromLatin1(name), {}, QString::fromLatin1(value),
+                         QString::fromLatin1(def));
+    o.setFlags(QCommandLineOption::HiddenFromHelp);
+    return o;
+}
+
+/// The objects with a margin, inside the widget.
+QRect around(const std::vector<editor::Rect> &rects, const QWidget &w)
+{
+    const editor::Rect b = editor::bounds_of(rects);
+    return QRect(static_cast<int>(b.x) - 24, static_cast<int>(b.y) - 24, static_cast<int>(b.w) + 48,
+                 static_cast<int>(b.h) + 48)
+        .intersected(w.rect());
+}
+
+QPixmap picture(editor_widgets::MainWindow &w, const QString &what)
+{
+    const auto &nodes = w.session()->snapshot.nodes;
+    std::vector<editor::Rect> rects;
+    if (what == QStringLiteral("patch")) {
+        for (const auto &n : nodes)
+            rects.push_back(editor::node_rect(n, w.editor()->view));
+        return rects.empty() ? QPixmap() : w.view()->grab(around(rects, *w.view()));
+    }
+    if (what == QStringLiteral("panel")) {
+        for (const auto &n : nodes)
+            if (n.panel)
+                rects.push_back(w.panel_canvas()->rect_of(n));
+        return rects.empty() ? QPixmap() : w.panel_view()->grab(around(rects, *w.panel_view()));
+    }
+    return w.grab();
+}
+
+} // namespace
+
+ScreenshotOptions::ScreenshotOptions()
+    : file(hidden("screenshot", "FILE"))
+    , what(hidden("shot", "patch|panel|window", "patch"))
+    , delay(hidden("shot-delay", "MS", "1500"))
+    , size(hidden("shot-size", "WxH", "1200x900"))
+    , select(hidden("shot-select", "ID"))
+{}
+
+void ScreenshotOptions::start(QApplication &app, editor_widgets::MainWindow &window,
+                              const QCommandLineParser &parser) const
+{
+    const QStringList wh = parser.value(size).split(QLatin1Char('x'));
+    if (wh.size() == 2)
+        window.resize(wh[0].toInt(), wh[1].toInt());
+    window.trigger(QStringLiteral("view.theme.Light"));
+    const QString to = parser.value(file), kind = parser.value(what), id = parser.value(select);
+    const int wait = parser.value(delay).toInt();
+    auto *t = new QTimer(&app);
+    auto since = std::make_shared<QElapsedTimer>(); // the welcome
+    auto began = std::make_shared<QElapsedTimer>();
+    began->start();
+    QObject::connect(t, &QTimer::timeout, &app, [=, &app, &window] {
+        const bool ready = window.session() && window.session()->welcomed;
+        if (!ready) {
+            if (began->elapsed() > 10000)
+                app.exit(3);
+            return;
+        }
+        if (!since->isValid()) {
+            since->start();
+            if (kind == QStringLiteral("panel"))
+                window.set_mode(editor_widgets::ModePill::Mode::Panel);
+            if (!id.isEmpty())
+                window.editor()->select_only(NodeId{id.toUInt()});
+            else if (kind == QStringLiteral("patch"))
+                window.editor()->run_mode = true; // no marks of editing
+            return;
+        }
+        if (since->elapsed() < wait)
+            return;
+        t->stop();
+        app.exit(picture(window, kind).save(to) ? 0 : 3);
+    });
+    t->start(20);
+}
+
+} // namespace hy::editor_app

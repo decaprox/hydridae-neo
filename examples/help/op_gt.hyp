@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "> help",
-    "description": "Greater than",
+    "description": "Greater than. The left inlet computes; the right one stores the second number, which is also the argument.",
     "saved_with": ""
   },
   "nodes": [

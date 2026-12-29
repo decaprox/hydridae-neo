@@ -374,7 +374,7 @@ It reproduces `docs/nodes.md` and `examples/help/*.hyp` **without a diff** (CI `
 - `collect` sorts by `(category, name)`; `markdown` — the format: the heading `# Node reference`, the line "N node types in K categories…", a paragraph about hot/cold, the list of categories with counts and anchors, then by category: the list of names, and for every node
   `### \`name\``, the syntax line, `Also:` with the aliases, the description, the tables **Inlets**/**Outlets** (`escape`: `|` → `\|`, a newline → a space) or "No inlets or outlets.". The text and the spaces must not change.
 - `help_patch`: the node at `(40, 110)` with sample arguments; a source for the first inlet: `bang` for `Bang`, `float 1` for `Any/Number/Int/Float/Bool`, otherwise no source, at `(40, 40)`; one `print <node>.<outlet name>` per outlet at `(40 + 140·i, 190)`;
-  `meta.name = "<name> help"`, `meta.description = the description`. The file name is `file_name(type)`: an allowed one as is; `/` → `__`; otherwise `op_` + the parts (`+` → `plus`, `<=` → `op_lt_eq`).
+  `meta.name = "<name> help"`, `meta.description = the description`. The file name is `file_name(type)` (`node_file_name` of `core`): an allowed one as is; `/` → `__`; otherwise `op_` + the parts (`+` → `plus`, `<=` → `op_lt_eq`).
 - The library `./libs` (the Python nodes `lab.*`) takes part in the generation (category `python`), so CI runs `docs` from the repository root with Python enabled.
 
 ## 15. The test harness `hy::engine::testing`

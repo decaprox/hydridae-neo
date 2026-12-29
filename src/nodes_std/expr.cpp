@@ -228,7 +228,7 @@ void register_expr(Registry &r)
                 return std::unexpected(prog.error().to_string());
             Ports p = input_ports(prog->inputs(), "formula");
             for (const std::string &name : prog->outputs())
-                p = p.outlet(name, PortType::Any, "");
+                p = p.outlet(name, PortType::Any, "value of `" + name + "`");
             return Instance::make<FormulaNode>(std::move(p), std::move(*prog));
         });
 }

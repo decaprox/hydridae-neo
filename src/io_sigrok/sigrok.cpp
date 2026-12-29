@@ -544,7 +544,7 @@ void register_nodes(Registry &registry)
             return Instance::make<CaptureNode>(
                 Ports{}
                     .hot("bang", PortType::Any, "start a capture")
-                    .outlet("capture", PortType::Digital, "")
+                    .outlet("capture", PortType::Digital, "the samples, for `logic`")
                     .outlet("annotations", PortType::List,
                             "decoder output: `start-end decoder: text`")
                     .outlet("status", PortType::Symbol, "capturing, done, error"),
@@ -554,7 +554,9 @@ void register_nodes(Registry &registry)
         NodeDoc("sigrok.scan", "device", "Lists devices sigrok can see (sigrok-cli --scan)."),
         [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
             return Instance::make<ScanNode>(
-                Ports{}.hot("bang", PortType::Any, "scan").outlet("devices", PortType::List, ""));
+                Ports{}
+                    .hot("bang", PortType::Any, "scan")
+                    .outlet("devices", PortType::List, "list of devices"));
         });
 }
 

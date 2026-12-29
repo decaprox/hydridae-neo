@@ -294,8 +294,8 @@ void register_nodes(Registry &registry)
                          return std::unexpected(topic.error());
                      return Instance::make<Sub>(
                          Ports{}
-                             .outlet("payload", PortType::Any, "")
-                             .outlet("topic", PortType::Symbol, "")
+                             .outlet("payload", PortType::Any, "the message")
+                             .outlet("topic", PortType::Symbol, "the topic")
                              .outlet("status", PortType::Symbol, "connected, error"),
                          std::move(*conn), std::move(*topic));
                  });
@@ -315,8 +315,8 @@ void register_nodes(Registry &registry)
                      const auto r = attrs.find("retain");
                      return Instance::make<Pub>(
                          Ports{}
-                             .hot("payload", PortType::Any, "")
-                             .cold("topic", PortType::Any, "")
+                             .hot("payload", PortType::Any, "the message")
+                             .cold("topic", PortType::Any, "the topic")
                              .outlet("status", PortType::Symbol, "connected, error"),
                          std::move(*conn), std::move(*topic),
                          r != attrs.end() && r->second.is_truthy());

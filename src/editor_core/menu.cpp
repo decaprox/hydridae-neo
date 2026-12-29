@@ -75,7 +75,9 @@ std::vector<MenuItem> menu_items(Menu menu, const MenuState &s)
                 check("view.log", "Log", "", s.log_shown),
                 check("view.log_window", "Log window", "", s.log_window_open)};
     case Menu::Help:
-        return {item("help.shortcuts", "Keyboard shortcuts", "", true),
+        return {item("help.node", "Help for the selected node", "F1", s.selected == 1),
+                item("help.guide", "User guide", "", true), sep(),
+                item("help.shortcuts", "Keyboard shortcuts", "", true),
                 item("help.about", "About", "", true)};
     case Menu::Top: // the ids are the old ones of the File menu
         return {item("file.copy_files", "Copy files…", "", edit),
@@ -125,6 +127,7 @@ std::vector<std::pair<std::string, std::string>> shortcut_list(std::string_view 
             {std::string(lock_key),
              "Lock / unlock the patch, or the panel (arrange); View → Lock key…"},
             {"Ctrl+F", "Search the palette"},
+            {"F1", "Help for the selected node: an example to look at and copy from"},
             {"?", "Keyboard shortcuts (this list)"},
             {"Alt+X", "Command line: any menu command by name (Esc or Ctrl+G closes)"},
             {"Ctrl+Tab", "Switch between the patch and the panel"},

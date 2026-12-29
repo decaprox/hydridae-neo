@@ -344,7 +344,7 @@ void register_control(Registry &r)
               return Instance::make<Iter>(
                          Ports()
                              .hot("list", PortType::Any, "list or array")
-                             .outlet("item", PortType::Any, "")
+                             .outlet("item", PortType::Any, "the item")
                              .outlet("index", PortType::Int, "0-based, before the item")
                              .outlet("done", PortType::Bang, "after the last element"))
                   .with_policy(Policy::Any);
@@ -361,10 +361,10 @@ void register_control(Registry &r)
               return Instance::make<For>(
                   Ports()
                       .hot("bang", PortType::Any, "runs the loop")
-                      .cold("start", PortType::Number, "")
-                      .cold("end", PortType::Number, "")
-                      .cold("step", PortType::Number, "")
-                      .outlet("i", PortType::Number, "")
+                      .cold("start", PortType::Number, "first number")
+                      .cold("end", PortType::Number, "last number, included")
+                      .cold("step", PortType::Number, "difference, may be negative")
+                      .outlet("i", PortType::Number, "the numbers")
                       .outlet("done", PortType::Bang, "after the last value"),
                   arg(0, 0), arg(1, 9), arg(2, 1));
           });
@@ -381,8 +381,8 @@ void register_control(Registry &r)
                 Ports()
                     .hot("run", PortType::Any, "bang runs, a number sets N and runs")
                     .cold("count", PortType::Number, "N, without running")
-                    .outlet("bang", PortType::Bang, "")
-                    .outlet("done", PortType::Bang, "")
+                    .outlet("bang", PortType::Bang, "N bangs")
+                    .outlet("done", PortType::Bang, "bang after the last one")
                     .outlet("index", PortType::Int, "1..N, before each bang"),
                 count);
         });
@@ -404,7 +404,7 @@ void register_control(Registry &r)
                            .hot("start", PortType::Any, "begins the loop")
                            .hot("cond", PortType::Any, "true: run the body again; false: finish")
                            .outlet("body", PortType::Bang, "once per iteration")
-                           .outlet("done", PortType::Bang, ""),
+                           .outlet("done", PortType::Bang, "bang after the last one"),
                        max)
                 .with_policy(Policy::Any);
         });
@@ -420,7 +420,7 @@ void register_control(Registry &r)
             if (args.empty())
                 return std::unexpected("at least one pattern expected");
             std::vector<Pattern> patterns;
-            Ports p = Ports().hot("in", PortType::Any, "");
+            Ports p = Ports().hot("in", PortType::Any, "value to sort");
             for (const Value &a : args) {
                 patterns.push_back(Pattern::parse(a));
                 p = p.outlet(Pattern::label(a), PortType::Any, "input when it matches");

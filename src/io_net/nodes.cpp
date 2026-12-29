@@ -506,7 +506,7 @@ void register_nodes(Registry &registry)
                      return Instance::make<HttpRequest>(
                          Ports{}
                              .hot("in", PortType::Any, "bang, url, or body")
-                             .outlet("body", PortType::Any, "")
+                             .outlet("body", PortType::Any, "the body, JSON as values")
                              .outlet("status", PortType::Int, "HTTP status code"),
                          text_arg(args[0]), std::move(method),
                          std::chrono::milliseconds(static_cast<std::int64_t>(secs * 1000.0)));
@@ -527,9 +527,9 @@ void register_nodes(Registry &registry)
                      return Instance::make<HttpServer>(
                          Ports{}
                              .hot("state", PortType::Any, "value served to GET requests")
-                             .outlet("body", PortType::Any, "")
-                             .outlet("path", PortType::Symbol, "")
-                             .outlet("method", PortType::Symbol, ""),
+                             .outlet("body", PortType::Any, "the body, JSON as values")
+                             .outlet("path", PortType::Symbol, "path of the request")
+                             .outlet("method", PortType::Symbol, "POST or PUT"),
                          b == attrs.end() ? std::string("0.0.0.0") : to_string(b->second),
                          static_cast<std::uint16_t>(port));
                  });
@@ -544,8 +544,8 @@ void register_nodes(Registry &registry)
                 return std::unexpected("url expected");
             return Instance::make<WsClient>(
                 Ports{}
-                    .hot("send", PortType::Any, "")
-                    .outlet("message", PortType::Any, "")
+                    .hot("send", PortType::Any, "text, bytes or a value to send as JSON")
+                    .outlet("message", PortType::Any, "what was received")
                     .outlet("status", PortType::Symbol, "connected, disconnected, error"),
                 text_arg(args[0]));
         });

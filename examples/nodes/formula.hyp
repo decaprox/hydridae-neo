@@ -1,0 +1,187 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "formula example",
+    "description": "Several formulas at once: names that are read become inlets, names that are assigned become outlets. The code is in the inspector.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          202
+        ],
+        "text": "### formula\nSeveral formulas at once: names that are read become inlets, names that are assigned become outlets. The code is in the inspector.\n\nIn the log:\n- `ohms: 2.5`\n- `watts: 10.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        252.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        312.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        5
+      ],
+      "pos": [
+        40.0,
+        372.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "message",
+      "args": [
+        2
+      ],
+      "pos": [
+        210.0,
+        372.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "formula",
+      "attrs": {
+        "code": [
+          "watts = volts * amps",
+          "ohms = volts / amps"
+        ],
+        "in": [
+          "volts",
+          "amps"
+        ]
+      },
+      "pos": [
+        40.0,
+        432.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "watts"
+      ],
+      "pos": [
+        40.0,
+        492.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "ohms"
+      ],
+      "pos": [
+        210.0,
+        492.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        1
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

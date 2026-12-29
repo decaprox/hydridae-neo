@@ -136,6 +136,8 @@ public:
     /// File → Open for reference, once the dialog has given the file (a path of the engine's
     /// machine): asks the engine for its text, and a ReferenceWindow shows it when it comes.
     void open_reference_file(const QString &path);
+    /// Help → Help for the selected node (F1): its example patch in a reference window.
+    void open_node_help();
     WidgetsList *widgets_list() noexcept { return widgets_; }
     FloatingWindow *widgets_window() noexcept { return widgets_window_; }
     DevicesWindow *devices_window() noexcept { return devices_.get(); }

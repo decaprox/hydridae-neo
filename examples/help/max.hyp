@@ -3,7 +3,7 @@
   "version": 2,
   "meta": {
     "name": "max help",
-    "description": "Larger of two numbers",
+    "description": "Larger of two numbers. The left inlet computes; the right one stores the second number, which is also the argument.",
     "saved_with": ""
   },
   "nodes": [

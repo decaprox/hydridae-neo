@@ -48,7 +48,7 @@ Value, Symbol, graph, patch format .hyp (byte for byte), box text, subpatches
 325-329 · 0.3k · 10. Time
 330-336 · 0.7k · 11. Module tests
 
-### internals/03-engine.md · 408 lines · 34.0k chars · ≈9.7k tok
+### internals/03-engine.md · 408 lines · 34.1k chars · ≈9.7k tok
 Scheduler, cascade, Node/Ctx, live edits, subpatches, libraries, the hyd CLI
 10-55 · 2.5k · 1. The node API
 56-91 · 2.4k · 2. `Ctx`: what a node may do
@@ -106,7 +106,7 @@ Standard nodes: map of files, subtleties of behaviour, expr, widget states
 193-232 · 4.3k · 6. `expr` and `formula`
 233-239 · 1.0k · 7. Reference and tests
 
-### internals/06-editor.md · 353 lines · 86.8k chars · ≈24.8k tok
+### internals/06-editor.md · 357 lines · 87.9k chars · ≈25.1k tok
 The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 10-38 · 2.7k · 1. Decision: Qt Widgets + our own canvas on `QPainter`
   19-38 · 1.8k · 1.1. Layers and classes
@@ -120,12 +120,12 @@ The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 212-232 · 13.9k · 9. Inspector
 233-237 · 1.2k · 10. Log and devices window
 238-250 · 5.7k · 11. Panel (front panel)
-251-269 · 6.0k · 12. Menu and shortcuts
-270-329 · 8.0k · 13. Themes, fonts, scale
-  304-329 · 4.9k · 13.1. The interface style: a technical drawing / block diagram
-330-336 · 1.2k · 14. Subpatches in the editor
-337-347 · 1.6k · 15. Editor tests
-348-353 · 0.9k · 16. Performance and input
+251-273 · 6.9k · 12. Menu and shortcuts
+274-333 · 8.0k · 13. Themes, fonts, scale
+  308-333 · 4.9k · 13.1. The interface style: a technical drawing / block diagram
+334-340 · 1.2k · 14. Subpatches in the editor
+341-351 · 1.6k · 15. Editor tests
+352-357 · 0.9k · 16. Performance and input
 
 ### internals/07-python-plugins-devices.md · 290 lines · 58.1k chars · ≈16.6k tok
 Python, plugins (C ABI), devices, cameras and CV
@@ -148,20 +148,20 @@ Python, plugins (C ABI), devices, cameras and CV
   266-272 · 1.4k · 6.3. The `video` widget
 273-290 · 2.2k · 7. Testing without hardware (mandatory)
 
-### internals/08-testing-conformance.md · 119 lines · 9.9k chars · ≈2.8k tok
+### internals/08-testing-conformance.md · 121 lines · 10.5k chars · ≈3.0k tok
 Tests, hyd trace and golden traces, performance, when a change is done
 6-13 · 0.8k · 1. Principles
 14-27 · 1.0k · 2. Levels
-28-76 · 4.4k · 3. Golden traces
+28-77 · 4.8k · 3. Golden traces
   30-65 · 3.6k · 3.1. The command `hyd trace`
   66-70 · 0.4k · 3.2. How they are used
-  71-76 · 0.4k · 3.3. Other references
-77-84 · 0.4k · 4. Corpus
-85-94 · 1.3k · 6. Sanitizers, fuzzing, properties
-95-112 · 1.3k · 7. Performance (the preset `perf`, not part of an ordinary `ctest`)
-113-119 · 0.5k · 9. When a change is done
+  71-77 · 0.8k · 3.3. Other references
+78-86 · 0.5k · 4. Corpus
+87-96 · 1.3k · 6. Sanitizers, fuzzing, properties
+97-114 · 1.3k · 7. Performance (the preset `perf`, not part of an ordinary `ctest`)
+115-121 · 0.5k · 9. When a change is done
 
-### internals/09-changes.md · 57 lines · 15.4k chars · ≈4.4k tok
+### internals/09-changes.md · 58 lines · 15.7k chars · ≈4.5k tok
 Register of decisions X-nn
 
 ### internals/editor-style.md · 164 lines · 17.6k chars · ≈5.0k tok
@@ -181,7 +181,10 @@ The look of the editor: themes, tokens, thicknesses, windows, dimension lines, n
   93-121 · 1.6k · 4.11. Themes and colour (`T1`)
   122-164 · 4.3k · 4.12. The drawing language (`V1`, `T1`)
 
-### TODO.md · 24 lines · 1.2k chars · ≈0.3k tok
+### guide/README.md · 20 lines · 1.3k chars · ≈0.4k tok
+The user guide: contents
+
+### TODO.md · 28 lines · 1.5k chars · ≈0.4k tok
 Not done and not verified
 
 ### adr/0001-engine-client-separation.md · 96 lines · 5.9k chars · ≈1.7k tok
@@ -257,7 +260,50 @@ DreamSourceLab DSLogic Plus (a logic analyser)
 ### devices/ow18b.md · 30 lines · 1.7k chars · ≈0.5k tok
 OWON OW18B (a BLE multimeter)
 
-### nodes.md · 3891 lines · 91.5k chars · ≈26.1k tok
+### guide/01-first-steps.md · 85 lines · 3.6k chars · ≈1.0k tok
+User guide: start, first patch, panel
+
+### guide/02-how-a-patch-thinks.md · 144 lines · 6.5k chars · ≈1.8k tok
+User guide: hot and cold inlets, order, messages, time, loops
+5-20 · 0.7k · Values travel along the wires
+21-40 · 0.7k · Hot and cold inlets
+41-66 · 1.4k · Order: the trigger
+67-70 · 0.2k · Depth first
+71-97 · 0.8k · Lists are messages
+98-113 · 0.3k · Time
+114-126 · 0.7k · Loops
+127-134 · 0.7k · Order in a large patch
+135-138 · 0.2k · When something is wrong
+139-144 · 0.4k · If you know Max or Pure Data
+
+### guide/03-logger.md · 53 lines · 2.2k chars · ≈0.6k tok
+Tutorial: log readings to a file
+
+### guide/04-sweep.md · 46 lines · 2.4k chars · ≈0.7k tok
+Tutorial: measure a curve with SCPI
+
+### guide/05-esp32.md · 45 lines · 2.7k chars · ≈0.8k tok
+Tutorial: an ESP32 with a sensor and a light
+
+### guide/06-camera.md · 52 lines · 2.4k chars · ≈0.7k tok
+Tutorial: measure with a camera
+
+### guide/07-python.md · 95 lines · 3.2k chars · ≈0.9k tok
+Tutorial: your own node in Python
+
+### guide/08-recipes.md · 157 lines · 4.3k chars · ≈1.2k tok
+Recipes
+
+### guide/09-editor.md · 76 lines · 3.4k chars · ≈1.0k tok
+The editor and the panel
+
+### guide/10-laboratory.md · 76 lines · 3.1k chars · ≈0.9k tok
+In the laboratory
+
+### guide/11-troubleshooting.md · 75 lines · 3.6k chars · ≈1.0k tok
+When it does not work
+
+### nodes.md · 3891 lines · 98.8k chars · ≈28.2k tok
 Reference of all nodes (generated; do not read whole)
 (entry ends at the next entry's start − 1)
 7-26 · Categories
@@ -279,4 +325,4 @@ Reference of all nodes (generated; do not read whole)
 3401-3772 · ui: bar@3405 button@3417 chart@3435 display@3453 gauge@3465 histogram@3477 knob@3489 led@3508 logic@3520 menu@3532 message@3551 note@3571 number@3579 plot@3598 radio@3610 scope@3629 slider@3641 table@3660 textedit@3672 textlog@3690 toggle@3702 valve@3722 video@3743 xy@3761
 3773-3891 · wave: wave.concat@3777 wave.dt@3796 wave.info@3815 wave.samples@3837 wave.slice@3855 wave.times@3875
 
-total: 27 files · 500.3k chars · ≈143k tok
+total: 39 files · 548.3k chars · ≈157k tok

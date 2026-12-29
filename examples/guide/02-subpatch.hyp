@@ -1,0 +1,170 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "02 subpatch",
+    "description": "A patch inside a box, with an inlet and an outlet",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "message",
+      "args": [
+        100
+      ],
+      "pos": [
+        40.0,
+        80.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "p",
+      "args": [
+        "celsius-to-fahrenheit"
+      ],
+      "pos": [
+        40.0,
+        130.0
+      ],
+      "patch": {
+        "nodes": [
+          {
+            "id": 1,
+            "type": "inlet",
+            "args": [
+              "celsius"
+            ],
+            "pos": [
+              40.0,
+              30.0
+            ]
+          },
+          {
+            "id": 2,
+            "type": "*",
+            "args": [
+              1.8
+            ],
+            "pos": [
+              40.0,
+              80.0
+            ]
+          },
+          {
+            "id": 3,
+            "type": "+",
+            "args": [
+              32
+            ],
+            "pos": [
+              40.0,
+              130.0
+            ]
+          },
+          {
+            "id": 4,
+            "type": "outlet",
+            "args": [
+              "fahrenheit"
+            ],
+            "pos": [
+              40.0,
+              180.0
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              0
+            ],
+            "to": [
+              2,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              2,
+              0
+            ],
+            "to": [
+              3,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              3,
+              0
+            ],
+            "to": [
+              4,
+              0
+            ],
+            "order": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "print",
+      "args": [
+        "fahrenheit"
+      ],
+      "pos": [
+        40.0,
+        180.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

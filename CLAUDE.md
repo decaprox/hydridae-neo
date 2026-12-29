@@ -18,6 +18,7 @@ A dataflow environment for laboratory automation (in the spirit of Max/Pd): `hyd
 | protocol messages; who sends what | `src/protocol/`; `src/hub/`, `src/server/`, `src/client/` |
 | editor logic without widgets; the widgets | `src/editor_core/`; `src/editor_widgets/` |
 | the command line of `hyd` | `src/hyd/` |
+| the user guide; the example behind `F1` | `docs/guide/`, `examples/guide/`; `examples/nodes/` (`make guide-check`, `make guide-shots`) |
 | Python nodes; plugins | `src/python/`, `python/hydridae/`; `src/plugin_api/` |
 
 Do not read `third_party/`, `tests/golden/`, `tests/vectors/`, `examples/help/`, `build/` without need: they are large or generated.
@@ -52,4 +53,5 @@ make check 2>&1 | tail -40                                          # everything
 1. it has a test, and `make check` passes;
 2. the golden traces match (`ctest --preset dev -R hyd.golden`), or their change is meant and explained;
 3. the section of `docs/internals/` that describes the behaviour is corrected in the same commit, then `make docs-index`;
-4. after a change of a node's ports or description: `make docs`.
+4. after a change of a node's ports or description: `make docs`;
+5. what a user sees differently is corrected in `docs/guide/` (`ctest --preset dev -R hyd.guide`).

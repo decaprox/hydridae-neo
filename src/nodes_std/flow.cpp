@@ -139,7 +139,7 @@ private:
 
 Ports keyed_ports(std::span<const Value> keys, std::string_view what)
 {
-    Ports p = Ports().hot("in", PortType::Any, "");
+    Ports p = Ports().hot("in", PortType::Any, "any value");
     for (const Value &k : keys)
         p = p.outlet(to_string(k), PortType::Any, std::string(what) + " `" + to_string(k) + "`");
     return p.outlet("else", PortType::Any, "unmatched input");
@@ -399,6 +399,27 @@ private:
     std::int64_t next_;
 };
 
+std::string port_text(const Conv &c)
+{
+    switch (c.kind) {
+    case Conv::Kind::Bang:
+        return "a bang";
+    case Conv::Kind::Float:
+        return "the input as a number";
+    case Conv::Kind::Int:
+        return "the input as an integer";
+    case Conv::Kind::Symbol:
+        return "the input as a word";
+    case Conv::Kind::List:
+        return "the input as a list";
+    case Conv::Kind::Any:
+        return "the input as it is";
+    case Conv::Kind::Const:
+        return "always " + to_string(c.constant);
+    }
+    return {};
+}
+
 } // namespace
 
 void register_flow_rest(Registry &r);
@@ -420,9 +441,9 @@ void register_flow(Registry &r)
                 for (const Value &a : args)
                     convs.push_back(Conv::parse(a));
             }
-            Ports p = Ports().hot("in", PortType::Any, "");
+            Ports p = Ports().hot("in", PortType::Any, "any value");
             for (std::size_t i = 0; i < convs.size(); ++i)
-                p = p.outlet(std::to_string(i), convs[i].port_type(), "");
+                p = p.outlet(std::to_string(i), convs[i].port_type(), port_text(convs[i]));
             return Instance::make<Trigger>(std::move(p), std::move(convs)).with_policy(Policy::Any);
         });
     r.add(
@@ -451,7 +472,7 @@ void register_flow(Registry &r)
             return Instance::make<Counter>(Ports()
                                                .hot("in", PortType::Any, "bang or reset")
                                                .cold("set", PortType::Number, "next value")
-                                               .outlet("count", PortType::Int, "")
+                                               .outlet("count", PortType::Int, "the count")
                                                .outlet("wrap", PortType::Bang, "on wrap-around"),
                                            min, max);
         });
@@ -470,8 +491,8 @@ void register_flow_rest(Registry &r)
               return Instance::make<Get>(
                   Ports()
                       .hot("in", PortType::Any, "dict or list")
-                      .cold("key", PortType::Any, "")
-                      .outlet("value", PortType::Any, "")
+                      .cold("key", PortType::Any, "key or index, stored")
+                      .outlet("value", PortType::Any, "what was found")
                       .outlet("missing", PortType::Any, "input when not found"),
                   args[0]);
           });
@@ -479,11 +500,12 @@ void register_flow_rest(Registry &r)
               .with_args("[separator]"),
           [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
               const std::string sep = args.empty() ? " " : text_of(args[0]);
-              return Instance::make<Join>(Ports()
-                                              .hot("list", PortType::Any, "")
-                                              .cold("separator", PortType::Any, "")
-                                              .outlet("text", PortType::Symbol, ""),
-                                          sep);
+              return Instance::make<Join>(
+                  Ports()
+                      .hot("list", PortType::Any, "the list")
+                      .cold("separator", PortType::Any, "text between the items")
+                      .outlet("text", PortType::Symbol, "the joined text"),
+                  sep);
           });
     r.add(NodeDoc(
               "route", "flow",
@@ -509,9 +531,10 @@ void register_flow_rest(Registry &r)
                   args.size() > 1 ? args[1].as_i64().value_or(0) : 0, 0, n);
               Ports p = Ports()
                             .cold("control", PortType::Number, "0 closes, k opens outlet k")
-                            .hot("data", PortType::Any, "");
+                            .hot("data", PortType::Any, "value to pass on");
               for (std::int64_t i = 1; i <= n; ++i)
-                  p = p.outlet(std::to_string(i), PortType::Any, "");
+                  p = p.outlet(std::to_string(i), PortType::Any,
+                               "open when the control is " + std::to_string(i));
               return Instance::make<Gate>(std::move(p), open, n);
           });
     r.add(NodeDoc("pack", "flow",
@@ -524,16 +547,16 @@ void register_flow_rest(Registry &r)
               Ports p = Ports().hot("0", PortType::Any, "element 0, outputs the list");
               for (std::size_t i = 1; i < init.size(); ++i)
                   p = p.cold(std::to_string(i), PortType::Any, "element " + std::to_string(i));
-              p = p.outlet("list", PortType::List, "");
+              p = p.outlet("list", PortType::List, "the list");
               return Instance::make<Pack>(std::move(p), std::move(init));
           });
     r.add(NodeDoc("unpack", "flow", "Splits a list to outlets, right to left.")
               .with_args("[placeholder\xe2\x80\xa6] (one outlet per argument, default 2)"),
           [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
               const std::size_t n = args.empty() ? 2 : args.size();
-              Ports p = Ports().hot("list", PortType::Any, "");
+              Ports p = Ports().hot("list", PortType::Any, "the list");
               for (std::size_t i = 0; i < n; ++i)
-                  p = p.outlet(std::to_string(i), PortType::Any, "");
+                  p = p.outlet(std::to_string(i), PortType::Any, "item " + std::to_string(i));
               return Instance::make<Unpack>(std::move(p), n);
           });
     r.add(NodeDoc("change", "flow", "Passes the input only if it differs from the previous one.")
@@ -543,7 +566,9 @@ void register_flow_rest(Registry &r)
               if (!args.empty())
                   initial = args[0];
               return Instance::make<Change>(
-                  Ports().hot("in", PortType::Any, "").outlet("out", PortType::Any, ""),
+                  Ports()
+                      .hot("in", PortType::Any, "any value")
+                      .outlet("out", PortType::Any, "the value, if it is new"),
                   std::move(initial));
           });
 }

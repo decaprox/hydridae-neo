@@ -275,4 +275,69 @@ std::optional<Symbol> arg_symbol(std::span<const Value> args, std::size_t i)
     return std::nullopt;
 }
 
+namespace {
+
+const char *symbol_name(char c)
+{
+    switch (c) {
+    case '+':
+        return "plus";
+    case '-':
+        return "minus";
+    case '*':
+        return "times";
+    case '/':
+        return "div";
+    case '%':
+        return "mod";
+    case '<':
+        return "lt";
+    case '>':
+        return "gt";
+    case '=':
+        return "eq";
+    case '!':
+        return "not";
+    case '&':
+        return "and";
+    case '|':
+        return "or";
+    case '^':
+        return "xor";
+    case '~':
+        return "tilde";
+    default:
+        return "x";
+    }
+}
+
+bool plain(char c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' ||
+           c == '-' || c == '_';
+}
+
+} // namespace
+
+std::string node_file_name(std::string_view node)
+{
+    if (std::ranges::all_of(node, plain))
+        return std::string(node);
+    if (std::ranges::all_of(node, [](char c) { return plain(c) || c == '/'; })) {
+        std::string out;
+        for (const char c : node)
+            out += c == '/' ? std::string("__") : std::string(1, c);
+        return out;
+    }
+    std::string out = "op_";
+    bool first = true;
+    for (const char c : node) {
+        if (!first)
+            out += '_';
+        first = false;
+        out += plain(c) ? std::string(1, c) : std::string(symbol_name(c));
+    }
+    return out;
+}
+
 } // namespace hy

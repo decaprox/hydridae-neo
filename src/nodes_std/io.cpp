@@ -45,16 +45,17 @@ void register_io(Registry &r)
           });
     r.add(NodeDoc("bang", "io", "Converts any input to a bang.").alias("b"),
           [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
-              return Instance::make<Bang>(
-                  Ports().hot("in", PortType::Any, "anything").outlet("bang", PortType::Bang, ""));
+              return Instance::make<Bang>(Ports()
+                                              .hot("in", PortType::Any, "anything")
+                                              .outlet("bang", PortType::Bang, "bang"));
           });
-    r.add(
-        NodeDoc("loadbang", "io",
-                "Sends a bang when the node starts (patch load or creation); also on any input."),
-        [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
-            return Instance::make<LoadBang>(
-                Ports().hot("in", PortType::Any, "bang again").outlet("bang", PortType::Bang, ""));
-        });
+    r.add(NodeDoc("loadbang", "io",
+                  "Sends a bang when the node starts (patch load or creation); also on any input."),
+          [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
+              return Instance::make<LoadBang>(Ports()
+                                                  .hot("in", PortType::Any, "bang again")
+                                                  .outlet("bang", PortType::Bang, "bang"));
+          });
 }
 
 } // namespace hy::nodes_std

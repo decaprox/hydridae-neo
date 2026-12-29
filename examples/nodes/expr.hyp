@@ -1,0 +1,160 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "expr example",
+    "description": "A formula instead of a chain of arithmetic nodes. Every name becomes an inlet, the first one is hot.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### expr\nA formula instead of a chain of arithmetic nodes. Every name becomes an inlet, the first one is hot.\n\nIn the log:\n- `hypotenuse: 5.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        3
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "message",
+      "args": [
+        4
+      ],
+      "pos": [
+        210.0,
+        336.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "expr",
+      "args": [
+        "sqrt(a^2",
+        "+",
+        "b^2)"
+      ],
+      "pos": [
+        40.0,
+        396.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "hypotenuse"
+      ],
+      "pos": [
+        40.0,
+        456.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

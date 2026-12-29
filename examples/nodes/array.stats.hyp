@@ -1,0 +1,190 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "array.stats example",
+    "description": "Mean, RMS, minimum, maximum and standard deviation of an array or a list, right to left.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          238
+        ],
+        "text": "### array.stats\nMean, RMS, minimum, maximum and standard deviation of an array or a list, right to left.\n\nIn the log:\n- `std: 1.118033988749895`\n- `max: 4.0`\n- `min: 1.0`\n- `rms: 2.7386127875258306`\n- `mean: 2.5`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        288.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "pos": [
+        40.0,
+        348.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "array.stats",
+      "pos": [
+        40.0,
+        408.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "mean"
+      ],
+      "pos": [
+        40.0,
+        468.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "rms"
+      ],
+      "pos": [
+        210.0,
+        468.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "min"
+      ],
+      "pos": [
+        380.0,
+        468.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "max"
+      ],
+      "pos": [
+        40.0,
+        528.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "print",
+      "args": [
+        "std"
+      ],
+      "pos": [
+        210.0,
+        528.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        2
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        3
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        4
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

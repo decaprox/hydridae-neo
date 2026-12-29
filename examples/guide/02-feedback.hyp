@@ -1,0 +1,166 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "02 feedback",
+    "description": "A loop of wires needs a delay in it, or the engine stops it",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "int",
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "n"
+      ],
+      "pos": [
+        40.0,
+        220.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "+",
+      "args": [
+        1
+      ],
+      "pos": [
+        180.0,
+        150.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "t",
+      "args": [
+        "b",
+        "i"
+      ],
+      "pos": [
+        180.0,
+        90.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "delay",
+      "args": [
+        100
+      ],
+      "pos": [
+        300.0,
+        150.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "note",
+      "attrs": {
+        "size": [
+          280,
+          90
+        ],
+        "text": "Every turn waits 100 ms in the `delay`. Without it the turns would all happen at the same moment and never end."
+      },
+      "pos": [
+        420.0,
+        80.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        2,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -373,7 +373,8 @@ void register_gen(Registry &r)
                   if (shape == Shape::Square)
                       p = p.cold("duty", PortType::Number, "the part of a period high, 0..1");
                   const Settings s = settings_of(args, attrs);
-                  p = p.outlet("out", s.block > 0 ? PortType::Waveform : PortType::Float, "");
+                  p = p.outlet("out", s.block > 0 ? PortType::Waveform : PortType::Float,
+                               "the wave: a number, or a waveform with @block");
                   return Instance::make<Gen>(std::move(p), shape, s);
               });
     }
@@ -388,7 +389,8 @@ void register_gen(Registry &r)
               Ports p = Ports()
                             .hot("on/off", PortType::Any, "bang, start, stop, 0/1, reset")
                             .cold("data", PortType::Any, "array, waveform or list of numbers")
-                            .outlet("out", s.block > 0 ? PortType::Waveform : PortType::Float, "");
+                            .outlet("out", s.block > 0 ? PortType::Waveform : PortType::Float,
+                                    "the wave: a number, or a waveform with @block");
               return Instance::make<Gen>(std::move(p), Shape::Table, s);
           });
 }

@@ -116,9 +116,10 @@ void register_bus(Registry &r)
               std::optional<std::string> name;
               if (!args.empty())
                   name = name_of(args[0]);
-              return Instance::make<Receive>(
-                  Ports().cold("name", PortType::Any, "bus name").outlet("out", PortType::Any, ""),
-                  std::move(name));
+              return Instance::make<Receive>(Ports()
+                                                 .cold("name", PortType::Any, "bus name")
+                                                 .outlet("out", PortType::Any, "the value"),
+                                             std::move(name));
           });
     r.add(NodeDoc(
               "value", "flow",
@@ -132,7 +133,7 @@ void register_bus(Registry &r)
               return Instance::make<Variable>(
                   Ports()
                       .hot("in", PortType::Any, "bang outputs, a value sets")
-                      .outlet("out", PortType::Any, ""),
+                      .outlet("out", PortType::Any, "the value"),
                   name_of(args[0]));
           });
 }

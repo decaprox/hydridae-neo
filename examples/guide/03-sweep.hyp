@@ -1,0 +1,655 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "03 sweep",
+    "description": "Step a supply, wait, measure, plot the curve and save it",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          560,
+          90
+        ],
+        "text": "### Current against voltage\nStart `python3 examples/guide/sim/scpi_diode.py`, or put the address of your supply into the `scpi` box. Then press **start**."
+      },
+      "pos": [
+        40.0,
+        10.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "button",
+      "attrs": {
+        "label": "start"
+      },
+      "pos": [
+        40.0,
+        130.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          50.0
+        ],
+        "size": [
+          40.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b",
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        180.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "metro",
+      "args": [
+        200
+      ],
+      "pos": [
+        40.0,
+        300.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "message",
+      "args": [
+        "reset"
+      ],
+      "pos": [
+        150.0,
+        240.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "message",
+      "args": [
+        "clear"
+      ],
+      "pos": [
+        260.0,
+        240.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "message",
+      "args": [
+        "OUTP",
+        "ON"
+      ],
+      "pos": [
+        370.0,
+        240.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "counter",
+      "args": [
+        0,
+        20
+      ],
+      "pos": [
+        40.0,
+        350.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "*",
+      "args": [
+        0.04
+      ],
+      "pos": [
+        40.0,
+        400.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "t",
+      "args": [
+        "b",
+        "f",
+        "f"
+      ],
+      "pos": [
+        40.0,
+        450.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "pack",
+      "args": [
+        "VOLT",
+        0
+      ],
+      "pos": [
+        330.0,
+        500.0
+      ]
+    },
+    {
+      "id": 12,
+      "type": "t",
+      "args": [
+        "b",
+        "f"
+      ],
+      "pos": [
+        330.0,
+        450.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "delay",
+      "args": [
+        100
+      ],
+      "pos": [
+        40.0,
+        500.0
+      ]
+    },
+    {
+      "id": 14,
+      "type": "message",
+      "args": [
+        "MEAS:CURR?"
+      ],
+      "pos": [
+        40.0,
+        550.0
+      ]
+    },
+    {
+      "id": 15,
+      "type": "t",
+      "args": [
+        "b",
+        0
+      ],
+      "pos": [
+        180.0,
+        350.0
+      ]
+    },
+    {
+      "id": 16,
+      "type": "delay",
+      "args": [
+        400
+      ],
+      "pos": [
+        180.0,
+        400.0
+      ]
+    },
+    {
+      "id": 17,
+      "type": "message",
+      "args": [
+        "OUTP",
+        "OFF"
+      ],
+      "pos": [
+        180.0,
+        550.0
+      ]
+    },
+    {
+      "id": 18,
+      "type": "scpi",
+      "args": [
+        "tcp:127.0.0.1:5025"
+      ],
+      "pos": [
+        40.0,
+        610.0
+      ]
+    },
+    {
+      "id": 19,
+      "type": "t",
+      "args": [
+        "b",
+        "f"
+      ],
+      "pos": [
+        40.0,
+        660.0
+      ]
+    },
+    {
+      "id": 20,
+      "type": "float",
+      "pos": [
+        40.0,
+        710.0
+      ]
+    },
+    {
+      "id": 21,
+      "type": "pack",
+      "args": [
+        0,
+        0
+      ],
+      "pos": [
+        40.0,
+        760.0
+      ]
+    },
+    {
+      "id": 22,
+      "type": "xy",
+      "attrs": {
+        "label": "current, A, against voltage, V"
+      },
+      "pos": [
+        40.0,
+        820.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          130.0
+        ],
+        "size": [
+          440.0,
+          300.0
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "type": "csv.write",
+      "args": [
+        "sweep.csv"
+      ],
+      "attrs": {
+        "header": "volts,amps"
+      },
+      "pos": [
+        300.0,
+        820.0
+      ]
+    },
+    {
+      "id": 24,
+      "type": "print",
+      "args": [
+        "point"
+      ],
+      "pos": [
+        300.0,
+        870.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        2
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        3
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        22,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        1
+      ],
+      "to": [
+        15,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        0
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        13,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        1
+      ],
+      "to": [
+        12,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        2
+      ],
+      "to": [
+        20,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        11,
+        0
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        12,
+        1
+      ],
+      "to": [
+        11,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        13,
+        0
+      ],
+      "to": [
+        14,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        14,
+        0
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        15,
+        0
+      ],
+      "to": [
+        16,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        15,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        16,
+        0
+      ],
+      "to": [
+        17,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        17,
+        0
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        18,
+        0
+      ],
+      "to": [
+        19,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        19,
+        0
+      ],
+      "to": [
+        20,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        19,
+        1
+      ],
+      "to": [
+        21,
+        1
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        20,
+        0
+      ],
+      "to": [
+        21,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        21,
+        0
+      ],
+      "to": [
+        22,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        21,
+        0
+      ],
+      "to": [
+        23,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        21,
+        0
+      ],
+      "to": [
+        24,
+        0
+      ],
+      "order": 2
+    }
+  ]
+}

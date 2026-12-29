@@ -356,10 +356,11 @@ void register_nodes(Registry &registry)
         [](std::span<const Value> args, const Attrs &) -> std::expected<Instance, std::string> {
             const double s =
                 std::clamp(args.empty() ? 5.0 : args[0].as_f64().value_or(5.0), 0.5, 60.0);
-            return Instance::make<Scan>(Ports{}
-                                            .hot("bang", PortType::Any, "start a scan")
-                                            .outlet("devices", PortType::List, ""),
-                                        s);
+            return Instance::make<Scan>(
+                Ports{}
+                    .hot("bang", PortType::Any, "start a scan")
+                    .outlet("devices", PortType::List, "list of {address, name, rssi}"),
+                s);
         });
 }
 

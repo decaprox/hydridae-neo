@@ -304,10 +304,11 @@ void register_nodes(Registry &registry)
     registry.add(NodeDoc("midi.ports", "midi",
                          "Lists MIDI input (left) and output (right) port names on any input."),
                  [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
-                     return Instance::make<MidiPorts>(Ports{}
-                                                          .hot("bang", PortType::Any, "")
-                                                          .outlet("inputs", PortType::List, "")
-                                                          .outlet("outputs", PortType::List, ""));
+                     return Instance::make<MidiPorts>(
+                         Ports{}
+                             .hot("bang", PortType::Any, "list the ports")
+                             .outlet("inputs", PortType::List, "names of input ports")
+                             .outlet("outputs", PortType::List, "names of output ports"));
                  });
 }
 

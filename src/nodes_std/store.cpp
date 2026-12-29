@@ -58,8 +58,10 @@ void register_store(Registry &r)
     for (const Def d : {Def{"float", "f", Kind::Float, PortType::Float},
                         Def{"int", "i", Kind::Int, PortType::Int}}) {
         r.add(NodeDoc(d.name, "store",
-                      std::string("Stores a ") + d.name +
-                          ". Left: number stores and outputs, bang outputs. Right: stores.")
+                      std::string("Remembers ") +
+                          (d.kind == Kind::Int ? "an integer" : "a number") +
+                          ". Left: a number is stored and sent, a bang sends the stored one. "
+                          "Right: a number is stored without sending.")
                   .alias(d.alias)
                   .with_args("[initial=0]"),
               [d](std::span<const Value> args,
@@ -72,7 +74,7 @@ void register_store(Registry &r)
                       Ports()
                           .hot("in", PortType::Any, "number or bang")
                           .cold("set", PortType::Number, "store without output")
-                          .outlet("out", d.ty, ""),
+                          .outlet("out", d.ty, "the stored number"),
                       d.kind, std::move(*value));
               });
     }

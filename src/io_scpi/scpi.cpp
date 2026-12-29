@@ -465,25 +465,26 @@ void register_nodes(Registry &registry)
                 "with the query on the right outlet. Resource tcp:host[:port] (5025) or "
                 "usbtmc:/dev/usbtmc0. @timeout ms.");
     doc.args = "<tcp:host[:port] | usbtmc:/dev/usbtmcN> [@timeout 2000]";
-    registry.add(std::move(doc),
-                 [](std::span<const Value> args,
-                    const Attrs &attrs) -> std::expected<Instance, std::string> {
-                     if (args.empty())
-                         return std::unexpected("resource expected, e.g. tcp:192.168.1.50");
-                     double ms = 2000.0;
-                     if (const auto t = attrs.find("timeout"); t != attrs.end())
-                         ms = t->second.as_f64().value_or(2000.0);
-                     ms = std::max(ms, 1.0);
-                     auto r = parse_resource(to_string(args[0]));
-                     if (!r)
-                         return std::unexpected(r.error());
-                     return Instance::make<Scpi>(
-                         Ports{}
-                             .hot("command", PortType::Any, "SCPI command or query")
-                             .outlet("answer", PortType::Any, "")
-                             .outlet("query", PortType::String, "the query that was answered"),
-                         std::move(*r), std::chrono::milliseconds(static_cast<std::int64_t>(ms)));
-                 });
+    registry.add(
+        std::move(doc),
+        [](std::span<const Value> args,
+           const Attrs &attrs) -> std::expected<Instance, std::string> {
+            if (args.empty())
+                return std::unexpected("resource expected, e.g. tcp:192.168.1.50");
+            double ms = 2000.0;
+            if (const auto t = attrs.find("timeout"); t != attrs.end())
+                ms = t->second.as_f64().value_or(2000.0);
+            ms = std::max(ms, 1.0);
+            auto r = parse_resource(to_string(args[0]));
+            if (!r)
+                return std::unexpected(r.error());
+            return Instance::make<Scpi>(
+                Ports{}
+                    .hot("command", PortType::Any, "SCPI command or query")
+                    .outlet("answer", PortType::Any, "answer to a query: a number, a list or text")
+                    .outlet("query", PortType::String, "the query that was answered"),
+                std::move(*r), std::chrono::milliseconds(static_cast<std::int64_t>(ms)));
+        });
 }
 
 } // namespace hy::io_scpi

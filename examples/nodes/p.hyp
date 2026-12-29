@@ -1,0 +1,163 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "p example",
+    "description": "A patch inside a box. Its inlet and outlet nodes become its ports. A middle click opens it.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### p\nA patch inside a box. Its `inlet` and `outlet` nodes become its ports. A middle click opens it.\n\nIn the log:\n- `square: 9.0`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        3
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "p",
+      "args": [
+        "square"
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ],
+      "patch": {
+        "nodes": [
+          {
+            "id": 1,
+            "type": "inlet",
+            "args": [
+              "x"
+            ],
+            "pos": [
+              40.0,
+              30.0
+            ]
+          },
+          {
+            "id": 2,
+            "type": "expr",
+            "args": [
+              "x^2"
+            ],
+            "pos": [
+              40.0,
+              80.0
+            ]
+          },
+          {
+            "id": 3,
+            "type": "outlet",
+            "args": [
+              "x2"
+            ],
+            "pos": [
+              40.0,
+              130.0
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              0
+            ],
+            "to": [
+              2,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              2,
+              0
+            ],
+            "to": [
+              3,
+              0
+            ],
+            "order": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "square"
+      ],
+      "pos": [
+        40.0,
+        396.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

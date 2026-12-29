@@ -1,0 +1,147 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "value example",
+    "description": "A variable: every value with the same name shares it. A number stores, a bang reads.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          166
+        ],
+        "text": "### value\nA variable: every `value` with the same name shares it. A number stores, a bang reads.\n\nIn the log:\n- `gain: 7`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        216.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        276.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "message",
+      "args": [
+        7
+      ],
+      "pos": [
+        210.0,
+        336.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "value",
+      "args": [
+        "gain"
+      ],
+      "pos": [
+        210.0,
+        396.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "value",
+      "args": [
+        "gain"
+      ],
+      "pos": [
+        40.0,
+        336.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "gain"
+      ],
+      "pos": [
+        40.0,
+        396.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

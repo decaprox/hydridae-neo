@@ -1,0 +1,165 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "02 time",
+    "description": "metro repeats, delay waits; both stay exact",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        80.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "print",
+      "args": [
+        "start"
+      ],
+      "pos": [
+        160.0,
+        140.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "delay",
+      "args": [
+        250
+      ],
+      "pos": [
+        40.0,
+        140.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "250 ms later"
+      ],
+      "pos": [
+        40.0,
+        200.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "metro",
+      "args": [
+        100
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        300.0,
+        30.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "counter",
+      "pos": [
+        300.0,
+        80.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "tick"
+      ],
+      "pos": [
+        300.0,
+        130.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        1,
+        0
+      ],
+      "to": [
+        2,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        2,
+        1
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

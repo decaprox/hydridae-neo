@@ -364,12 +364,13 @@ void register_nodes(Registry &registry)
                                    .outlet("status", PortType::Symbol, "open, closed, error");
                      return Instance::make<Serial>(std::move(p), std::move(s), std::move(eol));
                  });
-    registry.add(
-        NodeDoc("serial.ports", "device", "Lists serial ports on any input."),
-        [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
-            return Instance::make<SerialPorts>(
-                Ports{}.hot("bang", PortType::Any, "").outlet("ports", PortType::List, ""));
-        });
+    registry.add(NodeDoc("serial.ports", "device", "Lists serial ports on any input."),
+                 [](std::span<const Value>, const Attrs &) -> std::expected<Instance, std::string> {
+                     return Instance::make<SerialPorts>(
+                         Ports{}
+                             .hot("bang", PortType::Any, "list the ports")
+                             .outlet("ports", PortType::List, "list of serial ports"));
+                 });
 }
 
 } // namespace hy::io_serial

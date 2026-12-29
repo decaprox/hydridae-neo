@@ -64,6 +64,14 @@ if(BUILD_TESTING)
     set_tests_properties(hyd.docs PROPERTIES LABELS "core;conformance")
   endif()
 
+  # The user guide against the program: links, logs, boxes, the patches of examples/guide and nodes.
+  if(HY_PYTHON3)
+    add_test(NAME hyd.guide
+      COMMAND ${HY_PYTHON3} -I ${CMAKE_SOURCE_DIR}/docs/tools/check_guide.py $<TARGET_FILE:hyd>
+              ${CMAKE_SOURCE_DIR})
+    set_tests_properties(hyd.guide PROPERTIES LABELS "core;conformance" PROCESSORS 6)
+  endif()
+
   # Entries that need Python run when hy::python is built (M7).
   set(_hyd_golden_skip "needs-python")
   if(TARGET hy_python)

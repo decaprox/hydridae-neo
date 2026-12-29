@@ -303,9 +303,12 @@ Ports ports_of(const std::vector<std::pair<std::string, bool>> &inlets,
 {
     Ports p;
     for (const auto &[name, hot] : inlets)
-        p.inlets.push_back(PortSpec{name, PortType::Any, hot, ""});
+        p.inlets.push_back(
+            PortSpec{name, PortType::Any, hot,
+                     hot ? "argument of `fire`, makes it run" : "argument of `fire`, stored"});
     for (const std::string &name : outlets)
-        p.outlets.push_back(PortSpec{name, PortType::Any, false, ""});
+        p.outlets.push_back(
+            PortSpec{name, PortType::Any, false, "what `fire` returns or `emit` sends"});
     return p;
 }
 

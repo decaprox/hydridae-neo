@@ -1,0 +1,105 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "metro example",
+    "description": "Sends a bang again and again, every 250 ms here. @autostart starts it with the patch; otherwise send it 1 or 0.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          238
+        ],
+        "text": "### metro\nSends a bang again and again, every 250 ms here. `@autostart` starts it with the patch; otherwise send it 1 or 0.\n\nIn the log:\n- `tick: 0`\n- `tick: 1`\n- `tick: 2`\n- `tick: 3`\n- `tick: 4`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "toggle",
+      "args": [
+        1
+      ],
+      "pos": [
+        40.0,
+        288.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "metro",
+      "args": [
+        250
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        40.0,
+        348.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "counter",
+      "pos": [
+        40.0,
+        408.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "tick"
+      ],
+      "pos": [
+        40.0,
+        468.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

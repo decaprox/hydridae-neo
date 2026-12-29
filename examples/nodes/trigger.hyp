@@ -1,0 +1,148 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "trigger example",
+    "description": "Sends one input to several places, right to left, turned into what each letter says: b a bang, i an integer, f a number, a as it is. The order decides which wire goes first.",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          480,
+          220
+        ],
+        "text": "### trigger\nSends one input to several places, **right to left**, turned into what each letter says: `b` a bang, `i` an integer, `f` a number, `a` as it is. The order decides which wire goes first.\n\nIn the log:\n- `first: as it is: 3.7`\n- `second: integer: 3`\n- `third: bang: bang`"
+      },
+      "pos": [
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        270.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "message",
+      "args": [
+        3.7
+      ],
+      "pos": [
+        40.0,
+        330.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "trigger",
+      "args": [
+        "b",
+        "i",
+        "a"
+      ],
+      "pos": [
+        40.0,
+        390.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "print",
+      "args": [
+        "third: bang"
+      ],
+      "pos": [
+        40.0,
+        450.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "print",
+      "args": [
+        "second: integer"
+      ],
+      "pos": [
+        210.0,
+        450.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "print",
+      "args": [
+        "first: as it is"
+      ],
+      "pos": [
+        380.0,
+        450.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        2
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -135,24 +135,28 @@ void register_math(Registry &r)
         const bool is_cmp = def.op == Op::Eq || def.op == Op::Ne || def.op == Op::Lt ||
                             def.op == Op::Gt || def.op == Op::Le || def.op == Op::Ge ||
                             def.op == Op::And || def.op == Op::Or;
-        r.add(NodeDoc(def.name, "math", def.description).with_args("[right-operand]"),
-              [def, is_cmp](std::span<const Value> args,
-                            const Attrs &) -> std::expected<Instance, std::string> {
-                  double right = 0.0;
-                  if (!args.empty()) {
-                      const auto n = args[0].as_f64();
-                      if (!n)
-                          return std::unexpected("operand must be a number, got " +
-                                                 quoted(args[0]));
-                      right = *n;
-                  }
-                  return Instance::make<BinOp>(
-                      Ports()
-                          .hot("left", PortType::Any, "number, `a b` list, or bang to recompute")
-                          .cold("right", PortType::Number, "right operand")
-                          .outlet("result", is_cmp ? PortType::Bool : PortType::Float, ""),
-                      def.op, right);
-              });
+        r.add(
+            NodeDoc(def.name, "math",
+                    std::string(def.description) +
+                        ". The left inlet computes; the right one stores the second number, "
+                        "which is also the argument.")
+                .with_args("[right-operand]"),
+            [def, is_cmp](std::span<const Value> args,
+                          const Attrs &) -> std::expected<Instance, std::string> {
+                double right = 0.0;
+                if (!args.empty()) {
+                    const auto n = args[0].as_f64();
+                    if (!n)
+                        return std::unexpected("operand must be a number, got " + quoted(args[0]));
+                    right = *n;
+                }
+                return Instance::make<BinOp>(
+                    Ports()
+                        .hot("left", PortType::Any, "number, `a b` list, or bang to recompute")
+                        .cold("right", PortType::Number, "right operand")
+                        .outlet("result", is_cmp ? PortType::Bool : PortType::Float, "the result"),
+                    def.op, right);
+            });
     }
 }
 

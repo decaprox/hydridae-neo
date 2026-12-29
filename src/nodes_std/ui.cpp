@@ -986,7 +986,7 @@ Ports input_ports(PortType out)
     return Ports()
         .hot("in", PortType::Any, "sets and outputs; bang outputs")
         .cold("set", PortType::Any, "sets without output")
-        .outlet("out", out, "");
+        .outlet("out", out, "the value");
 }
 
 Instance indicator(const char *kind, bool numeric)
@@ -1013,9 +1013,10 @@ void register_ui(Registry &r)
 
     r.add(doc("button", "Clickable button; outputs bang when clicked or on any input."),
           [](std::span<const Value>, const Attrs &) -> Created {
-              return Instance::make<Button>(Ports()
-                                                .hot("in", PortType::Any, "flash and output bang")
-                                                .outlet("bang", PortType::Bang, ""))
+              return Instance::make<Button>(
+                         Ports()
+                             .hot("in", PortType::Any, "flash and output bang")
+                             .outlet("bang", PortType::Bang, "bang when pressed"))
                   .with_widget("button");
           });
     r.add(doc("message", "Message box: a click (or any input) sends its arguments; `bang` sends a "
@@ -1026,7 +1027,7 @@ void register_ui(Registry &r)
               return Instance::make<Message>(
                          Ports()
                              .hot("in", PortType::Any, "any input sends the message")
-                             .outlet("out", PortType::Any, ""),
+                             .outlet("out", PortType::Any, "the value"),
                          args)
                   .with_widget("message");
           });
@@ -1058,7 +1059,7 @@ void register_ui(Registry &r)
               const bool on = !args.empty() && args[0].is_truthy();
               return Instance::make<Toggle>(Ports()
                                                 .hot("in", PortType::Any, "bang flips, number sets")
-                                                .outlet("state", PortType::Bool, ""),
+                                                .outlet("state", PortType::Bool, "true when on"),
                                             on)
                   .with_widget("toggle");
           });
@@ -1072,7 +1073,7 @@ void register_ui(Registry &r)
                          Ports()
                              .hot("in", PortType::Any, "passes while open")
                              .cold("open", PortType::Any, "bang flips, number sets")
-                             .outlet("out", PortType::Any, ""),
+                             .outlet("out", PortType::Any, "the value"),
                          open)
                   .with_policy(Policy::Any)
                   .with_widget("valve");
@@ -1108,7 +1109,7 @@ void register_ui(Registry &r)
               return Instance::make<TextEdit>(
                          Ports()
                              .hot("in", PortType::Any, "set text; bang outputs")
-                             .outlet("text", PortType::String, ""),
+                             .outlet("text", PortType::String, "the text, on Enter"),
                          std::move(text))
                   .with_widget("textedit");
           });
@@ -1124,8 +1125,8 @@ void register_ui(Registry &r)
                   return Instance::make<Choice>(
                              Ports()
                                  .hot("in", PortType::Any, "index, item, or bang to re-send")
-                                 .outlet("index", PortType::Int, "")
-                                 .outlet("item", PortType::Any, ""),
+                                 .outlet("index", PortType::Int, "number of the item, from 0")
+                                 .outlet("item", PortType::Any, "the item itself"),
                              std::vector<Value>(args.begin(), args.end()))
                       .with_widget(name);
               });
