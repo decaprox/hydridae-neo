@@ -1,0 +1,106 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "ntc",
+    "description": "Temperature of an NTC thermistor from the voltage on it, divided from 3.3 V by 10 kOhm",
+    "args": "<R25> <B>",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          320,
+          60
+        ],
+        "text": "`#1` is the resistance at 25 °C, `#2` the constant B. Both are in the datasheet."
+      },
+      "pos": [
+        300.0,
+        30.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "inlet",
+      "args": [
+        "volts"
+      ],
+      "pos": [
+        40.0,
+        30.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "expr",
+      "args": [
+        "10000 * v / (3.3 - v)"
+      ],
+      "pos": [
+        40.0,
+        90.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "expr",
+      "args": [
+        "1 / (1 / 298.15 + ln(r / #1) / #2) - 273.15"
+      ],
+      "pos": [
+        40.0,
+        150.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "outlet",
+      "args": [
+        "celsius"
+      ],
+      "pos": [
+        40.0,
+        210.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

@@ -35,6 +35,13 @@ SHOTS = {
     "esp32": (G + "03-esp32.hyp", "patch", "1000x800", 700, ""),
     "camera": (G + "03-camera.hyp", "patch", "1000x900", 6000, ""),
     "camera-panel": (G + "03-camera.hyp", "panel", "900x700", 6000, ""),
+    "heater": (G + "03-heater.hyp", "patch", "1000x1000", 700, ""),
+    "heater-panel": (G + "03-heater.hyp", "panel", "900x700", 45000, ""),
+    "steps": (G + "03-steps.hyp", "patch", "1000x1000", 700, ""),
+    "steps-panel": (G + "03-steps.hyp", "panel", "900x700", 11000, ""),
+    "vibration": (G + "03-vibration.hyp", "patch", "1000x900", 4000, ""),
+    "vibration-panel": (G + "03-vibration.hyp", "panel", "900x700", 4000, ""),
+    "library": (G + "03-library.hyp", "patch", "1000x800", 700, ""),
     "python": (G + "03-python.hyp", "patch", "900x700", 5000, ""),
     "editor": (G + "01-signal.hyp", "window", "1280x760", 5500, "5"),
 }
@@ -61,6 +68,11 @@ def prepared(name, tmp):
         doc["connections"].append({"from": [999, 0], "to": [start, 0], "order": 0})
     if "logger" in name:  # it records
         next(n for n in doc["nodes"] if n["type"] == "valve")["args"] = [1]
+    if name in ("heater-panel", "steps-panel"):  # somebody has turned it on
+        label = "heat" if "heater" in name else "start"
+        node = next(n["id"] for n in doc["nodes"] if n.get("attrs", {}).get("label") == label)
+        doc["nodes"].append({"id": 999, "type": "loadbang", "pos": [150.0, 130.0]})
+        doc["connections"].append({"from": [999, 0], "to": [node, 0], "order": 0})
     if name == "editor":  # clear of the palette
         for n in doc["nodes"]:
             n["pos"][0] += 200.0
@@ -77,7 +89,7 @@ def shoot(name, bins):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("HYD", "WAYLAND", "DISPLAY"))}
         env |= {"XDG_CONFIG_HOME": tmp, "XDG_STATE_HOME": tmp, "QT_QPA_PLATFORM": "offscreen",
                 "QT_SCALE_FACTOR": "2", "LC_ALL": "C.UTF-8", "USER": "guide"}
-        engine = subprocess.Popen([bins / "hyd", "serve", patch, "--fresh", "--root", tmp, "--listen",
+        engine = subprocess.Popen([bins / "hyd", "--lib", ROOT / G / "libs", "serve", patch, "--fresh", "--root", tmp, "--listen",
                                    f"127.0.0.1:{port}"], cwd=tmp, env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -92,7 +104,7 @@ def shoot(name, bins):
                    "--shot-size", size, "--shot-delay", str(delay)]
             if select:
                 cmd += ["--shot-select", select]
-            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
             if r.returncode or not out.exists():
                 return f"{name}: the editor left with {r.returncode}: {r.stderr[-300:]}"
             shutil.copyfile(out, ROOT / "docs/guide/images" / f"{name}.png")

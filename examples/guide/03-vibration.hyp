@@ -1,0 +1,538 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "03 vibration",
+    "description": "Finds the frequencies in a signal: a block of samples, its spectrum, the peaks",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          760,
+          100
+        ],
+        "text": "### What shakes?\n`p pretend-sensor` gives 1000 samples a second: a machine at 47 Hz, its cooling fan at 120 Hz, and noise.\nTurn **fan** and watch the second peak move."
+      },
+      "pos": [
+        40.0,
+        10.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "slider",
+      "args": [
+        120
+      ],
+      "attrs": {
+        "int": true,
+        "label": "fan",
+        "max": 1000,
+        "min": 0,
+        "unit": "Hz"
+      },
+      "pos": [
+        420.0,
+        130.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          50.0
+        ],
+        "size": [
+          260.0,
+          24.0
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "p",
+      "args": [
+        "pretend-sensor"
+      ],
+      "pos": [
+        40.0,
+        140.0
+      ],
+      "patch": {
+        "nodes": [
+          {
+            "id": 1,
+            "type": "inlet",
+            "args": [
+              "fan"
+            ],
+            "attrs": {
+              "cold": true
+            },
+            "pos": [
+              330.0,
+              30.0
+            ]
+          },
+          {
+            "id": 2,
+            "type": "gen.sin",
+            "args": [
+              47
+            ],
+            "attrs": {
+              "autostart": true,
+              "rate": 1000
+            },
+            "pos": [
+              40.0,
+              90.0
+            ]
+          },
+          {
+            "id": 3,
+            "type": "gen.sin",
+            "args": [
+              120
+            ],
+            "attrs": {
+              "amp": 0.4,
+              "autostart": true,
+              "rate": 1000
+            },
+            "pos": [
+              330.0,
+              90.0
+            ]
+          },
+          {
+            "id": 4,
+            "type": "t",
+            "args": [
+              "f",
+              "b"
+            ],
+            "pos": [
+              40.0,
+              150.0
+            ]
+          },
+          {
+            "id": 5,
+            "type": "random",
+            "args": [
+              -0.2,
+              0.2
+            ],
+            "pos": [
+              160.0,
+              200.0
+            ]
+          },
+          {
+            "id": 6,
+            "type": "+",
+            "pos": [
+              40.0,
+              260.0
+            ]
+          },
+          {
+            "id": 7,
+            "type": "+",
+            "pos": [
+              40.0,
+              320.0
+            ]
+          },
+          {
+            "id": 8,
+            "type": "outlet",
+            "args": [
+              "acceleration"
+            ],
+            "pos": [
+              40.0,
+              380.0
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              0
+            ],
+            "to": [
+              3,
+              1
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              2,
+              0
+            ],
+            "to": [
+              4,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              3,
+              0
+            ],
+            "to": [
+              7,
+              1
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              4,
+              0
+            ],
+            "to": [
+              6,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              4,
+              1
+            ],
+            "to": [
+              5,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              5,
+              0
+            ],
+            "to": [
+              6,
+              1
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              6,
+              0
+            ],
+            "to": [
+              7,
+              0
+            ],
+            "order": 0
+          },
+          {
+            "from": [
+              7,
+              0
+            ],
+            "to": [
+              8,
+              0
+            ],
+            "order": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "collect",
+      "args": [
+        1000
+      ],
+      "pos": [
+        40.0,
+        200.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "t",
+      "args": [
+        "a",
+        "a"
+      ],
+      "pos": [
+        40.0,
+        260.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "plot",
+      "attrs": {
+        "label": "one second of signal"
+      },
+      "pos": [
+        420.0,
+        200.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          100.0
+        ],
+        "size": [
+          460.0,
+          140.0
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "type": "array.fft",
+      "pos": [
+        40.0,
+        320.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "t",
+      "args": [
+        "a",
+        "a"
+      ],
+      "pos": [
+        40.0,
+        380.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "plot",
+      "attrs": {
+        "label": "amplitude by frequency, Hz",
+        "min": 0
+      },
+      "pos": [
+        420.0,
+        370.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          270.0
+        ],
+        "size": [
+          460.0,
+          180.0
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "type": "array.peaks",
+      "attrs": {
+        "distance": 5,
+        "threshold": 0.2
+      },
+      "pos": [
+        40.0,
+        440.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "expr",
+      "args": [
+        "round(x)"
+      ],
+      "pos": [
+        40.0,
+        500.0
+      ]
+    },
+    {
+      "id": 12,
+      "type": "array.tolist",
+      "pos": [
+        40.0,
+        550.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "print",
+      "args": [
+        "peaks, Hz"
+      ],
+      "pos": [
+        40.0,
+        610.0
+      ]
+    },
+    {
+      "id": 14,
+      "type": "display",
+      "attrs": {
+        "label": "peaks, Hz"
+      },
+      "pos": [
+        420.0,
+        570.0
+      ],
+      "panel": {
+        "pos": [
+          300.0,
+          46.0
+        ],
+        "size": [
+          180.0,
+          34.0
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        1
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        0
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        8,
+        1
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        11,
+        0
+      ],
+      "to": [
+        12,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        13,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        14,
+        0
+      ],
+      "order": 1
+    }
+  ]
+}

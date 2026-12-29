@@ -152,10 +152,10 @@ Python, plugins (C ABI), devices, cameras and CV
 Tests, hyd trace and golden traces, performance, when a change is done
 6-13 · 0.8k · 1. Principles
 14-27 · 1.0k · 2. Levels
-28-77 · 4.8k · 3. Golden traces
+28-77 · 4.9k · 3. Golden traces
   30-65 · 3.6k · 3.1. The command `hyd trace`
   66-70 · 0.4k · 3.2. How they are used
-  71-77 · 0.8k · 3.3. Other references
+  71-77 · 0.9k · 3.3. Other references
 78-86 · 0.5k · 4. Corpus
 87-96 · 1.3k · 6. Sanitizers, fuzzing, properties
 97-114 · 1.3k · 7. Performance (the preset `perf`, not part of an ordinary `ctest`)
@@ -181,7 +181,7 @@ The look of the editor: themes, tokens, thicknesses, windows, dimension lines, n
   93-121 · 1.6k · 4.11. Themes and colour (`T1`)
   122-164 · 4.3k · 4.12. The drawing language (`V1`, `T1`)
 
-### guide/README.md · 20 lines · 1.3k chars · ≈0.4k tok
+### guide/README.md · 24 lines · 1.4k chars · ≈0.4k tok
 The user guide: contents
 
 ### TODO.md · 28 lines · 1.5k chars · ≈0.4k tok
@@ -291,7 +291,7 @@ Tutorial: measure with a camera
 ### guide/07-python.md · 95 lines · 3.2k chars · ≈0.9k tok
 Tutorial: your own node in Python
 
-### guide/08-recipes.md · 157 lines · 4.3k chars · ≈1.2k tok
+### guide/08-recipes.md · 157 lines · 4.5k chars · ≈1.3k tok
 Recipes
 
 ### guide/09-editor.md · 76 lines · 3.4k chars · ≈1.0k tok
@@ -302,6 +302,18 @@ In the laboratory
 
 ### guide/11-troubleshooting.md · 75 lines · 3.6k chars · ≈1.0k tok
 When it does not work
+
+### guide/12-heater.md · 54 lines · 2.9k chars · ≈0.8k tok
+Tutorial: hold a temperature
+
+### guide/13-steps.md · 62 lines · 2.6k chars · ≈0.7k tok
+Tutorial: run an experiment by steps
+
+### guide/14-vibration.md · 43 lines · 2.4k chars · ≈0.7k tok
+Tutorial: find a frequency in a signal
+
+### guide/15-library.md · 63 lines · 2.7k chars · ≈0.8k tok
+Tutorial: a box of your own
 
 ### nodes.md · 3891 lines · 98.8k chars · ≈28.2k tok
 Reference of all nodes (generated; do not read whole)
@@ -325,4 +337,4 @@ Reference of all nodes (generated; do not read whole)
 3401-3772 · ui: bar@3405 button@3417 chart@3435 display@3453 gauge@3465 histogram@3477 knob@3489 led@3508 logic@3520 menu@3532 message@3551 note@3571 number@3579 plot@3598 radio@3610 scope@3629 slider@3641 table@3660 textedit@3672 textlog@3690 toggle@3702 valve@3722 video@3743 xy@3761
 3773-3891 · wave: wave.concat@3777 wave.dt@3796 wave.info@3815 wave.samples@3837 wave.slice@3855 wave.times@3875
 
-total: 39 files · 548.3k chars · ≈157k tok
+total: 43 files · 559.3k chars · ≈160k tok

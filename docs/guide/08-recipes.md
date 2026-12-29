@@ -23,7 +23,7 @@ A line shows boxes and the wires between them, from the first outlet to the firs
 
 ### Show a spectrum
 
-Collect a block of samples, then transform it. The step of the spectrum is one divided by the length of the block in seconds.
+Collect a block of samples, then transform it. The step of the spectrum is one divided by the length of the block in seconds. More in [Find a frequency in a signal](14-vibration.md).
 
 ```hyd
 [metro 2 @autostart] → [random -1 1] → [collect 500] → [array.fft] → [plot]
@@ -51,7 +51,7 @@ The measurement goes into the left inlet, the setpoint into the second one. `@mi
 [number @label measured] → [pid 0.4 0.5 0 @min 0 @max 1] → [bar]
 ```
 
-Press `F1` on `pid` for a model of a heater to try it on. Have a limit in the hardware too: a thermal fuse works when the computer does not.
+The tutorial [Hold a temperature](12-heater.md) has a heater to try it on, and a switch-off when it is too hot. Have a limit in the hardware too: a thermal fuse works when the computer does not.
 
 ### Go to a value slowly
 
@@ -81,7 +81,7 @@ A `trigger` does them at once, in order. With pauses, make a chain of delays:
 [button] → [delay 500] → [delay 500] → [print "one second later"]
 ```
 
-Take a wire to the work of each step from the outlet of its `delay`.
+Take a wire to the work of each step from the outlet of its `delay`. For a programme with a table of steps and a stop, see [Run an experiment by steps](13-steps.md).
 
 ### Raise an alarm once
 
@@ -146,7 +146,7 @@ Use presets: the button with three sliders at the top. `Ctrl+Shift+1` stores the
 
 ### Use a part of a patch again
 
-Save it as its own file with `inlet` and `outlet` nodes, for example `libs/scale-offset.hyp`. The file is now a node: type `scale-offset`. In it, `#1` and `#2` stand for the arguments of the box. When you change the file, all patches that use it change. `examples/libs/mathx` is a small library to look at.
+Save it as its own file with `inlet` and `outlet` nodes, for example `libs/scale-offset.hyp`. The file is now a node: type `scale-offset`. In it, `#1` and `#2` stand for the arguments of the box. When you change the file, all patches that use it change. The tutorial [A box of your own](15-library.md) makes one.
 
 ### Make eight of the same
 

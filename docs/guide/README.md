@@ -9,6 +9,10 @@ For people who know their instruments and want them to work together. You do not
    - [Measure a curve with SCPI](04-sweep.md)
    - [An ESP32 with a sensor and a light](05-esp32.md)
    - [Measure with a camera](06-camera.md)
+   - [Hold a temperature](12-heater.md)
+   - [Run an experiment by steps](13-steps.md)
+   - [Find a frequency in a signal](14-vibration.md)
+   - [A box of your own](15-library.md)
    - [Your own node in Python](07-python.md)
 4. [Recipes](08-recipes.md): short answers to "how do I…".
 5. [The editor and the panel](09-editor.md): keys, gestures, presets.

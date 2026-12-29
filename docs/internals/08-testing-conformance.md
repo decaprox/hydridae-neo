@@ -73,7 +73,7 @@ T_MS<TAB>KIND<TAB>WHO<TAB>TEXT
 - **The patch format.** `hyd fmt --check` on the whole corpus gives "canonical"; reading and writing return the file byte for byte.
 - **The protocol and numbers.** `tests/vectors/protocol-v5.txt`, `tests/vectors/number-format.txt`.
 - **The node reference.** `make docs` reproduces `docs/nodes.md` and `examples/help/*.hyp` without a diff.
-- **The user guide.** `hyd.guide` (`docs/tools/check_guide.py`, `make guide-check`): the links of `docs/guide/`; the logs quoted after `<!-- trace: PATCH MS -->`; the boxes and wires of ` ```hyd ` blocks; every patch of `examples/guide/` and `examples/nodes/` loads and runs without errors, and those of `examples/nodes/` log what their note says; the SCPI tutorial against `examples/guide/sim/scpi_diode.py`. Pictures: `make guide-shots`; the site with a search: `make site`.
+- **The user guide.** `hyd.guide` (`docs/tools/check_guide.py`, `make guide-check`): the links of `docs/guide/`; the logs quoted after `<!-- trace: PATCH MS [SCRIPT] -->` (the script presses the buttons, `examples/guide/scripts/`); the boxes and wires of ` ```hyd ` blocks; every patch of `examples/guide/` and `examples/nodes/` loads and runs without errors, and those of `examples/nodes/` log what their note says; the SCPI tutorial against `examples/guide/sim/scpi_diode.py`. Pictures: `make guide-shots`; the site with a search: `make site`.
 
 ## 4. Corpus
 

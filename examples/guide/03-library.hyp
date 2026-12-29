@@ -1,0 +1,474 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "03 library",
+    "description": "A box of your own, saved as a file and used three times",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          680,
+          80
+        ],
+        "text": "### A box of your own\nRun with `--lib examples/guide/libs`. Double-click a `bench/ntc` box to look inside."
+      },
+      "pos": [
+        40.0,
+        10.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "loadbang",
+      "pos": [
+        40.0,
+        110.0
+      ]
+    },
+    {
+      "id": 3,
+      "type": "t",
+      "args": [
+        "b",
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        160.0
+      ]
+    },
+    {
+      "id": 4,
+      "type": "slider",
+      "args": [
+        1.65
+      ],
+      "attrs": {
+        "label": "air, V",
+        "max": 3.2,
+        "min": 0.1
+      },
+      "pos": [
+        40.0,
+        230.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          60.0
+        ],
+        "size": [
+          200.0,
+          24.0
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "type": "bench/ntc",
+      "args": [
+        10000,
+        3950
+      ],
+      "pos": [
+        40.0,
+        290.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "display",
+      "attrs": {
+        "decimals": 1,
+        "label": "air",
+        "unit": "°C"
+      },
+      "pos": [
+        40.0,
+        350.0
+      ],
+      "panel": {
+        "pos": [
+          260.0,
+          52.0
+        ],
+        "size": [
+          150.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "type": "expr",
+      "args": [
+        "round(x * 10) / 10"
+      ],
+      "pos": [
+        40.0,
+        410.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "print",
+      "args": [
+        "air"
+      ],
+      "pos": [
+        40.0,
+        470.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "slider",
+      "args": [
+        1.0
+      ],
+      "attrs": {
+        "label": "water, V",
+        "max": 3.2,
+        "min": 0.1
+      },
+      "pos": [
+        280.0,
+        230.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          130.0
+        ],
+        "size": [
+          200.0,
+          24.0
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "type": "bench/ntc",
+      "args": [
+        10000,
+        3950
+      ],
+      "pos": [
+        280.0,
+        290.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "display",
+      "attrs": {
+        "decimals": 1,
+        "label": "water",
+        "unit": "°C"
+      },
+      "pos": [
+        280.0,
+        350.0
+      ],
+      "panel": {
+        "pos": [
+          260.0,
+          122.0
+        ],
+        "size": [
+          150.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "type": "expr",
+      "args": [
+        "round(x * 10) / 10"
+      ],
+      "pos": [
+        280.0,
+        410.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "print",
+      "args": [
+        "water"
+      ],
+      "pos": [
+        280.0,
+        470.0
+      ]
+    },
+    {
+      "id": 14,
+      "type": "slider",
+      "args": [
+        0.6
+      ],
+      "attrs": {
+        "label": "heater, V",
+        "max": 3.2,
+        "min": 0.1
+      },
+      "pos": [
+        520.0,
+        230.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          200.0
+        ],
+        "size": [
+          200.0,
+          24.0
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "type": "bench/ntc",
+      "args": [
+        10000,
+        3435
+      ],
+      "pos": [
+        520.0,
+        290.0
+      ]
+    },
+    {
+      "id": 16,
+      "type": "display",
+      "attrs": {
+        "decimals": 1,
+        "label": "heater",
+        "unit": "°C"
+      },
+      "pos": [
+        520.0,
+        350.0
+      ],
+      "panel": {
+        "pos": [
+          260.0,
+          192.0
+        ],
+        "size": [
+          150.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "type": "expr",
+      "args": [
+        "round(x * 10) / 10"
+      ],
+      "pos": [
+        520.0,
+        410.0
+      ]
+    },
+    {
+      "id": 18,
+      "type": "print",
+      "args": [
+        "heater"
+      ],
+      "pos": [
+        520.0,
+        470.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        3,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        14,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        1
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        2
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        0
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        12,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        13,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        14,
+        0
+      ],
+      "to": [
+        15,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        15,
+        0
+      ],
+      "to": [
+        16,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        15,
+        0
+      ],
+      "to": [
+        17,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        17,
+        0
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

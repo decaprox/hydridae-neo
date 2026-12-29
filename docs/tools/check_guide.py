@@ -2,7 +2,8 @@
 """Checks that the user guide (docs/guide/) says what the program does.
 
 - every relative link leads to a file, and to a heading if it has a `#part`;
-- a ```text block after `<!-- trace: PATCH MS -->` is what `hyd trace` logs (a last line `…`: it goes on);
+- a ```text block after `<!-- trace: PATCH MS [SCRIPT] -->` is what `hyd trace` logs (a last line `…`: it
+  goes on); the script (`hyd trace --script`) presses the buttons;
 - every [box] in a ```hyd block is a node that exists and takes these arguments, and the wires
   between boxes of a line (`[a] → [b]`, outlet 0 to inlet 0) connect;
 - every patch of examples/guide/ is mentioned, loads and runs without node errors;
@@ -23,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ENV = {k: v for k, v in os.environ.items() if k not in ("HYDRIDAE_LIB_PATH", "HYDRIDAE_PLUGINS")}
-FENCE = re.compile(r"(?:<!-- trace: (\S+) (\d+) -->\n)?```(\w*)\n(.*?)```", re.S)
+FENCE = re.compile(r"(?:<!-- trace: (\S+) (\d+)(?: (\S+))? -->\n)?```(\w*)\n(.*?)```", re.S)
 problems: list[str] = []
 skipped: list[str] = []
 
@@ -33,14 +34,14 @@ def hyd(*args, **kw):
                           capture_output=True, text=True, timeout=60, **kw)
 
 
-def trace(patch, ms):
-    rows = [l.split("\t", 3) for l in hyd("trace", patch, "--until", ms, "--wall-base", 0, "--lib",
-                                          ROOT / "libs").stdout.splitlines() if "\t" in l]
+def trace(patch, ms, script=""):
+    rows = [l.split("\t", 3) for l in hyd("trace", patch, "--until", ms, "--wall-base", 0, *LIBS,
+                                          *(["--script", script] if script else [])).stdout.splitlines() if "\t" in l]
     return [r[3] for r in rows if r[1] == "log"], [r[3] for r in rows if r[1] == "error"]
 
 
 def missing_types(patch):
-    return re.findall(r"unknown node type `(.+?)`", (r := hyd("check", patch, "--lib", ROOT / "libs")).stdout + r.stderr)
+    return re.findall(r"unknown node type `(.+?)`", (r := hyd("check", patch, *LIBS)).stdout + r.stderr)
 
 
 def anchors(md: Path):
@@ -62,9 +63,9 @@ def check_links(md: Path):
             problems.append(f"{md.name}: no such heading: {link}")
 
 
-def check_trace(md, patch, ms, block):
+def check_trace(md, patch, ms, script, block):
     want = block.rstrip("\n").split("\n")
-    got, _ = trace(ROOT / patch, ms)
+    got, _ = trace(ROOT / patch, ms, script)
     goes_on = want[-1] == "…"
     if goes_on:
         want = want[:-1]
@@ -121,7 +122,7 @@ def check_boxes(md, block):
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "boxes.hyp"
         file.write_text(json.dumps(patch))
-        r = hyd("check", file, "--lib", ROOT / "libs", "--lib", ROOT / "examples/libs")
+        r = hyd("check", file, *LIBS)
         said = [l for l in (r.stdout + r.stderr).splitlines() if "boxes.hyp: " in l and ": ok (" not in l]
     known = [l for l in said if (m := re.search(r"unknown node type `(.+?)`", l)) and
              f"### `{m[1]}`" in REFERENCE]
@@ -138,7 +139,7 @@ def check_patch(patch: Path, guide_text):
     if missing := missing_types(patch):
         skipped.append(f"{name}: no {', '.join(missing)} in this build")
         return
-    if (r := hyd("check", patch, "--lib", ROOT / "libs")).returncode:
+    if (r := hyd("check", patch, *LIBS)).returncode:
         problems.append(f"{name}: {r.stdout}{r.stderr}")
     nodes = json.loads(patch.read_text())["nodes"]
     if any(n["type"] in ("esp32", "camera", "scpi") for n in nodes):
@@ -191,9 +192,9 @@ def main():
     jobs = [(check_sweep,)]
     for md in [*guide, ROOT / "README.md"]:
         jobs.append((check_links, md))
-        for patch, ms, kind, block in FENCE.findall(md.read_text()):
+        for patch, ms, script, kind, block in FENCE.findall(md.read_text()):
             if patch:
-                jobs.append((check_trace, md, patch, ms, block))
+                jobs.append((check_trace, md, patch, ms, script, block))
             elif kind == "hyd":
                 jobs.append((check_boxes, md, block))
     for d in ("guide", "nodes"):
@@ -212,5 +213,6 @@ def main():
 if __name__ == "__main__":
     HYD = str(Path(sys.argv[1]).resolve())
     ROOT = Path(sys.argv[2] if len(sys.argv) > 2 else ".").resolve()
+    LIBS = [a for d in ("libs", "examples/libs", "examples/guide/libs") for a in ("--lib", ROOT / d)]
     REFERENCE = (ROOT / "docs/nodes.md").read_text()
     sys.exit(main())

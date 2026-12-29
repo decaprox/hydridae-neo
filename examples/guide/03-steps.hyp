@@ -1,0 +1,739 @@
+{
+  "format": "hydridae.patch",
+  "version": 2,
+  "meta": {
+    "name": "03 steps",
+    "description": "An experiment by steps: a list of temperatures and times, with a stop button",
+    "saved_with": ""
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "note",
+      "attrs": {
+        "size": [
+          640,
+          100
+        ],
+        "text": "### An experiment by steps\nEach step is a message: a **temperature** and how long to hold it, in **ms**.\nChange the numbers, add a step, press **start**."
+      },
+      "pos": [
+        40.0,
+        10.0
+      ]
+    },
+    {
+      "id": 2,
+      "type": "button",
+      "attrs": {
+        "label": "start"
+      },
+      "pos": [
+        40.0,
+        130.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          50.0
+        ],
+        "size": [
+          40.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "button",
+      "attrs": {
+        "label": "stop"
+      },
+      "pos": [
+        420.0,
+        130.0
+      ],
+      "panel": {
+        "pos": [
+          80.0,
+          50.0
+        ],
+        "size": [
+          40.0,
+          40.0
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        40.0,
+        190.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "message",
+      "args": [
+        "reset"
+      ],
+      "pos": [
+        150.0,
+        240.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "counter",
+      "pos": [
+        40.0,
+        290.0
+      ]
+    },
+    {
+      "id": 7,
+      "type": "t",
+      "args": [
+        "i",
+        "i"
+      ],
+      "pos": [
+        40.0,
+        340.0
+      ]
+    },
+    {
+      "id": 8,
+      "type": "display",
+      "attrs": {
+        "decimals": 0,
+        "label": "step"
+      },
+      "pos": [
+        420.0,
+        340.0
+      ],
+      "panel": {
+        "pos": [
+          150.0,
+          50.0
+        ],
+        "size": [
+          100.0,
+          36.0
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "type": "select",
+      "args": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "pos": [
+        40.0,
+        400.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "message",
+      "args": [
+        25,
+        2000
+      ],
+      "pos": [
+        40.0,
+        460.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "message",
+      "args": [
+        50,
+        3000
+      ],
+      "pos": [
+        170.0,
+        460.0
+      ]
+    },
+    {
+      "id": 12,
+      "type": "message",
+      "args": [
+        80,
+        3000
+      ],
+      "pos": [
+        300.0,
+        460.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        430.0,
+        460.0
+      ]
+    },
+    {
+      "id": 14,
+      "type": "message",
+      "args": [
+        "finished"
+      ],
+      "pos": [
+        500.0,
+        520.0
+      ]
+    },
+    {
+      "id": 15,
+      "type": "print",
+      "args": [
+        "steps"
+      ],
+      "pos": [
+        620.0,
+        520.0
+      ]
+    },
+    {
+      "id": 16,
+      "type": "message",
+      "args": [
+        25
+      ],
+      "pos": [
+        430.0,
+        580.0
+      ]
+    },
+    {
+      "id": 17,
+      "type": "unpack",
+      "args": [
+        0,
+        0
+      ],
+      "pos": [
+        40.0,
+        520.0
+      ]
+    },
+    {
+      "id": 18,
+      "type": "delay",
+      "args": [
+        1000
+      ],
+      "pos": [
+        110.0,
+        580.0
+      ]
+    },
+    {
+      "id": 19,
+      "type": "float",
+      "pos": [
+        40.0,
+        640.0
+      ]
+    },
+    {
+      "id": 20,
+      "type": "display",
+      "attrs": {
+        "decimals": 0,
+        "label": "setpoint",
+        "unit": "°C"
+      },
+      "pos": [
+        40.0,
+        700.0
+      ],
+      "panel": {
+        "pos": [
+          270.0,
+          50.0
+        ],
+        "size": [
+          160.0,
+          36.0
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "type": "print",
+      "args": [
+        "setpoint"
+      ],
+      "pos": [
+        200.0,
+        700.0
+      ]
+    },
+    {
+      "id": 22,
+      "type": "chart",
+      "attrs": {
+        "label": "setpoint",
+        "max": 100,
+        "min": 0,
+        "span": 15,
+        "unit": "°C"
+      },
+      "pos": [
+        390.0,
+        700.0
+      ],
+      "panel": {
+        "pos": [
+          20.0,
+          130.0
+        ],
+        "size": [
+          460.0,
+          200.0
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "type": "metro",
+      "args": [
+        100
+      ],
+      "attrs": {
+        "autostart": true
+      },
+      "pos": [
+        200.0,
+        770.0
+      ]
+    },
+    {
+      "id": 24,
+      "type": "float",
+      "pos": [
+        390.0,
+        650.0
+      ]
+    },
+    {
+      "id": 25,
+      "type": "t",
+      "args": [
+        "b",
+        "b"
+      ],
+      "pos": [
+        420.0,
+        190.0
+      ]
+    },
+    {
+      "id": 26,
+      "type": "message",
+      "args": [
+        "stop"
+      ],
+      "pos": [
+        480.0,
+        240.0
+      ]
+    },
+    {
+      "id": 27,
+      "type": "message",
+      "args": [
+        "stopped"
+      ],
+      "pos": [
+        560.0,
+        290.0
+      ]
+    },
+    {
+      "id": 28,
+      "type": "print",
+      "args": [
+        "steps"
+      ],
+      "pos": [
+        560.0,
+        340.0
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": [
+        2,
+        0
+      ],
+      "to": [
+        4,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        3,
+        0
+      ],
+      "to": [
+        25,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        4,
+        1
+      ],
+      "to": [
+        5,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        5,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        6,
+        0
+      ],
+      "to": [
+        7,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        0
+      ],
+      "to": [
+        9,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        7,
+        1
+      ],
+      "to": [
+        8,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        0
+      ],
+      "to": [
+        10,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        1
+      ],
+      "to": [
+        11,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        2
+      ],
+      "to": [
+        12,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        9,
+        3
+      ],
+      "to": [
+        13,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        10,
+        0
+      ],
+      "to": [
+        17,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        11,
+        0
+      ],
+      "to": [
+        17,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        12,
+        0
+      ],
+      "to": [
+        17,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        13,
+        0
+      ],
+      "to": [
+        16,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        13,
+        1
+      ],
+      "to": [
+        14,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        14,
+        0
+      ],
+      "to": [
+        15,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        16,
+        0
+      ],
+      "to": [
+        19,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        17,
+        0
+      ],
+      "to": [
+        19,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        17,
+        1
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        18,
+        0
+      ],
+      "to": [
+        6,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        19,
+        0
+      ],
+      "to": [
+        20,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        19,
+        0
+      ],
+      "to": [
+        21,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        19,
+        0
+      ],
+      "to": [
+        24,
+        1
+      ],
+      "order": 2
+    },
+    {
+      "from": [
+        23,
+        0
+      ],
+      "to": [
+        24,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        24,
+        0
+      ],
+      "to": [
+        22,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        25,
+        0
+      ],
+      "to": [
+        16,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        25,
+        0
+      ],
+      "to": [
+        27,
+        0
+      ],
+      "order": 1
+    },
+    {
+      "from": [
+        25,
+        1
+      ],
+      "to": [
+        26,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        26,
+        0
+      ],
+      "to": [
+        18,
+        0
+      ],
+      "order": 0
+    },
+    {
+      "from": [
+        27,
+        0
+      ],
+      "to": [
+        28,
+        0
+      ],
+      "order": 0
+    }
+  ]
+}

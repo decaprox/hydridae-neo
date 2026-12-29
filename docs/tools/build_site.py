@@ -109,7 +109,8 @@ def render(md: Path, pages, index):
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "build/site")
     out.mkdir(parents=True, exist_ok=True)
-    pages = [GUIDE / "README.md", *sorted(GUIDE.glob("[0-9]*.md")), ROOT / "docs/nodes.md"]
+    contents = re.findall(r"\]\((\d\S+?\.md)\)", (GUIDE / "README.md").read_text())
+    pages = [GUIDE / "README.md", *(GUIDE / c for c in contents), ROOT / "docs/nodes.md"]
     index: list[dict] = []
     done = [(p, *render(p, pages, index)) for p in pages]
     for md, title, body in done:

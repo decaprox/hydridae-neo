@@ -1,0 +1,3 @@
+name = "bench"
+version = "0.1.0"
+description = "The sensors of our bench"

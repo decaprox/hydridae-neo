@@ -24,5 +24,5 @@ A list, not a plan. Remove what is done; before starting, check in the code that
 
 ## User guide
 
-- The tutorials with hardware are checked without it: the sweep against `examples/guide/sim/scpi_diode.py`, the camera with `@source test`, the ESP32 patch only loads. Go through them with a real SCPI instrument, a board and a camera, and add photographs of the wiring.
+- The tutorials with hardware are checked without it: the sweep against `examples/guide/sim/scpi_diode.py`, the camera with `@source test`, the ESP32 patch only loads, the heater and the vibration sensor are models. Go through them with a real SCPI instrument, a board and a camera, and add photographs of the wiring.
 - The site (`make site`) is built locally and published nowhere.
