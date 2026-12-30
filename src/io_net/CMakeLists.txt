@@ -10,7 +10,7 @@ hy_add_test(io_net NAME http SOURCES tests/net_test.cpp LABELS devices) # Qt: no
 
 # A check with the ESP32 firmware's own OSC code: built without our warnings,
 # the firmware keeps its upstream style (Makefile `firmware-test` checks it as is).
-if(TARGET hy_io_osc)
+if(BUILD_TESTING AND TARGET hy_io_osc)
   add_library(hy_esp32_osc OBJECT ${CMAKE_SOURCE_DIR}/firmware/esp32/HydridaeLink/src/OscMessage.cpp)
   target_include_directories(hy_esp32_osc PUBLIC ${CMAKE_SOURCE_DIR}/firmware/esp32/test
                                                 ${CMAKE_SOURCE_DIR}/firmware/esp32/HydridaeLink/src)

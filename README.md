@@ -27,6 +27,14 @@ sudo scripts/ci/install-deps.sh build
 cmake --preset release && cmake --build --preset release
 ```
 
+To only use the program, leave out the tests: it compiles about half as many files.
+
+```bash
+cmake --preset release -DBUILD_TESTING=OFF && cmake --build --preset release
+```
+
+CMake remembers the choice in `build/release`; `-DBUILD_TESTING=ON` brings the tests back.
+
 ## Run
 
 Start the engine with a patch:

@@ -9,7 +9,7 @@ The numbers 5 and 8 are not used: the code refers to the others.
 2. Tests are deterministic: a virtual clock, fixed seeds (`random seed`), a fixed `wall_base`, no `sleep` for the sake of order.
 3. A test that needs an external program or device (`socat`, `sigrok-cli`, `gst-launch-1.0`, MIDI, an MQTT broker) prints `SKIP: reason` when it is missing and does not fail; a separate CI step checks that the full image has 0 skips ([07 §7](07-python-plugins-devices.md)).
 4. No test touches the real cameras, instruments, GPIO or Bluetooth devices of the developer's machine.
-5. Tests live beside their module (`src/<module>/tests/`); the CTest labels are `core`, `engine`, `nodes`, `proto`, `hub`, `server`, `editor`, `python`, `devices`, `concurrency`, `conformance`, `perf`.
+5. Tests live beside their module (`src/<module>/tests/`); the CTest labels are `core`, `engine`, `nodes`, `proto`, `hub`, `server`, `editor`, `python`, `devices`, `concurrency`, `conformance`, `perf`. `-DBUILD_TESTING=OFF` leaves them out of the build, so a setting of a test target in `CMakeLists.txt` goes inside `if(BUILD_TESTING)`.
 
 ## 2. Levels
 

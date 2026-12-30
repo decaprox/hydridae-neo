@@ -23,4 +23,6 @@ hy_add_test(python NAME watchdog SOURCES tests/watchdog_test.cpp DEPS hy::nodes_
 hy_add_test(python NAME stop SOURCES tests/stop_test.cpp DEPS hy::nodes_std LABELS python concurrency)
 hy_add_test(python NAME libs SOURCES tests/libs_test.cpp DEPS hy::nodes_std LABELS python)
 hy_add_test(python NAME venv SOURCES tests/venv_test.cpp LABELS python)
-target_compile_definitions(hy_python_libs PRIVATE HY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+if(BUILD_TESTING)
+  target_compile_definitions(hy_python_libs PRIVATE HY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()

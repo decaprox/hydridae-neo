@@ -12,5 +12,7 @@ add_custom_command(
 hy_add_module(esp32 SOURCES board.cpp config.cpp wire.cpp firmware.cpp "${_hy_hylink_cpp}"
               DEPS core EXTERNAL third_party::nlohmann_json)
 hy_add_test(esp32 SOURCES tests/esp32_test.cpp LABELS core devices)
-target_include_directories(hy_esp32_tests PRIVATE "${CMAKE_SOURCE_DIR}/firmware/esp32/hyserial")
-target_compile_definitions(hy_esp32_tests PRIVATE HY_HYLINK_PATH="${_hy_hylink}")
+if(BUILD_TESTING)
+  target_include_directories(hy_esp32_tests PRIVATE "${CMAKE_SOURCE_DIR}/firmware/esp32/hyserial")
+  target_compile_definitions(hy_esp32_tests PRIVATE HY_HYLINK_PATH="${_hy_hylink}")
+endif()

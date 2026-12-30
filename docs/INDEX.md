@@ -148,9 +148,9 @@ Python, plugins (C ABI), devices, cameras and CV
   266-272 · 1.4k · 6.3. The `video` widget
 273-290 · 2.2k · 7. Testing without hardware (mandatory)
 
-### internals/08-testing-conformance.md · 121 lines · 11.1k chars · ≈3.2k tok
+### internals/08-testing-conformance.md · 121 lines · 11.2k chars · ≈3.2k tok
 Tests, hyd trace and golden traces, performance, when a change is done
-6-13 · 0.8k · 1. Principles
+6-13 · 1.0k · 1. Principles
 14-27 · 1.0k · 2. Levels
 28-77 · 5.4k · 3. Golden traces
   30-65 · 3.6k · 3.1. The command `hyd trace`
@@ -357,4 +357,4 @@ User guide: all nodes by category and by task; a page for each beside it
 340-350 · 0.4k · Python
 351-358 · 0.3k · Patches inside patches
 
-total: 44 files · 579.4k chars · ≈166k tok
+total: 44 files · 579.5k chars · ≈166k tok
