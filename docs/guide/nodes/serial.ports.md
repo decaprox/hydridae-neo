@@ -7,7 +7,7 @@
 
 `serial.ports`
 
-<img src="images/serial.ports.png" width="288" alt="The example of serial.ports">
+<img src="images/serial.ports.png" width="308" alt="The example of serial.ports">
 
 Which serial ports this computer has: the first thing to look at when a device does not answer.
 

@@ -362,6 +362,36 @@ private Q_SLOTS:
         QVERIFY(lit(edit, img) > 200);
     }
 
+    void the_wire_to_the_first_inlet_does_not_cover_the_label()
+    {
+        const Look look = Look::dark();
+        const QRgb bg = qRgb(look.bg.r, look.bg.g, look.bg.b);
+        // the first column above the widget (its left edge is 10) with ink of the label
+        const auto starts = [&](std::size_t inlets, bool wired) {
+            Attrs a;
+            a["label"] = Value::symbol("HHH");
+            auto n = widget("led", a);
+            n.ports.inlets.resize(inlets);
+            QImage img(200, 160, QImage::Format_ARGB32);
+            img.fill(bg);
+            {
+                QPainter p(&img);
+                draw_widget(p, n, QRectF(10, 40, 160, 100), nullptr, look, 1.0, 0, nullptr, false,
+                            wired);
+            }
+            for (int x = 0; x < img.width(); ++x)
+                for (int y = 20; y < 37; ++y)
+                    if (img.pixel(x, y) != bg)
+                        return x;
+            return -1;
+        };
+        const int port = static_cast<int>(port_w);
+        const int plain = starts(1, false); // the panel
+        QVERIFY(plain >= 10 && plain < 10 + port);
+        QCOMPARE(starts(1, true), plain + port);
+        QCOMPARE(starts(0, true), plain); // nothing comes from above
+    }
+
     void a_textlog_wraps_long_lines()
     {
         // one entry far wider than the widget: it goes on over the next lines, not cut off

@@ -176,7 +176,7 @@ void PatchPreview::paintEvent(QPaintEvent *)
             const Rect r = node_rect(n, v);
             const QRectF qr(r.x, r.y, r.w, r.h);
             if (n.widget) {
-                draw_widget(p, n, qr, nullptr, look_, z);
+                draw_widget(p, n, qr, nullptr, look_, z, 0, nullptr, false, true);
             } else {
                 p.setBrush(qc(look_.node));
                 p.setPen(QPen(qc(look_.frame), static_cast<qreal>(line_heavy)));

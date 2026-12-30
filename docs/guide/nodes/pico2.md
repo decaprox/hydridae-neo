@@ -7,7 +7,7 @@
 
 `pico2 [port]`
 
-<img src="images/pico2.png" width="446" alt="The example of pico2">
+<img src="images/pico2.png" width="455" alt="The example of pico2">
 
 The same for a Raspberry Pi Pico 2: a dimmed LED is an inlet, an analog input is an outlet.
 

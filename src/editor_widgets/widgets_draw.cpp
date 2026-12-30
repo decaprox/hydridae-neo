@@ -1159,7 +1159,7 @@ QImage video_image(const Value &state)
 
 void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value *state,
                  const Look &look, double zoom, double flash, const VideoOverlay *video,
-                 bool locked)
+                 bool locked, bool wired)
 {
     Ctx c{p, n, rect, state, look, zoom, flash, locked};
     p.save();
@@ -1221,7 +1221,8 @@ void draw_widget(QPainter &p, const NodeView &n, const QRectF &rect, const Value
     if (const auto it = n.attrs.find("label"); it != n.attrs.end()) {
         p.setFont(c.font(10));
         p.setPen(qc(look.weak));
-        p.drawText(QPointF(rect.left(), rect.top() - 3 * zoom),
+        const double dx = wired && !n.ports.inlets.empty() ? static_cast<double>(port_w) * zoom : 0;
+        p.drawText(QPointF(rect.left() + dx, rect.top() - 3 * zoom),
                    QString::fromStdString(to_string(it->second)));
     }
     p.restore();

@@ -7,7 +7,7 @@
 
 `esp32s3 [port]`
 
-<img src="images/esp32s3.png" width="446" alt="The example of esp32s3">
+<img src="images/esp32s3.png" width="455" alt="The example of esp32s3">
 
 The same for an ESP32-S3: a dimmed LED is an inlet, an analog input is an outlet. It connects by its own USB port.
 

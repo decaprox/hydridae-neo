@@ -25,10 +25,12 @@ namespace hy::editor_widgets {
 /// same: its dimensions are drawn by the view. `video` (a `video` widget only): the local zoom and
 /// pan, the pointer of the pixel inspector and the ROI being drawn (nullptr: the whole frame,
 /// nothing else). `locked`: the patch is in run mode (a `note` then has no frame and no fill, only
-/// its text; in edit mode a dashed frame shows where it is).
+/// its text; in edit mode a dashed frame shows where it is). `wired`: drawn in a patch, not on the
+/// panel: `@label` then starts to the right of the wire that comes to the first inlet.
 void draw_widget(QPainter &p, const protocol::NodeView &n, const QRectF &rect, const Value *state,
                  const editor::Look &look, double zoom, double flash = 0,
-                 const editor::VideoOverlay *video = nullptr, bool locked = false);
+                 const editor::VideoOverlay *video = nullptr, bool locked = false,
+                 bool wired = false);
 
 /// The JPEG of a `video` state decoded (cached by the frame hash and its `view`; a null image
 /// without one). Public for the tests.

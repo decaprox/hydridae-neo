@@ -24,6 +24,19 @@ QCommandLineOption hidden(const char *name, const char *value, const char *def =
     return o;
 }
 
+/// The object and its `@label` above it, which may be wider than the object.
+void add_object(std::vector<editor::Rect> &to, const protocol::NodeView &n, const editor::Rect &r,
+                float zoom)
+{
+    to.push_back(r);
+    if (const auto it = n.attrs.find("label"); n.widget && it != n.attrs.end()) {
+        const auto letters = QString::fromStdString(to_string(it->second)).size();
+        // the font is monospaced, 10 units high: a letter is about 6 wide
+        to.push_back({r.x, r.y - 13 * zoom,
+                      (editor::port_w + 6.1f * static_cast<float>(letters)) * zoom, 10 * zoom});
+    }
+}
+
 /// The objects with a margin, inside the widget.
 QRect around(const std::vector<editor::Rect> &rects, const QWidget &w)
 {
@@ -39,7 +52,7 @@ QPixmap picture(editor_widgets::MainWindow &w, const QString &what)
     std::vector<editor::Rect> rects;
     if (what == QStringLiteral("patch")) {
         for (const auto &n : nodes)
-            rects.push_back(editor::node_rect(n, w.editor()->view));
+            add_object(rects, n, editor::node_rect(n, w.editor()->view), w.editor()->view.zoom);
         return rects.empty() ? QPixmap() : w.view()->grab(around(rects, *w.view()));
     }
     if (what == QStringLiteral("panel")) {

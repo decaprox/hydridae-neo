@@ -7,7 +7,7 @@
 
 `esp32 [port]`
 
-<img src="images/esp32.png" width="446" alt="The example of esp32">
+<img src="images/esp32.png" width="455" alt="The example of esp32">
 
 A board with firmware made by the editor: a dimmed LED is an inlet, an analog input is an outlet.
 

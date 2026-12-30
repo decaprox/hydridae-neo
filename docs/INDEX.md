@@ -106,14 +106,14 @@ Standard nodes: map of files, subtleties of behaviour, expr, widget states
 193-232 · 4.3k · 6. `expr` and `formula`
 233-239 · 1.0k · 7. Reference and tests
 
-### internals/06-editor.md · 357 lines · 88.0k chars · ≈25.1k tok
+### internals/06-editor.md · 357 lines · 88.1k chars · ≈25.2k tok
 The Qt Widgets editor: windows, canvas, widgets, palette, inspector, panel
 10-38 · 2.7k · 1. Decision: Qt Widgets + our own canvas on `QPainter`
   19-38 · 1.8k · 1.1. Layers and classes
 39-53 · 7.6k · 2. Windows
 54-64 · 6.1k · 3. Connection and settings
 65-92 · 3.5k · 4. Patch canvas: geometry (normative)
-93-127 · 6.4k · 5. Canvas: drawing
+93-127 · 6.6k · 5. Canvas: drawing
 128-162 · 8.8k · 6. Canvas: gestures and keys
 163-202 · 10.3k · 7. Widgets: sizes, drawing, gestures
 203-211 · 2.1k · 8. Object palette
@@ -357,4 +357,4 @@ User guide: all nodes by category and by task; a page for each beside it
 340-350 · 0.4k · Python
 351-358 · 0.3k · Patches inside patches
 
-total: 44 files · 579.2k chars · ≈165k tok
+total: 44 files · 579.4k chars · ≈166k tok

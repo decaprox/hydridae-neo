@@ -7,7 +7,7 @@
 
 `blackpill [port]`
 
-<img src="images/blackpill.png" width="446" alt="The example of blackpill">
+<img src="images/blackpill.png" width="455" alt="The example of blackpill">
 
 The same for a Black Pill with an STM32F411: a dimmed LED is an inlet, an analog input is an outlet.
 

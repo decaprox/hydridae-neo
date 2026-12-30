@@ -7,7 +7,7 @@
 
 `led`
 
-<img src="images/led.png" width="242" alt="The example of led">
+<img src="images/led.png" width="269" alt="The example of led">
 
 A lamp: lit by true or any number but 0. `@color` red, green, blue, yellow.
 
